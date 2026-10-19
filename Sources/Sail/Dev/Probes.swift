@@ -47,6 +47,21 @@ extension Browser {
                 exit(0)
             }
         }
+        if env["SAIL_KEY_TEST"] != nil {
+            Task { @MainActor in
+                // A page in each of the first two Spaces, like real use.
+                _ = open(URL(string: "https://example.com")!)
+                if spaces.count >= 2 {
+                    switchSpace(to: spaces[1])
+                    _ = open(URL(string: "https://example.org")!)
+                    switchSpace(to: spaces[0])
+                }
+                try? await Task.sleep(for: .seconds(3))
+                print("[keys] \(await pressSpaceShortcuts())/4 Space switches with the page focused")
+                fflush(stdout)
+                exit(0)
+            }
+        }
         if let path = env["SAIL_ARC_IMPORT"] {
             runArcImportTest(path: path)
         }
@@ -213,6 +228,31 @@ extension Browser {
         }
     }
 
+    /// Sends real ⌃2, ⌃1, ⌃2, ⌃1 key presses through the app with the page holding keyboard focus
+    /// each time, and counts how many switched Spaces. (They used to be swallowed after the first.)
+    func pressSpaceShortcuts() async -> Int {
+        guard spaces.count >= 2 else { return 0 }
+        var switched = 0
+        for number in [2, 1, 2, 1] {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.title != "Archive" }) else { continue }
+            if let page = selectedTab?.webView { window.makeFirstResponder(page) }
+            let key = "\(number)"
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .control,
+                                                timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: window.windowNumber, context: nil,
+                                                characters: key, charactersIgnoringModifiers: key,
+                                                isARepeat: false, keyCode: number == 1 ? 18 : 19) {
+                    NSApp.sendEvent(event)
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            if space === spaces[number - 1] { switched += 1 }
+        }
+        return switched
+    }
+
     /// Imports an Arc sidebar file (a copy) and prints counts only, never titles or URLs. Then quits.
     func runArcImportTest(path: String) {
         Task { @MainActor in
@@ -282,6 +322,12 @@ extension Browser {
             try? await Task.sleep(for: .seconds(2))
             check(first.webView?.window?.firstResponder === first.webView, "switched-to tab has keyboard focus")
             if let typed { close(typed) }
+
+            // ⌃1/⌃2 several times in a row while a page has keyboard focus.
+            let switched = await pressSpaceShortcuts()
+            check(switched == 4, "⌃2/⌃1 four times in a row with the page focused (\(switched)/4 switched)")
+            switchSpace(to: spaces[0])
+            select(first)
 
             // Phase 1: organizing.
             let third = open(URL(string: "https://example.org")!)

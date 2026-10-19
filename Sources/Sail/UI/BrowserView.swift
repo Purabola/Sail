@@ -61,6 +61,7 @@ struct BrowserView: View {
             SpaceSwipe.install(for: browser)
             browser.installPaneFocusMonitor()
             browser.installTabDragMonitor()
+            browser.installShortcutMonitor()
         }
     }
 
@@ -204,10 +205,13 @@ final class WebViewContainer: NSView {
         }
     }
 
-    // Keys a page doesn't mark as handled (games often don't) are passed up from the web view to
-    // here. Without these, they'd reach the window and macOS would play its error beep on every key.
-    // Menu shortcuts aren't affected: they're handled separately, before the page sees the key.
-    override func keyDown(with event: NSEvent) {}
+    // Keys a page doesn't use are passed up from the web view to here. That includes shortcuts like
+    // ⌃1–⌃9 when the page has focus, so give Sail's menus a chance first. Anything else is
+    // swallowed: letting it reach the window would make macOS beep on every key (games, etc.).
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+        if !modifiers.isEmpty, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
+    }
     override func keyUp(with event: NSEvent) {}
 
     @objc private func otherHolderLeft(_ note: Notification) {

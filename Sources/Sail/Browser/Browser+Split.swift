@@ -51,6 +51,36 @@ extension Browser {
         markDirty()
     }
 
+    /// Sail's Space and tab switching shortcuts are handled before the page sees the key. When a
+    /// page has keyboard focus, WebKit offers it every key first and is meant to hand back the ones
+    /// the page doesn't use, but sometimes it keeps them, so ⌃2 etc. would randomly do nothing.
+    /// Only these navigation shortcuts are claimed; everything else (⌘Z, ⌘B in Google Docs…) still
+    /// goes to the page first. Only in the browser window, not in Settings, Archive, etc.
+    func installShortcutMonitor() {
+        guard shortcutMonitor == nil else { return }
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let window = event.window, window.title != "Archive", window.title != "History",
+                  window.title != "Passwords", window.title != "Import from Arc", window.attachedSheet == nil,
+                  window.sheetParent == nil, window.isMainWindow else { return event }
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            let key = event.charactersIgnoringModifiers ?? ""
+            if let number = Int(key), (1...9).contains(number) {
+                if modifiers == .control { switchSpace(number: number); return nil }
+                if modifiers == .command { selectTab(number: number); return nil }
+            }
+            if modifiers == [.command, .option] {
+                switch event.specialKey {
+                case .upArrow: selectTab(offset: -1); return nil
+                case .downArrow: selectTab(offset: 1); return nil
+                case .leftArrow: switchSpace(offset: -1); return nil
+                case .rightArrow: switchSpace(offset: 1); return nil
+                default: break
+                }
+            }
+            return event
+        }
+    }
+
     /// Backup for drag detection: the first mouse-drag over a tab row starts watching that tab
     /// (in case SwiftUI built the row's drag preview earlier, while just hovering).
     func installTabDragMonitor() {

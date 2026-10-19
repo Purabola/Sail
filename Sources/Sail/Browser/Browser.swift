@@ -78,6 +78,7 @@ final class Browser {
     @ObservationIgnored var spaceSwitchForward = true
     @ObservationIgnored var dragWatchTabID: UUID?
     @ObservationIgnored var tabDragMonitor: Any?
+    @ObservationIgnored var shortcutMonitor: Any?
     let downloads = Downloads()
     /// Find in page (⌘F).
     var isFinding = false
