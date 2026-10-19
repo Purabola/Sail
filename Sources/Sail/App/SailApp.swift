@@ -126,6 +126,11 @@ struct SailApp: App {
             }
         }
 
+        SwiftUI.Settings {  // the ⌘, window (qualified: Sail has its own Settings type)
+            SettingsView()
+                .environment(browser)
+        }
+
         Window("Archive", id: "archive") {
             ArchiveView()
                 .environment(browser)

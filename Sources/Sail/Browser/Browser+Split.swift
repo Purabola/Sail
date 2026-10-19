@@ -21,16 +21,16 @@ extension Browser {
     }
 
     /// Shows `tab` next to `base`, creating a split or adding a pane to `base`'s split.
-    func addToSplit(_ tab: Tab, alongside base: Tab) {
+    func addToSplit(_ tab: Tab, alongside base: Tab, first: Bool = false) {
         guard tab !== base else { return }
         let space = self.space
         if let existing = space.split(containing: base) {
             guard existing.tabIDs.count < Self.maxPanes, !existing.tabIDs.contains(tab.id) else { return }
             space.removeFromSplit(tab)
-            existing.tabIDs.append(tab.id)
+            if first { existing.tabIDs.insert(tab.id, at: 0) } else { existing.tabIDs.append(tab.id) }
         } else {
             space.removeFromSplit(tab)
-            space.splits.append(SplitGroup(tabIDs: [base.id, tab.id]))
+            space.splits.append(SplitGroup(tabIDs: first ? [tab.id, base.id] : [base.id, tab.id]))
         }
         activate(tab)
     }

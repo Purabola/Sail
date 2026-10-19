@@ -3,6 +3,15 @@ import SwiftUI
 /// Drag payload for tabs: "sail-tab:<uuid>".
 enum TabDrag {
     static func payload(_ tab: Tab) -> String { "sail-tab:\(tab.id.uuidString)" }
+    static func payload(_ folder: Folder) -> String { "sail-folder:\(folder.id.uuidString)" }
+
+    @MainActor
+    static func folder(from payload: String, in browser: Browser) -> Folder? {
+        guard payload.hasPrefix("sail-folder:"), let id = UUID(uuidString: String(payload.dropFirst(12))) else { return nil }
+        return browser.space.pinned.compactMap { node -> Folder? in
+            if case .folder(let folder) = node, folder.id == id { folder } else { nil }
+        }.first
+    }
 
     @MainActor
     static func tab(from payload: String, in browser: Browser) -> Tab? {
@@ -15,10 +24,18 @@ extension View {
     /// Makes this view accept a dragged tab, highlighting while one hovers over it.
     func tabDropTarget(id: UUID, browser: Browser, target: @escaping () -> DropTarget) -> some View {
         dropDestination(for: String.self) { items, _ in
-            guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
-            browser.move(tab, to: target())
+            guard let payload = items.first else { return false }
             browser.dropTargetID = nil
-            return true
+            if let tab = TabDrag.tab(from: payload, in: browser) {
+                browser.move(tab, to: target())
+                return true
+            }
+            // Folders only move among the top level of Pinned.
+            if let folder = TabDrag.folder(from: payload, in: browser), case .pinned(nil, let index) = target() {
+                browser.moveFolder(folder, to: index)
+                return true
+            }
+            return false
         } isTargeted: { targeted in
             if targeted { browser.dropTargetID = id } else if browser.dropTargetID == id { browser.dropTargetID = nil }
         }
@@ -85,6 +102,8 @@ struct TabRow: View {
             if inside { browser.hoveredTabID = tab.id } else if browser.hoveredTabID == tab.id { browser.hoveredTabID = nil }
         }
         .draggable(TabDrag.payload(tab)) {
+            // SwiftUI builds this preview when the drag starts, which is how Sail knows a drag began.
+            let _ = DispatchQueue.main.async { browser.beginTabDrag(tab) }
             Text(tab.displayTitle).padding(6).background(.background, in: RoundedRectangle(cornerRadius: 6))
         }
         .tabDropTarget(id: tab.id, browser: browser, target: dropTarget)
@@ -162,7 +181,26 @@ struct FolderRow: View {
             withAnimation(.easeOut(duration: 0.15)) { browser.toggleFolder(folder) }
         }
         // Dropping a tab on the folder puts it inside, at the end.
-        .tabDropTarget(id: folder.id, browser: browser) { .pinned(folder: folder, index: folder.items.count) }
+        .draggable(TabDrag.payload(folder)) {
+            Label(folder.name, systemImage: "folder").padding(6).background(.background, in: RoundedRectangle(cornerRadius: 6))
+        }
+        // A tab dropped on a folder goes inside it; a folder dropped here moves to this position.
+        .dropDestination(for: String.self) { items, _ in
+            guard let payload = items.first else { return false }
+            browser.dropTargetID = nil
+            if let tab = TabDrag.tab(from: payload, in: browser) {
+                browser.move(tab, to: .pinned(folder: folder, index: folder.items.count))
+                return true
+            }
+            if let dragged = TabDrag.folder(from: payload, in: browser), dragged !== folder,
+               let index = browser.space.pinned.firstIndex(where: { $0.id == folder.id }) {
+                browser.moveFolder(dragged, to: index)
+                return true
+            }
+            return false
+        } isTargeted: { targeted in
+            if targeted { browser.dropTargetID = folder.id } else if browser.dropTargetID == folder.id { browser.dropTargetID = nil }
+        }
         .contextMenu {
             Button("Rename…") { browser.startRename(folder) }
             Button("Delete Folder (Keep Tabs)") { browser.deleteFolder(folder) }

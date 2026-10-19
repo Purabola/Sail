@@ -62,6 +62,15 @@ enum Media {
         return false;
       };
 
+      // Pause/resume from Sail's media controls: resume only what Sail paused.
+      const setPaused = (value) => {
+        for (const m of media()) {
+          if (value && !m.paused) { m.pause(); m.__sailPaused = true; }
+          if (!value && m.__sailPaused) { m.__sailPaused = false; m.play().catch(() => {}); }
+        }
+        for (const frame of window.frames) { try { frame.postMessage({ __sailPause: value }, '*'); } catch (e) {} }
+      };
+
       for (const type of ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied']) {
         document.addEventListener(type, (event) => {
           // Newly started media in a muted tab stays muted.
@@ -74,12 +83,14 @@ enum Media {
         if (!data || typeof data !== 'object') return;
         if ('__sailMute' in data) setMuted(!!data.__sailMute);
         if ('__sailPiP' in data) pictureInPicture(!!data.__sailPiP);
+        if ('__sailPause' in data) setPaused(!!data.__sailPause);
         if (data.__sailAskMute && muted && event.source) event.source.postMessage({ __sailMute: true }, '*');
       });
       // A frame added after the tab was muted asks its parent whether to start muted.
       if (window !== window.top) { try { window.parent.postMessage({ __sailAskMute: true }, '*'); } catch (e) {} }
 
       window.__sailSetMuted = setMuted;
+      window.__sailSetPaused = setPaused;
       window.__sailPictureInPicture = pictureInPicture;
     })();
     """, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient)
@@ -114,6 +125,7 @@ extension Tab {
         mediaFrames = [:]
         isAudible = false
         isPlayingVideo = false
+        isMediaPaused = false
     }
 
     func mediaChanged(frameID: String, audible: Bool, video: Bool) {
@@ -124,9 +136,17 @@ extension Tab {
 
     /// A new page replaces all frames, so their reports no longer apply.
     func resetMedia() {
+        isMediaPaused = false
         mediaFrames = [:]
         isAudible = false
         isPlayingVideo = false
+    }
+
+    /// Pause/resume from the sidebar's media controls. Paused tabs keep their controls row.
+    func setPaused(_ paused: Bool) {
+        isMediaPaused = paused
+        webView?.callAsyncJavaScript("window.__sailSetPaused && window.__sailSetPaused(p)", arguments: ["p": paused],
+                                     in: nil, in: .defaultClient)
     }
 
     func setMuted(_ muted: Bool) {

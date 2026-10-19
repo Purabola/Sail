@@ -10,6 +10,8 @@ struct Settings: Codable {
     var zoomLevels: [String: Double] = [:]
     /// Float a playing video in picture-in-picture when you switch away from its tab (Arc does this).
     var autoPictureInPicture = true
+    /// Built-in ad and tracker blocker on/off (sites can also be allowed one by one).
+    var blockerEnabled = true
 
     var searchEngine: SearchEngine {
         SearchEngine.all.first { $0.id == searchEngineID } ?? .google
@@ -26,6 +28,7 @@ struct Settings: Codable {
         searchEngineID = try c.decodeIfPresent(String.self, forKey: .searchEngineID) ?? defaults.searchEngineID
         zoomLevels = try c.decodeIfPresent([String: Double].self, forKey: .zoomLevels) ?? defaults.zoomLevels
         autoPictureInPicture = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture) ?? defaults.autoPictureInPicture
+        blockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .blockerEnabled) ?? defaults.blockerEnabled
     }
 }
 

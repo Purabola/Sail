@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import SwiftUI
 
 /// Where a dragged tab lands in the sidebar.
@@ -180,6 +181,31 @@ extension Browser {
         markDirty()
     }
 
+    /// Moves a folder to `index` among the top-level Pinned items.
+    func moveFolder(_ folder: Folder, to index: Int) {
+        let space = self.space
+        guard let from = space.pinned.firstIndex(where: { $0.id == folder.id }) else { return }
+        let node = space.pinned.remove(at: from)
+        let target = from < index ? index - 1 : index
+        space.pinned.insert(node, at: min(max(target, 0), space.pinned.count))
+        markDirty()
+    }
+
+    /// Called when a tab drag starts; drop zones for split view appear until the mouse is released.
+    func beginTabDrag(_ tab: Tab) {
+        guard draggingTabID != tab.id else { return }
+        draggingTabID = tab.id
+        Task { @MainActor in
+            // SwiftUI doesn't report when a drag ends, so watch for the mouse button's release.
+            while NSEvent.pressedMouseButtons & 1 != 0 {
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            try? await Task.sleep(for: .milliseconds(150))  // let the drop handler run first
+            draggingTabID = nil
+            dropTargetID = nil
+        }
+    }
+
     func toggleFolder(_ folder: Folder) {
         folder.isExpanded.toggle()
         markDirty()
@@ -254,6 +280,22 @@ extension Browser {
             tab.sleep()
         }
         if space === self.space { visibleTabs.forEach { $0.wake() } }
+        markDirty()
+    }
+
+    /// A profile can be deleted when no Space uses it. Its cookies, logins, site data and history go too.
+    func canDelete(_ profile: Profile) -> Bool {
+        profiles.count > 1 && !spaces.contains { $0.profile === profile }
+    }
+
+    func deleteProfile(_ profile: Profile) {
+        guard canDelete(profile) else { return }
+        profiles.removeAll { $0 === profile }
+        histories[profile.id]?.clear()
+        histories[profile.id] = nil
+        try? FileManager.default.removeItem(at: store.directory.appendingPathComponent("history-\(profile.id.uuidString).json"))
+        let id = profile.id
+        Task { try? await WKWebsiteDataStore.remove(forIdentifier: id) }
         markDirty()
     }
 

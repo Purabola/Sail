@@ -2,6 +2,18 @@
 
 Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Tick what works; note anything odd next to it (what you did, what you saw). Everything here was fixed or built but **can only be confirmed by hand**.
 
+## Round 3: Phase 3 (new)
+- [ ] ⌘, opens Settings. Changing the sleep delay, archive time or search engine sticks after relaunch.
+- [ ] Settings → turn ad blocking off and on; a site turned off from the shield shows in the list, "Block Again" removes it.
+- [ ] Settings → Profiles: rename one, New Profile, Delete (only possible when no Space uses it).
+- [ ] Play music/video in a tab, switch to another tab: a row appears at the bottom of the sidebar; pause/play and mute work; clicking the row goes to that tab.
+- [ ] Drag a tab from the sidebar onto the left or right edge of the page: a "Split" zone appears; dropping opens it on that side.
+- [ ] Drag a tab onto a split group in the sidebar ("Add to split").
+- [ ] Drag a folder up/down in Pinned to reorder it.
+- [ ] Create 6+ Spaces: the Space bar scrolls sideways; + stays visible.
+- [ ] Switching Spaces slides the tab list; ⌘T fades in; tabs animate when added/closed. Nothing feels slow.
+- [ ] The new app icon shows in the Dock (after reinstalling to /Applications).
+
 ## Round 2: your first-pass reports (please re-check)
 - [ ] ⌘T: arrow down to a row, press Enter: it opens **that** row.
 - [ ] ⌘T, ⌘L, ⌘F and renaming: the text box always takes your typing.

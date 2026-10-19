@@ -89,6 +89,14 @@ final class ContentBlocker {
     }
 
     /// Whether blocking is turned off for this URL's site (by the user).
+    /// Sites with blocking turned off, for the Settings window.
+    var allowedSites: [String] { allowedHosts.sorted() }
+
+    /// Turns blocking back on for a site listed in Settings.
+    func removeAllowedSite(_ site: String) {
+        setAllowed(false, for: URL(string: "https://\(site)"))
+    }
+
     func isAllowed(_ url: URL?) -> Bool {
         guard let host = Self.siteKey(url) else { return false }
         return allowedHosts.contains(host)

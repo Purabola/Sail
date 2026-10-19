@@ -15,6 +15,7 @@ struct BrowserView: View {
                 .overlay(alignment: .topTrailing) {
                     if browser.isFinding { FindBar() }
                 }
+                .overlay { SplitDropZones() }
                 .padding(EdgeInsets(top: 8, leading: browser.sidebarVisible ? 0 : 8, bottom: 8, trailing: 8))
         }
         // Flat tint in the Space's color (no blur; cheaper to draw).
@@ -24,10 +25,13 @@ struct BrowserView: View {
         .overlay {
             if browser.commandBar != nil {
                 CommandBar()
+                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }
         }
+        .animation(.easeOut(duration: 0.14), value: browser.commandBar)
         .ignoresSafeArea()
         .animation(.easeOut(duration: 0.18), value: browser.sidebarVisible)
+        .animation(.easeOut(duration: 0.22), value: browser.currentSpaceID)  // Space color fades across
         .animation(.easeOut(duration: 0.15), value: browser.sidebarPeek)
         // Arc hides the window buttons along with the sidebar, so they don't sit on top of the page.
         .onChange(of: browser.sidebarVisible) { _, _ in browser.updateWindowButtons() }
@@ -379,3 +383,51 @@ struct SplitContent: View {
         }
     }
 }
+
+/// While a tab is being dragged, zones on the page's left and right edges open it in split view
+/// next to what's shown (as in Arc). Hidden at all other times, so they never block clicks.
+struct SplitDropZones: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        if let dragging = browser.draggingTabID, let current = browser.selectedTab,
+           !browser.visibleTabs.contains(where: { $0.id == dragging }), browser.canAddPane {
+            HStack {
+                zone(id: leftZoneID, first: true, base: current)
+                Spacer()
+                zone(id: rightZoneID, first: false, base: current)
+            }
+            .padding(10)
+            .transition(.opacity)
+        }
+    }
+
+    private func zone(id: UUID, first: Bool, base: Tab) -> some View {
+        let targeted = browser.dropTargetID == id
+        return RoundedRectangle(cornerRadius: 12)
+            .fill(browser.space.color.opacity(targeted ? 0.35 : 0.15))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(browser.space.color.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+            }
+            .overlay {
+                Label("Split", systemImage: first ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.primary.opacity(0.8))
+            }
+            .frame(width: targeted ? 180 : 120)
+            .animation(.easeOut(duration: 0.15), value: targeted)
+            .dropDestination(for: String.self) { items, _ in
+                guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
+                browser.addToSplit(tab, alongside: base, first: first)
+                browser.draggingTabID = nil
+                return true
+            } isTargeted: { isOver in
+                if isOver { browser.dropTargetID = id } else if browser.dropTargetID == id { browser.dropTargetID = nil }
+            }
+    }
+}
+
+private let leftZoneID = UUID(uuidString: "00000000-0000-0000-0000-00000000E101")!
+private let rightZoneID = UUID(uuidString: "00000000-0000-0000-0000-00000000E102")!
+

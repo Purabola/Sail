@@ -16,8 +16,17 @@ struct Sidebar: View {
                     TodaySection()
                 }
                 .padding(.bottom, 8)
+                .animation(.easeOut(duration: 0.18), value: browser.space.today.map(\.id))
+                .animation(.easeOut(duration: 0.18), value: browser.space.pinnedTabs.map(\.id))
             }
             .scrollIndicators(.never)
+            // Switching Spaces slides the list in from the direction of the new Space.
+            .id(browser.space.id)
+            .transition(.asymmetric(
+                insertion: .move(edge: browser.spaceSwitchForward ? .trailing : .leading).combined(with: .opacity),
+                removal: .opacity))
+            .animation(.easeOut(duration: 0.22), value: browser.space.id)
+            MediaControls()
             SpaceBar()
         }
         .padding(.horizontal, 8)
@@ -198,6 +207,44 @@ private struct TodaySection: View {
     }
 }
 
+/// A row per tab playing (or paused) audio that you're not looking at: play/pause, mute, and
+/// click to go to it. Disappears when nothing is playing.
+private struct MediaControls: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let visible = browser.visibleTabs
+        let playing = browser.spaces.flatMap(\.allTabs).filter { tab in
+            (tab.isAudible || tab.isMediaPaused) && !visible.contains { $0 === tab }
+        }
+        VStack(spacing: 4) {
+            ForEach(playing.prefix(2)) { tab in
+                HStack(spacing: 8) {
+                    Favicon(url: tab.url, isLoading: false)
+                    Text(tab.displayTitle).lineLimit(1).font(.callout)
+                    Spacer(minLength: 0)
+                    RowButton(symbol: tab.isMediaPaused ? "play.fill" : "pause.fill",
+                              help: tab.isMediaPaused ? "Play" : "Pause") { tab.setPaused(!tab.isMediaPaused) }
+                    RowButton(symbol: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                              help: tab.isMuted ? "Unmute" : "Mute") { tab.setMuted(!tab.isMuted) }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if let space = browser.spaces.first(where: { $0.allTabs.contains { $0 === tab } }), space !== browser.space {
+                        browser.switchSpace(to: space)
+                    }
+                    browser.select(tab)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: playing.map(\.id))
+    }
+}
+
 /// Space icons along the bottom, plus a button to add one. Right-click a Space to edit it.
 private struct SpaceBar: View {
     @Environment(Browser.self) private var browser
@@ -208,6 +255,9 @@ private struct SpaceBar: View {
             IconButton(symbol: "archivebox", help: "Archive (⌥⌘A)") { openWindow(id: "archive") }
             DownloadsButton()
             Spacer(minLength: 0)
+            // Scrolls sideways once there are more Spaces than fit (about 5).
+            ScrollView(.horizontal) {
+            HStack(spacing: 4) {
             ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
                 let isCurrent = space === browser.space
                 Button { browser.switchSpace(to: space) } label: {
@@ -227,6 +277,10 @@ private struct SpaceBar: View {
                     Button("Delete Space…") { browser.confirmDeleteSpace(space) }.disabled(browser.spaces.count == 1)
                 }
             }
+            }
+            }
+            .scrollIndicators(.never)
+            .fixedSize(horizontal: browser.spaces.count <= 5, vertical: false)
             Spacer(minLength: 0)
             IconButton(symbol: "plus", help: "New Space") { browser.newSpace() }
         }
@@ -285,6 +339,22 @@ private struct SplitGroupRow: View {
             ForEach(members) { tab in
                 // Drops onto a pane's row go where that tab sits in its own section.
                 TabRow(tab: tab) { browser.dropTarget(before: tab) }
+            }
+            if let dragging = browser.draggingTabID, members.count < Browser.maxPanes,
+               !members.contains(where: { $0.id == dragging }), let first = members.first {
+                Label("Add to split", systemImage: "plus.rectangle.on.rectangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 28)
+                    .background(.primary.opacity(browser.dropTargetID == split.id ? 0.12 : 0.05),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
+                        browser.addToSplit(tab, alongside: first)
+                        return true
+                    } isTargeted: { targeted in
+                        if targeted { browser.dropTargetID = split.id } else if browser.dropTargetID == split.id { browser.dropTargetID = nil }
+                    }
             }
         }
         .padding(3)

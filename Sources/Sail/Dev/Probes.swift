@@ -196,6 +196,11 @@ extension Browser {
             close(thirdPane)
             check(currentSplit?.tabIDs.count == 2 && visibleTabs.contains { $0 === reopened },
                   "closing a pane focuses another pane of the split")
+            let leftPane = open(URL(string: "https://example.org/left")!)
+            select(reopened)
+            addToSplit(leftPane, alongside: reopened, first: true)
+            check(currentSplit?.tabIDs.first == leftPane.id, "drop on the page's left edge adds the pane first")
+            removeFromSplit(leftPane)
             check(history(for: space.profile).search("wikipedia", limit: 5).isEmpty == false, "history records visits")
             select(reopened)
             try? await Task.sleep(for: .seconds(4))
@@ -227,6 +232,22 @@ extension Browser {
             archiveStaleTabs()
             check(!created.today.contains { $0 === restored } && created.today.contains { $0 === newer },
                   "auto-archive after 12 h, visible tab kept")
+            // Phase 3: folders reorder, profiles can be deleted once unused, settings save.
+            let folderA = newFolder(); rename(folderA, to: "A")
+            let folderB = newFolder(); rename(folderB, to: "B")
+            moveFolder(folderB, to: 0)
+            check(created.pinned.first?.id == folderB.id, "reorder folders")
+            setProfile(original.profile, for: created)
+            check(canDelete(profile), "unused profile can be deleted")
+            deleteProfile(profile)
+            check(!profiles.contains { $0 === profile }, "delete profile")
+            settings.sleepAfterMinutes = 15
+            settings.blockerEnabled = false
+            saveNow()
+            check(store.load()?.settings.sleepAfterMinutes == 15 && store.load()?.settings.blockerEnabled == false, "settings saved")
+            settings.sleepAfterMinutes = 30
+            settings.blockerEnabled = true
+
             switchSpace(to: original)
             deleteSpace(created)
             check(spaces.count == 2 && space === original, "delete Space")
@@ -252,6 +273,12 @@ extension Browser {
             videoTab.setMuted(false)
             try? await Task.sleep(for: .seconds(1))
             check(!videoTab.isMuted && videoTab.isAudible, "unmute tab")
+            videoTab.setPaused(true)
+            try? await Task.sleep(for: .seconds(1))
+            check(videoTab.isMediaPaused && !videoTab.isAudible, "pause from media controls")
+            videoTab.setPaused(false)
+            try? await Task.sleep(for: .seconds(1))
+            check(!videoTab.isMediaPaused && videoTab.isAudible, "resume from media controls")
             let presentation = "return document.querySelector('video').webkitPresentationMode"
             if let webView = videoTab.webView {
                 print("[selftest] PiP allowed: \(WebKitInternals.get(webView.configuration.preferences, "_allowsPictureInPictureMediaPlayback") ?? false), available: \(WebKitInternals.get(webView, "_canTogglePictureInPicture") ?? false)")

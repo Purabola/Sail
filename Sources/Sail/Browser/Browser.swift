@@ -46,6 +46,9 @@ final class Browser {
     var renameText = ""
     var dropTargetID: UUID?
     var hoveredPaneID: UUID?
+    /// The tab being dragged, if any (drop zones for split view show only during a drag).
+    var draggingTabID: UUID?
+    @ObservationIgnored var spaceSwitchForward = true
     let downloads = Downloads()
     /// Find in page (⌘F).
     var isFinding = false
@@ -76,7 +79,7 @@ final class Browser {
         settings = state.settings
         favicons = FaviconStore(directory: store.directory.appendingPathComponent("Favicons", isDirectory: true))
         blocker = ContentBlocker(directory: store.directory.appendingPathComponent("Blocker", isDirectory: true))
-        blocker.isEnabled = env["SAIL_NO_BLOCKER"] == nil
+        blocker.isEnabled = env["SAIL_NO_BLOCKER"] == nil && state.settings.blockerEnabled
         currentSpaceID = state.currentSpaceID
         extensions = ExtensionManager(folder: store.directory.appendingPathComponent("Extensions", isDirectory: true))
         extensions.attach(to: self)
@@ -244,6 +247,10 @@ final class Browser {
         let previous = selectedTab
         if isFinding { closeFind() }
         previous?.lastActive = .now
+        // Which way the tab list slides: toward the new Space's position in the Space bar.
+        let from = spaces.firstIndex { $0.id == currentSpaceID } ?? 0
+        let to = spaces.firstIndex { $0 === newSpace } ?? 0
+        spaceSwitchForward = to >= from
         currentSpaceID = newSpace.id
         if let tab = selectedTab {
             visibleTabs.forEach { $0.wake(); $0.lastActive = .now }

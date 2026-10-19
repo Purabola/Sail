@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: **Phase 0–2 done** (sections 8–10). **UI shakedown in progress** (branch `ui-shakedown`, section 11, checklist in `SHAKEDOWN.md`). Then Phase 3, then Import from Arc (Phase 4).
+Status: **Phase 0–2 and the UI shakedown done** (sections 8–11, merged to `main`). **Phase 3 built** (branch `phase-3-finish`, section 12). Next: Import from Arc (Phase 4).
 
 ---
 
@@ -259,4 +259,17 @@ Round 2 (from Alex's first hands-on pass):
 - Testing no longer steals focus: test copies launch with `open -g`.
 
 Self-test 50/50 (adds speaker, mute/unmute, PiP button and automatic PiP, sound keeps a tab awake). Fullscreen needs a hands-on check.
+
+## 12. Phase 3 results
+
+- **App icon:** redrawn in the style of the Vorssaint icon: a light rounded square with one solid black symbol (a sailboat seen at about 45°, coming toward you, with a gap between the sails), two minimalist wave lines and two birds. `scripts/make-icon.swift` draws it.
+- **Settings window (⌘,):** search engine, automatic picture-in-picture, sleep delay (5 min to 2 h), archive time for new Spaces, ad blocker on/off with the list of sites where it's off ("Block Again"), and profiles (rename, clear history, delete once no Space uses it; deleting removes its cookies, logins and site data).
+- **Media controls:** a row at the bottom of the sidebar for each tab you're not looking at that is playing (or was paused from the row): play/pause, mute, click to go there. Pause/resume is done by the page script and only resumes what Sail paused (WebKit's own "suspend" would block the page from playing again).
+- **Split view:** drag a tab onto the left or right edge of the page to open it in split view on that side (drop zones appear only during a tab drag); drop a tab onto a split group in the sidebar to add it as a pane.
+- **Sidebar:** folders can be dragged to reorder; the Space bar scrolls sideways when there are more Spaces than fit.
+- **Animations:** switching Spaces slides the tab list in from the new Space's side and fades the Space color; the command bar fades and scales in; tabs ease in and out of the list.
+
+Drag tracking: SwiftUI doesn't report when a drag starts or ends, so Sail notes the start when the drag preview is built and the end when the mouse button is released.
+
+Verified: self-test 57/57 (adds folder reorder, profile delete, settings saving, left-edge split insert, media pause/resume). Benchmark (10 sites): all awake 1,743 MB; background asleep 149 MB total, Sail's own process 40–60 MB, within budget (≤ 100 / ≤ 200 MB). The Settings window, drop zones and animations need a hands-on check.
 
