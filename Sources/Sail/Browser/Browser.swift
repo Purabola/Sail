@@ -39,6 +39,8 @@ final class Browser {
     @ObservationIgnored let store = Store()
     let favicons: FaviconStore
     @ObservationIgnored let blocker: ContentBlocker
+    /// Bumped when blocking settings change, so the shield button redraws.
+    var blockerRevision = 0
     /// Text in the inline rename field, and the row a dragged tab is hovering over.
     var renameText = ""
     var dropTargetID: UUID?
@@ -79,6 +81,7 @@ final class Browser {
         startArchiving()
         commandModel.engine = { [unowned self] in settings.searchEngine }
         blocker.onChange = { [unowned self] in
+            blockerRevision += 1
             for tab in allTabs {
                 if let webView = tab.webView {
                     blocker.apply(to: webView.configuration.userContentController, for: tab.url)

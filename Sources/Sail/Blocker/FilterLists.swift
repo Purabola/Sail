@@ -17,7 +17,7 @@ enum FilterLists {
     static let updateInterval: TimeInterval = 7 * 24 * 60 * 60
 
     /// HTTP validators from the last download, so an unchanged list costs a 304 and no bytes.
-    struct Validators: Codable, Sendable {
+    struct Validators: Codable, Sendable, Equatable {
         var etag: String?
         var lastModified: String?
     }

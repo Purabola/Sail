@@ -40,7 +40,8 @@ extension Browser {
             try? await Task.sleep(for: .seconds(15))
             if sleepAfter {
                 hibernator.sleepAllBackground(reason: "benchmark")
-                try? await Task.sleep(for: .seconds(8))
+                // WebKit keeps a slept tab's page process for ~10–20 s before ending it; measure after.
+                try? await Task.sleep(for: .seconds(35))
             }
             let awake = allTabs.filter(\.isAwake).count
             print("[bench] ready tabs=\(allTabs.count) awake=\(awake)")
@@ -207,6 +208,11 @@ extension Browser {
             check(store.loadArchive().count == archive.count && !archive.isEmpty, "archive saved")
             check(savedSpace?.today.first { $0.id == first.id }?.interactionState != nil, "tab history saved")
             check(resolve("sail boats")?.host() == "www.google.com", "search goes to Google")
+            let site = URL(string: "https://example.com/page")!
+            blocker.setAllowed(true, for: site)
+            check(blocker.isAllowed(URL(string: "https://www.example.com/other")), "turn blocking off for a site")
+            blocker.setAllowed(false, for: site)
+            check(!blocker.isAllowed(site), "turn blocking back on")
 
             print("[selftest] \(failures.isEmpty ? "ALL PASSED" : "\(failures.count) FAILED")")
             fflush(stdout)

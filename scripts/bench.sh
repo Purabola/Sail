@@ -13,9 +13,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Budgets in MB. Raise them only on purpose, with a reason in the commit message.
-# Baseline 2026-10-18: app 48 MB, asleep total 618 MB (awake total 1891 MB).
-BUDGET_APP_MB=60        # Sail's own process, "asleep" run
-BUDGET_ASLEEP_MB=700    # everything, "asleep" run
+# 2026-10-18: app budget raised 60 → 100 MB (Arc's main process alone measured ~1 GB). Phase 2,
+# measured after slept tabs' processes wind down (~30 s): app 38 MB, asleep total 83 MB (the visible
+# tab is Hacker News, a light page), all awake 1.74 GB.
+BUDGET_APP_MB=100       # Sail's own process, "asleep" run
+BUDGET_ASLEEP_MB=200    # everything, "asleep" run
 SITES="https://en.wikipedia.org/wiki/Sailing,https://github.com/apple/swift,https://www.theverge.com,https://www.reddit.com/r/macapps/,https://www.youtube.com,https://www.apple.com,https://www.amazon.com,https://www.cnn.com,https://stackoverflow.com/questions,https://news.ycombinator.com"
 
 [[ "${1:-}" == "--no-build" ]] || scripts/bundle.sh >/dev/null
@@ -31,9 +33,29 @@ footprint_mb() {
 
 webkit_pids() { pgrep -f 'com\.apple\.WebKit\.(WebContent|GPU|Networking)' | sort; }
 
+# The ad blocker downloads and compiles its lists once, then reuses them. Every run shares one
+# warmed-up copy so we measure normal use, not the one-time compile.
+BLOCKER_CACHE="build/bench-blocker"
+if [[ ! -d "$BLOCKER_CACHE/Compiled" ]] || [[ -z "$(ls "$BLOCKER_CACHE/Compiled" 2>/dev/null)" ]]; then
+    echo "Warming up the ad blocker cache (one time)..."
+    warm=$(mktemp -d "${TMPDIR:-/tmp}/sail-bench.XXXX")
+    mkdir -p "$BLOCKER_CACHE"
+    ln -s "$PWD/$BLOCKER_CACHE" "$warm/Blocker"
+    SAIL_STATE_DIR=$warm "$BIN" >/dev/null 2>&1 &
+    warm_pid=$!
+    for _ in $(seq 1 60); do
+        [[ -n "$(ls "$BLOCKER_CACHE/Compiled" 2>/dev/null)" ]] && [[ -f "$BLOCKER_CACHE/manifest.json" ]] && break
+        sleep 1
+    done
+    sleep 5
+    kill "$warm_pid" 2>/dev/null; wait "$warm_pid" 2>/dev/null || true
+    rm -rf "$warm"
+fi
+
 run() {  # $1 = label, $2 = "1" to sleep background tabs
     local label=$1 sleep_flag=$2 state log before pid
     state=$(mktemp -d "${TMPDIR:-/tmp}/sail-bench.XXXX")
+    ln -s "$PWD/$BLOCKER_CACHE" "$state/Blocker"
     log="$state/log.txt"
     before=$(webkit_pids)
 

@@ -31,6 +31,9 @@ struct SailApp: App {
                 }
         }
         .handlesExternalEvents(matching: [])
+        // Sail restores its own tabs and Spaces. macOS's window restoration would also snapshot the
+        // whole window as a full-size bitmap (~17 MB on this display) that the app keeps afterwards.
+        .restorationBehavior(.disabled)
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
@@ -128,6 +131,7 @@ struct SailApp: App {
             ArchiveView()
                 .environment(browser)
         }
+        .restorationBehavior(.disabled)
         .defaultSize(width: 560, height: 520)
     }
 }

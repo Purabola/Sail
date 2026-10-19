@@ -33,6 +33,8 @@ final class ContentBlocker {
         var lastCheck: Date?
         var validators: [String: FilterLists.Validators] = [:]
         var contentKey: String?
+        /// Converter version the compiled lists were made with.
+        var converterVersion: Int?
         var identifiers: [String] = []
     }
 
@@ -132,11 +134,14 @@ final class ContentBlocker {
             !FileManager.default.fileExists(atPath: listsDirectory.appendingPathComponent("\($0.name).txt").path)
         }
         let due = manifest.lastCheck.map { Date().timeIntervalSince($0) > FilterLists.updateInterval } ?? true
+        var listsChanged = missing
         if missing || due {
             var allDownloaded = true
             for source in FilterLists.sources {
                 let file = listsDirectory.appendingPathComponent("\(source.name).txt")
                 if let validators = await FilterLists.download(source, to: file, validators: manifest.validators[source.name]) {
+                    // New validators mean new content; the same ones mean "not modified".
+                    if validators != manifest.validators[source.name] { listsChanged = true }
                     manifest.validators[source.name] = validators
                 } else {
                     allDownloaded = false
@@ -147,9 +152,18 @@ final class ContentBlocker {
             saveManifest()
         }
 
+        // Usual case: nothing new downloaded and the cached lists are loaded. Skip reading the
+        // ~3.6 MB of list text: decoding it on every launch left ~20 MB in Sail's memory.
+        let upToDate = !listsChanged && manifest.converterVersion == FilterConverter.version
+            && !ruleLists.isEmpty && ruleLists.count == manifest.identifiers.count
+        if upToDate { return }
+
         guard let (texts, key) = await Task.detached(operation: { FilterLists.read(from: listsDirectory) }).value
         else { return }
         if key == manifest.contentKey && ruleLists.count == manifest.identifiers.count && !ruleLists.isEmpty {
+            // Same content: note the converter version so later launches skip this read.
+            manifest.converterVersion = FilterConverter.version
+            saveManifest()
             return
         }
         await rebuild(texts, key: key)
@@ -185,6 +199,7 @@ final class ContentBlocker {
 
         publish(lists)
         manifest.contentKey = key
+        manifest.converterVersion = FilterConverter.version
         manifest.identifiers = identifiers
         saveManifest()
 

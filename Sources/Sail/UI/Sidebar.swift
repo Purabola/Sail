@@ -71,7 +71,8 @@ private struct URLBar: View {
                 .lineLimit(1)
                 .foregroundStyle(tab == nil ? .secondary : .primary)
             Spacer(minLength: 4)
-            if tab?.url != nil {
+            if let tab, tab.url != nil {
+                BlockingMenu(tab: tab)
                 RowButton(symbol: "link", help: "Copy Link (⇧⌘C)") { browser.copyCurrentURL() }
             }
         }
@@ -298,5 +299,31 @@ private struct SplitGroupRow: View {
                 .padding(5)
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Shield in the URL bar: turn ad/tracker blocking off for a site that breaks with it.
+private struct BlockingMenu: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+
+    var body: some View {
+        let _ = browser.blockerRevision
+        let allowed = browser.blocker.isAllowed(tab.url)
+        let site = ContentBlocker.siteKey(tab.url) ?? "this site"
+        Menu {
+            Button(allowed ? "Turn Blocking Back On for \(site)" : "Turn Off Blocking for \(site)") {
+                browser.blocker.setAllowed(!allowed, for: tab.url)
+                tab.webView?.reload()
+            }
+        } label: {
+            Image(systemName: allowed ? "shield.slash" : "checkmark.shield")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(allowed ? Color.orange : Color.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(allowed ? "Ad and tracker blocking is off for \(site)" : "Ads and trackers are blocked")
     }
 }

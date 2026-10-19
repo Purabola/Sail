@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: **Phase 0 done** (branch `phase-0-foundation`, section 8). **Phase 1 done** (branch `phase-1-arc-core`, section 9). Next: Phase 2.
+Status: **Phase 0 done** (section 8). **Phase 1 done** (section 9). **Phase 2 done** (branch `phase-2-daily-driver`, section 10). Next: UI shakedown (Phase 2.9), then Phase 3, then Import from Arc (Phase 4).
 
 ---
 
@@ -22,7 +22,7 @@ Status: **Phase 0 done** (branch `phase-0-foundation`, section 8). **Phase 1 don
 | Tabs restored at launch | Same as above, × every tab | **Lazy restore**: nothing loads until you click it |
 | Ads, trackers, and the iframes/scripts they pull in | Often 30–50% of a page's memory and CPU | **Built-in content blocker** (section 2b) |
 | Extensions | 20–100 MB each (background page) | One-offs only, added when a specific need comes up (section 2c) |
-| The app itself (UI) | Target < 80 MB, release build | Plain SwiftUI/AppKit, flat colors (no blur), lazy lists, favicon cache only |
+| The app itself (UI) | Budget ≤ 100 MB, release build (Arc's main process alone: ~1 GB) | Plain SwiftUI/AppKit, flat colors (no blur), lazy lists, favicon cache only |
 | Networking / GPU processes | Shared by all tabs | Nothing to do; WebKit already shares them |
 
 ### 2a. Tab lifecycle
@@ -103,6 +103,16 @@ Effort: **S** ≈ 1–2 sessions, **M** ≈ 3–5, **L** ≈ 6+.
 | 2.4 | **Basics** | Find in page (⌘F), per-site zoom, downloads (WebKit download API + small list), history per profile (used by the command bar), reopen closed tab, print. | M |
 | 2.5 | **Default browser + link handling** | Links from other apps open in the current Space's Today section. | S |
 
+### Phase 2.9: UI shakedown (hands-on testing)
+
+A dedicated pass where Alex uses Sail daily and we fix what feels wrong. Checklist:
+- Gestures: two-finger swipe between Spaces, back/forward swipe in pages, hover reveal of the hidden sidebar, split-view dividers.
+- Mouse: drag and drop (Pinned ↔ Today ↔ folders, into split groups), double-click rename, right-click menus, pane focus by click.
+- Keyboard: every shortcut in the menus, command bar arrow keys and Escape, find bar.
+- Glitches: animations, focus rings, flicker when switching tabs/Spaces, sleeping-tab wake time, window resizing, dark mode.
+- Real sites: logins (Google, school sites), video, file downloads, pop-up sign-ins (OAuth windows).
+Each issue becomes a small fix, re-checked with the self-test and benchmark.
+
 ### Phase 3: Finish
 
 | # | Feature | Implementation | Effort |
@@ -112,6 +122,14 @@ Effort: **S** ≈ 1–2 sessions, **M** ≈ 3–5, **L** ≈ 6+.
 | 3.3 | Polish | Space-switch slide, sidebar hover-reveal, command bar spring. Checked against the budget. | S |
 
 **Rough total:** Phase 0 ≈ 1 week, Phase 1 ≈ 2–3 weeks, Phase 2 ≈ 2 weeks, Phase 3 ≈ 1 week (part-time). One session at a time; the pieces share the same model files.
+
+### Phase 4: Import from Arc (one-off, at the end)
+
+A one-time import so switching is painless. Read-only: never modifies Arc's files.
+- Source: `~/Library/Application Support/Arc/StorableSidebar.json` (Spaces, their pinned and unpinned containers, folders, Top Apps) and the dated `StorableArchive.*.json` files.
+- Maps to Sail: each Arc Space → a Sail Space (name, emoji, color); pinned items → Pinned (nested Arc folders flattened to one level); unpinned tabs → Today; Top Apps (favorites, which Sail doesn't have) → the top of Pinned; Arc profiles → Sail profiles; optionally recent archive entries → Archive.
+- Not importable: logins and cookies (Arc encrypts them with its own keychain key; you'd sign in again), passwords (export from Arc/Passwords and use the Passwords app), extensions, Boosts, Easels.
+- UI: a single "Import from Arc…" menu item showing a preview (Spaces and tab counts) before importing. Effort: S–M.
 
 ## 4. Explicitly out (not in v1, no debate)
 
@@ -142,6 +160,9 @@ Kagi as a second search engine, scriptlet blocking for specific sites (YouTube),
 | 2026-10-18 | Sidebar look | Flat tint, no blur |
 | 2026-10-18 | Distribution | Personal (maybe family); no developer account |
 | 2026-10-18 | Git | Yes |
+| 2026-10-18 | App memory budget | Raised 60 → 100 MB for Sail's own process (Arc's main process measured ~1 GB); 10-site total stays ≤ 700 MB |
+| 2026-10-18 | Window restoration | Off: Sail restores its own state; macOS's restore snapshot cost ~17 MB |
+| 2026-10-18 | Import from Arc | One-off importer at the end (Phase 4) |
 
 ## 8. Phase 0 results
 
@@ -159,7 +180,7 @@ Benchmark baseline (2026-10-18, 10 sites, release build):
 | All 10 tabs awake | 64 MB | 1,663 MB (11) | 164 MB | **1,891 MB** |
 | Background tabs asleep (1 awake) | 48 MB | 483 MB (4) | 87 MB | **618 MB** |
 
-Sleep saves ~1.3 GB (67%) with 10 tabs. Budgets set to app ≤ 60 MB, total ≤ 700 MB. With only 1 tab awake, 4 page processes remained (285, 153, 30, 15 MB); the two large ones are probably WebKit's cache of recently used processes, kept for fast reuse and released under memory pressure. Not yet verified.
+Sleep saves ~1.3 GB (67%) with 10 tabs. With only 1 tab awake, 4 page processes remained (285, 153, 30, 15 MB). Later verified (Phase 2): WebKit keeps a slept tab's page process for ~10–20 s, then ends it; the benchmark now measures after that (see section 10).
 
 Sleep rules: a background tab stays awake if the camera/mic is in use or a video/audio element is playing with sound. Muted autoplay (ads, previews) doesn't count. Limitation: sound from a player embedded in another site's frame isn't detected.
 
@@ -187,3 +208,22 @@ Decisions made while building:
 - "Clear" closes Today tabs (reopen with ⇧⌘T) until the Archive exists in Phase 2.
 - Closing a pinned tab unloads it (minus icon) instead of removing it, as in Arc.
 - Search suggestions use a cookie-less connection, so they aren't tied to your Google login.
+
+## 10. Phase 2 results
+
+Built: auto-archive (per-Space time, default 12 h) with a searchable Archive window (⌥⌘A, 30 days, `archive.json`); "Clear" archives; split view (2–4 panes, columns or 2×2 grid, ⇧⌘D, grouped in the sidebar, panes never sleep while shown); find in page (⌘F/⌘G), per-site zoom (⌘+/⌘−/⌘0), downloads to ~/Downloads with a progress list, history per profile (in ⌘T), print (⌘P); default-browser support (links from other apps open as a Today tab in the existing window); built-in ad and tracker blocker with a per-site off switch (shield in the URL bar).
+
+Ad blocker (built by a parallel agent, verified here): EasyList + EasyPrivacy → 123,596 WebKit rules in 4 lists (network blocking + 10,157 site-specific hiding selectors; generic hiding, scriptlets, redirects and regex rules skipped by design). First run: ~3.6 MB download, 1.8 s convert, ~3 s compile. Later launches load the cached lists in ~150 ms with no recompile, and don't re-read the list text unless a weekly check downloaded new content. Probe: all 8 ad/tracker scripts and a tracker `fetch()` blocked, controls load.
+
+Memory investigation: Sail's own process went 34 → 70 MB in Phase 2. Narrowed down by comparing builds; the cause was macOS's window-restoration snapshot (a full-size window bitmap, ~17 MB, kept by the allocator). Disabled it, since Sail restores its own state: now ~50 MB. The remaining ~10 MB over Phase 1 is the extra views and menus.
+
+Benchmark (10 sites, measured after slept tabs' processes wind down):
+
+| | Sail app | Pages | GPU + network | Total |
+|---|---|---|---|---|
+| All 10 awake | 38 MB | 1,666 MB | 36 MB | **1,740 MB** |
+| Background asleep | 38 MB | 15 MB | 30 MB | **83 MB** |
+
+For comparison, Arc's main process alone used ~1,004 MB on this Mac. Budgets now: app ≤ 100 MB, asleep total ≤ 200 MB. Earlier "asleep" figures (466–869 MB) were measured 8 s after sleeping, while WebKit was still winding processes down (all 10 at 8 s, 4 at 15 s, 1 at 30 s).
+
+Verified: self-test 40/40; link from another app opens in the running window.
