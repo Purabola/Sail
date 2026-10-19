@@ -22,6 +22,8 @@ struct BrowserView: View {
                     if browser.isFinding { FindBar() }
                 }
                 .overlay { SplitDropZones() }
+                .overlay(alignment: .top) { SavePasswordBar() }
+                .animation(.easeOut(duration: 0.2), value: browser.pendingSave)
                 .padding(EdgeInsets(top: 8, leading: browser.sidebarVisible ? 0 : 8, bottom: 8, trailing: 8))
         }
         // Flat tint in the Space's color (no blur; cheaper to draw).

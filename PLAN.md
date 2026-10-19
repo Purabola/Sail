@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: **Phases 0–3 and the UI shakedown done** (sections 8–12, on `main`). **Phase 4 (Import from Arc) built** (branch `phase-4-arc-import`, section 13). v1 is feature-complete; next is daily use and iterating on what comes up.
+Status: **v1 done** (Phases 0–4, sections 8–13) and in daily use; feedback fixes since then are on `main`. **Passwords** (section 14) built on branch `passwords`.
 
 ---
 
@@ -286,4 +286,16 @@ Mapping:
 - Not imported: logins/cookies (encrypted by Arc), passwords, easels, Boosts, extensions.
 
 Verified on a copy of Alex's Arc data (deleted afterwards), counts only: 3 Spaces, 30 tabs (11/3, 10/0, 3/3 pinned/Today), 1 folder, 1 split view, 15 renamed tabs, 1 easel skipped; matches an independent count of the file. `SAIL_ARC_IMPORT=<copy of the file>` repeats the test.
+
+## 14. Passwords
+
+Sail keeps website passwords in the macOS Keychain (encrypted, unlocked by your Mac login); nothing is written to Sail's own files.
+- **Import:** File → Import Passwords… takes the CSV that Arc (or Chrome, Safari, Bitwarden…) exports; columns are matched by name. Afterwards Sail offers to move the unencrypted file to the Trash.
+- **Fill:** on a page with a login form, a key appears in the address bar; choose an account to fill it. Nothing is filled automatically.
+- **Save:** after you sign in, a bar asks to save (or update) the password, with an editable username; "Never for This Site" is remembered (listed in Settings).
+- **Manage:** Window → Passwords (also from Settings and the key menu): search, copy username, copy password (asks for Touch ID / your Mac password, then not again for 5 minutes), delete.
+- **Security:** a script in Sail's own script world (invisible to pages) reports login forms and sign-ins and fills on request. The site a message comes from is taken from WebKit (`frameInfo.securityOrigin`), never from the page, and a password is only sent into a frame of its own site. Passwords are read from the Keychain only when filling or copying.
+- Passwords are shared by all profiles (like the Mac's Keychain); profiles still separate cookies and logins in sites.
+
+Verified with fake logins in a throwaway keychain file (`SAIL_TEST_KEYCHAIN` + `SAIL_PASSWORD_TEST=<csv>`; the test refuses to run without the throwaway keychain): import (incl. quoted fields and skipped rows), re-import unchanged, www/bare-domain merge, form detection, fill, save prompt, no prompt for an unchanged login, update prompt, never-save, delete: 13/13. The real Keychain was checked afterwards: no Sail items.
 

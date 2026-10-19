@@ -81,6 +81,7 @@ private struct URLBar: View {
                 .foregroundStyle(tab == nil ? .secondary : .primary)
             Spacer(minLength: 4)
             if let tab, tab.url != nil {
+                LoginMenu(tab: tab)
                 BlockingMenu(tab: tab)
                 RowButton(symbol: "link", help: "Copy Link (⇧⌘C)") { browser.copyCurrentURL() }
             }

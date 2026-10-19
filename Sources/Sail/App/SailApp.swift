@@ -39,9 +39,11 @@ struct SailApp: App {
         .commands {
             CommandGroup(after: .windowArrangement) {
                 OpenArchiveButton()
+                OpenWindowButton(title: "Passwords", id: "passwords")
             }
             CommandGroup(replacing: .importExport) {
                 OpenWindowButton(title: "Import from Arc…", id: "arc-import")
+                Button("Import Passwords…") { browser.importPasswordsFromFile() }
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Tab") { browser.commandBar = .newTab }
@@ -133,6 +135,13 @@ struct SailApp: App {
             SettingsView()
                 .environment(browser)
         }
+
+        Window("Passwords", id: "passwords") {
+            PasswordsView()
+                .environment(browser)
+        }
+        .defaultSize(width: 620, height: 480)
+        .restorationBehavior(.disabled)
 
         Window("Import from Arc", id: "arc-import") {
             ArcImportView()

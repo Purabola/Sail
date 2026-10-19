@@ -12,6 +12,8 @@ struct Settings: Codable {
     var autoPictureInPicture = true
     /// Built-in ad and tracker blocker on/off (sites can also be allowed one by one).
     var blockerEnabled = true
+    /// Sites where you chose "Never" when asked to save a password.
+    var neverSavePasswordSites: Set<String> = []
 
     var searchEngine: SearchEngine {
         SearchEngine.all.first { $0.id == searchEngineID } ?? .google
@@ -29,6 +31,7 @@ struct Settings: Codable {
         zoomLevels = try c.decodeIfPresent([String: Double].self, forKey: .zoomLevels) ?? defaults.zoomLevels
         autoPictureInPicture = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture) ?? defaults.autoPictureInPicture
         blockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .blockerEnabled) ?? defaults.blockerEnabled
+        neverSavePasswordSites = try c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites) ?? []
     }
 }
 

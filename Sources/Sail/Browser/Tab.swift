@@ -27,6 +27,10 @@ final class Tab: NSObject, Identifiable {
     var isMediaPaused = false
     @ObservationIgnored var mediaFrames: [String: (audible: Bool, video: Bool)] = [:]
     @ObservationIgnored let mediaBridge = Media.Bridge()
+    /// Sites with a login form in this page (see Passwords.swift), and the frame each one is in.
+    var loginSites: Set<String> = []
+    @ObservationIgnored var loginFrames: [String: WKFrameInfo] = [:]
+    @ObservationIgnored let loginBridge = Passwords.Bridge()
 
     var displayTitle: String { customTitle ?? title }
     var isPinned: Bool { pinnedURL != nil }
@@ -71,6 +75,7 @@ final class Tab: NSObject, Identifiable {
         delegate.didCommit = { [weak self] webView in
             self?.browser?.applyZoom(to: webView)
             self?.resetMedia()
+            self?.resetLogins()
         }
         delegate.didFinish = { [weak self] _ in
             guard let self else { return }
@@ -107,6 +112,7 @@ final class Tab: NSObject, Identifiable {
         webView.uiDelegate = delegate
         webView.navigationDelegate = delegate
         installMediaWatcher(on: webView)
+        installPasswordWatcher(on: webView)
         self.webView = webView
         observe(webView)
 
@@ -123,6 +129,7 @@ final class Tab: NSObject, Identifiable {
         guard let webView else { return }
         savedState = webView.interactionState as? Data
         removeMediaWatcher(from: webView)
+        removePasswordWatcher(from: webView)
         observers = []
         webView.stopLoading()
         webView.removeFromSuperview()

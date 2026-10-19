@@ -24,6 +24,14 @@ extension Browser {
         if env["SAIL_SELFTEST"] != nil {
             runSelfTest()
         }
+        if let csv = env["SAIL_PASSWORD_TEST"] {
+            // Only ever against a throwaway keychain file, never the real Keychain.
+            guard env["SAIL_TEST_KEYCHAIN"] != nil else {
+                print("[pwtest] refusing to run without SAIL_TEST_KEYCHAIN")
+                exit(1)
+            }
+            runPasswordTest(csvPath: csv)
+        }
         if let path = env["SAIL_ARC_IMPORT"] {
             runArcImportTest(path: path)
         }
@@ -109,6 +117,84 @@ extension Browser {
             }
             print("[demo] ready")
             fflush(stdout)
+        }
+    }
+
+    /// Passwords end to end, with fake logins in a throwaway keychain: import, detect a login form,
+    /// fill it, notice a sign-in and save it. Prints results only (never the fake passwords).
+    func runPasswordTest(csvPath: String) {
+        Task { @MainActor in
+            var failures = 0
+            func check(_ ok: Bool, _ name: String) {
+                print("[pwtest] \(ok ? "PASS" : "FAIL") \(name)")
+                if !ok { failures += 1 }
+            }
+            func value(_ tab: Tab, _ selector: String) async -> String {
+                let script = "return document.querySelector(s).value"
+                return (try? await tab.webView?.callAsyncJavaScript(script, arguments: ["s": selector], contentWorld: .page) as? String) ?? "?"
+            }
+
+            let first = try? passwords.importCSV(at: URL(fileURLWithPath: csvPath))
+            check(first?.added == 3 && first?.skipped == 1, "import CSV (3 added, 1 skipped)")
+            let again = try? passwords.importCSV(at: URL(fileURLWithPath: csvPath))
+            check(again?.unchanged == 3 && again?.added == 0, "re-import changes nothing")
+            check(passwords.logins(for: "example.com").count == 2, "two logins for example.com (www merged)")
+            check(passwords.password(for: .init(site: "example.org", username: "sam")) == "a,b\"c", "quoted CSV field with comma and quote")
+            passwordsChanged()
+
+            let tab = open(URL(string: "https://example.com/")!)
+            try? await Task.sleep(for: .seconds(2))
+            let page = """
+            <form id="f" onsubmit="event.preventDefault()">
+              <input id="u" type="email"><input id="p" type="password"><button id="b">Sign in</button>
+            </form>
+            """
+            tab.webView?.loadHTMLString(page, baseURL: URL(string: "https://www.example.com/login"))
+            try? await Task.sleep(for: .seconds(2))
+            check(tab.loginSites.contains("example.com"), "login form noticed, site from WebKit")
+            let logins = savedLogins(for: tab)
+            check(logins.count == 2, "key menu offers the 2 saved logins")
+
+            if let login = logins.first(where: { $0.username == "alex@example.com" }) {
+                fill(login, in: tab)
+                try? await Task.sleep(for: .seconds(1))
+                let filledUser = await value(tab, "#u")
+                let filledPassword = await value(tab, "#p")
+                check(filledUser == "alex@example.com" && filledPassword == passwords.password(for: login), "fill puts the login into the form")
+            } else {
+                check(false, "fill puts the login into the form")
+            }
+
+            _ = try? await tab.webView?.callAsyncJavaScript("""
+                document.querySelector('#u').value = 'new@example.com';
+                document.querySelector('#p').value = 'fresh-pass-1';
+                document.querySelector('#b').click();
+                """, contentWorld: .page)
+            try? await Task.sleep(for: .seconds(1))
+            check(pendingSave?.site == "example.com" && pendingSave?.username == "new@example.com" && pendingSave?.isUpdate == false,
+                  "sign-in noticed, asks to save")
+            savePending()
+            check(passwords.password(for: .init(site: "example.com", username: "new@example.com")) == "fresh-pass-1", "save stores it in the Keychain")
+
+            _ = try? await tab.webView?.callAsyncJavaScript("document.querySelector('#b').click()", contentWorld: .page)
+            try? await Task.sleep(for: .seconds(1))
+            check(pendingSave == nil, "same login again: no prompt")
+
+            _ = try? await tab.webView?.callAsyncJavaScript("""
+                document.querySelector('#p').value = 'changed-pass-2';
+                document.querySelector('#b').click();
+                """, contentWorld: .page)
+            try? await Task.sleep(for: .seconds(1))
+            check(pendingSave?.isUpdate == true, "changed password: asks to update")
+            neverSaveForPendingSite()
+            check(settings.neverSavePasswordSites.contains("example.com") && pendingSave == nil, "never save for this site")
+
+            for login in passwords.allLogins() { passwords.delete(login) }
+            check(passwords.allLogins().isEmpty, "delete")
+
+            print("[pwtest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+            fflush(stdout)
+            exit(failures == 0 ? 0 : 1)
         }
     }
 

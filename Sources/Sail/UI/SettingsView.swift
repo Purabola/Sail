@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings (⌘,). One page, kept short on purpose.
 struct SettingsView: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Form {
@@ -60,6 +61,29 @@ struct SettingsView: View {
                 Text("Ad Blocking")
             } footer: {
                 Text("Sites listed here have blocking turned off (from the shield in the address bar).")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    Button("Show Passwords…") { openWindow(id: "passwords") }
+                    Button("Import Passwords…") { browser.importPasswordsFromFile() }
+                }
+                ForEach(browser.settings.neverSavePasswordSites.sorted(), id: \.self) { site in
+                    HStack {
+                        Text("Never save on \(site)")
+                        Spacer()
+                        Button("Ask Again") {
+                            browser.settings.neverSavePasswordSites.remove(site)
+                            browser.markDirty()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            } header: {
+                Text("Passwords")
+            } footer: {
+                Text("Saved in your Mac's Keychain. On a login page, use the key in the address bar to fill one in.")
                     .foregroundStyle(.secondary)
             }
 

@@ -53,6 +53,15 @@ final class Browser {
     var hoveredPaneID: UUID?
     /// The tab being dragged, if any (drop zones for split view show only during a drag).
     var draggingTabID: UUID?
+    /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.
+    @ObservationIgnored let passwords = PasswordStore(
+        testKeychainPath: ProcessInfo.processInfo.environment["SAIL_TEST_KEYCHAIN"])
+    /// A sign-in waiting for "Save password?" in the bar above the page.
+    var pendingSave: Passwords.PendingSave?
+    var passwordsRevision = 0
+    @ObservationIgnored var loginsCache: [String: [PasswordStore.Login]] = [:]
+    @ObservationIgnored var passwordsUnlockedAt: Date?
+    var passwordsQuery = ""
     /// Import from Arc: the parsed plan (preview), or an error, or the result.
     var arcImportPlan: ArcImport?
     var arcImportError: String?
