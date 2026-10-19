@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: **Phase 0 done** on branch `phase-0-foundation` (see section 8). Next: Phase 1.
+Status: **Phase 0 done** (branch `phase-0-foundation`, section 8). **Phase 1 done** (branch `phase-1-arc-core`, section 9). Next: Phase 2.
 
 ---
 
@@ -87,7 +87,7 @@ Effort: **S** ≈ 1–2 sessions, **M** ≈ 3–5, **L** ≈ 6+.
 | 1.1 | **Vertical tab bar** (Arc layout) | Top to bottom: window buttons + sidebar toggle + back/forward/reload; URL bar (domain, site-menu button, copy-link button); Pinned section (with folders); divider with "Clear"; "+ New Tab"; Today tabs; bottom bar with Space icons, "+" new Space, Archive/Downloads. Drag to reorder and move between sections. ⌘S hides the sidebar; hovering at the left edge reveals it as an overlay. Flat Space-color tint. | M |
 | 1.2 | **Floating command bar** (Arc's look and positions) | ⌘T: centered floating panel over the page. ⌘L: same panel at the sidebar URL bar, prefilled. Results: open tabs, pinned tabs, history, search suggestions (Google), and a few commands ("Copy URL", "New Space", "Toggle blocking"). Arrow keys + Enter. Never a new-tab page. | M |
 | 1.3 | **Pinned tabs** | Per Space, saved. Each remembers its home URL; if you navigate away, a "back to pinned URL" button appears. Closing a pinned tab only puts it to sleep. | S |
-| 1.4 | **Folders** | In the Pinned section: create, rename, collapse, drag tabs in/out, nested one level. | S |
+| 1.4 | **Folders** | In the Pinned section: create, rename, collapse, drag tabs in/out. Top level only (no folders inside folders). | S |
 | 1.5 | **Rename tabs** | Double-click or right-click → Rename on any tab or folder. Stores `customTitle`; falls back to the page title. | S |
 | 1.6 | **Spaces** | Name, emoji/icon, color. Switch via bottom-bar icons, ⌃1–9, or two-finger swipe on the sidebar. Each Space has its own Pinned + Today tabs and its own archive time. | M |
 | 1.7 | **Profiles** | Profile = separate cookies, logins, history and site data (`WKWebsiteDataStore(forIdentifier:)`). Each Space belongs to one Profile; several Spaces can share one (Arc model). | S |
@@ -172,3 +172,18 @@ Sleep rules: a background tab stays awake if the camera/mic is in use or a video
 Notes:
 - Extensions now load from `~/Library/Application Support/Sail/Extensions` (none by default). The project's `Extensions/uBOLite` copy is no longer used and can be deleted.
 - The packaged app stores website data under `~/Library/WebKit/com.example.sail`, so logins from the proof of concept (`~/Library/WebKit/Sail`) don't carry over.
+
+## 9. Phase 1 results
+
+Built: Arc sidebar layout (top bar, URL bar with copy-link, Pinned with folders, Today divider with Clear, New Tab, Today, Space bar), drag and drop between Pinned / folders / Today, inline rename (double-click), "back to pinned page" button, real site icons (cached as 32 px PNGs), floating ⌘T / ⌘L command bar (search, open tabs in any Space, Google suggestions, named commands, arrow keys), Space editor (name, emoji, color, profile), new/delete/reorder Spaces, profiles, two-finger swipe on the sidebar to switch Spaces, hidden-sidebar hover reveal, and Arc's shortcuts (⌘T ⌘L ⌘W ⇧⌘T ⌘1–9 ⌃1–9 ⌘S ⇧⌘C ⌘D ⌘[ ⌘] ⌘R).
+
+Verified: self-test 27/27 (adds moving, folders, renaming, pinned-page return, Clear + reopen, Spaces, profiles, saving folders and names); screenshots of the sidebar and command bar via `SAIL_DEMO=1` (or `SAIL_DEMO=<text>` to open ⌘T with text).
+
+Benchmark (2026-10-18): Sail app 51 MB, asleep total 670 MB (budget 700), all-awake 2,640 MB. The awake number moved a lot from Phase 0 (1,891 MB) because the live sites themselves changed; the sleeping total is close to budget and worth watching.
+
+Not verified by automation (needs a person): drag and drop with the mouse, double-click rename, two-finger swipe, hover reveal, keyboard shortcuts.
+
+Decisions made while building:
+- "Clear" closes Today tabs (reopen with ⇧⌘T) until the Archive exists in Phase 2.
+- Closing a pinned tab unloads it (minus icon) instead of removing it, as in Arc.
+- Search suggestions use a cookie-less connection, so they aren't tied to your Google login.

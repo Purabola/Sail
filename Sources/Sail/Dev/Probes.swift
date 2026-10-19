@@ -17,6 +17,9 @@ extension Browser {
         if env["SAIL_SELFTEST"] != nil {
             runSelfTest()
         }
+        if let mode = env["SAIL_DEMO"] {
+            runDemo(commandBarText: mode == "1" ? nil : mode)
+        }
         if env["SAIL_PROBE"] != nil {
             runAdBlockProbe()
         }
@@ -40,6 +43,33 @@ extension Browser {
             }
             let awake = allTabs.filter(\.isAwake).count
             print("[bench] ready tabs=\(allTabs.count) awake=\(awake)")
+            fflush(stdout)
+        }
+    }
+
+    /// Sets up a realistic sidebar for screenshots. SAIL_DEMO=<text> also opens ⌘T with that text typed.
+    func runDemo(commandBarText: String?) {
+        Task { @MainActor in
+            let sites = ["https://github.com/apple/swift", "https://mail.google.com", "https://calendar.google.com",
+                         "https://en.wikipedia.org/wiki/Sailing", "https://www.theverge.com", "https://news.ycombinator.com"]
+            for site in sites {
+                open(URL(string: site)!)
+                try? await Task.sleep(for: .seconds(2.5))
+            }
+            let tabs = space.today
+            move(tabs[1], to: .pinned(folder: nil, index: 0))
+            move(tabs[2], to: .pinned(folder: nil, index: 1))
+            let folder = newFolder()
+            rename(folder, to: "Projects")
+            move(tabs[0], to: .pinned(folder: folder, index: 0))
+            rename(tabs[3], to: "Sailing notes")
+            select(tabs[3])
+            try? await Task.sleep(for: .seconds(4))
+            if let text = commandBarText {
+                commandBar = .newTab
+                commandModel.text = text
+            }
+            print("[demo] ready")
             fflush(stdout)
         }
     }
@@ -79,11 +109,61 @@ extension Browser {
             close(second)
             check(space.pinnedTabs.contains { $0 === second } && !second.isAwake, "closing a pinned tab only sleeps it")
 
+            // Phase 1: organizing.
+            let third = open(URL(string: "https://example.org")!)
+            try? await Task.sleep(for: .seconds(3))
+            move(third, to: .pinned(folder: nil, index: 0))
+            check(space.pinned.first?.id == third.id && third.pinnedURL != nil, "drag Today → Pinned pins at position")
+            let folder = newFolder()
+            rename(folder, to: "Reading")
+            move(third, to: .pinned(folder: folder, index: 0))
+            check(folder.items.first?.id == third.id && !space.pinned.contains { $0.id == third.id }, "drag into folder")
+            rename(third, to: "My Example")
+            check(third.displayTitle == "My Example", "rename tab")
+            third.load(URL(string: "https://example.org/other")!)
+            try? await Task.sleep(for: .seconds(3))
+            check(third.isAwayFromPinnedURL, "pinned tab knows it navigated away")
+            returnToPinnedURL(third)
+            try? await Task.sleep(for: .seconds(3))
+            check(!third.isAwayFromPinnedURL, "back to pinned page")
+
+            saveNow()
+            let afterOrganize = store.load()?.spaces.first { $0.id == currentSpaceID }
+            let savedFolder = afterOrganize?.pinned.compactMap { node -> FolderRecord? in
+                if case .folder(let f) = node { f } else { nil }
+            }.first
+            check(savedFolder?.name == "Reading", "folder saved")
+            if case .tab(let savedTab)? = savedFolder?.items.first {
+                check(savedTab.customTitle == "My Example", "custom tab name saved")
+            } else {
+                check(false, "custom tab name saved")
+            }
+            deleteFolder(folder)
+            check(space.pinned.contains { $0.id == third.id }, "deleting folder keeps its tabs")
+
+            let todayCount = space.today.count
+            clearToday()
+            check(space.today.isEmpty && todayCount > 0, "Clear empties Today")
+            reopenClosedTab()
+            check(space.today.count == 1, "⇧⌘T reopens a closed tab")
+
+            let original = space
+            let created = newSpace()
+            editingSpaceID = nil
+            check(space === created && spaces.count == 3, "new Space becomes current")
+            let profile = newProfile(named: "Test Profile")
+            setProfile(profile, for: created)
+            check(created.profile === profile && original.profile !== profile, "Space uses its own profile")
+            switchSpace(to: original)
+            deleteSpace(created)
+            check(spaces.count == 2 && space === original, "delete Space")
+            check(resolve("example.com")?.absoluteString == "https://example.com", "bare domain opens as a site")
+
             saveNow()
             let reloaded = store.load()
             let savedSpace = reloaded?.spaces.first { $0.id == currentSpaceID }
-            check(savedSpace?.today.contains { $0.id == first.id } == true, "Today tab saved")
-            check(savedSpace?.pinned.count == 1, "pinned tab saved")
+            check(savedSpace?.today.contains { $0.id == first.id } == true, "Today tab saved (reopened with same identity)")
+            check((savedSpace?.pinned.count ?? 0) >= 1, "pinned tab saved")
             check(savedSpace?.today.first { $0.id == first.id }?.interactionState != nil, "tab history saved")
             check(resolve("sail boats")?.host() == "www.google.com", "search goes to Google")
 

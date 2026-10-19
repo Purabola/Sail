@@ -16,17 +16,29 @@ final class Browser {
     var sidebarVisible = true
     var commandBar: CommandBarMode? = nil {
         didSet {
-            if commandBar == .editCurrent {
-                commandText = selectedTab?.url?.absoluteString ?? ""
-            } else if commandBar == .newTab {
-                commandText = ""
-            }
+            guard commandBar != oldValue else { return }
+            commandModel.reset(text: commandBar == .editCurrent ? (selectedTab?.url?.absoluteString ?? "") : "")
         }
     }
-    var commandText = ""
     var hoveredTabID: Tab.ID?
+    /// Tab or folder whose title is being edited inline in the sidebar.
+    var renamingID: UUID?
+    /// Space whose editor sheet is open.
+    var editingSpaceID: Space.ID?
+
+    /// Last closed Today tabs, newest last, for ⇧⌘T. Kept in memory only.
+    @ObservationIgnored var recentlyClosed: [(record: TabRecord, spaceID: Space.ID)] = []
 
     @ObservationIgnored let store = Store()
+    let favicons: FaviconStore
+    /// Text in the inline rename field, and the row a dragged tab is hovering over.
+    var renameText = ""
+    var dropTargetID: UUID?
+    /// Sidebar shown temporarily because the mouse touched the left edge while it's hidden.
+    var sidebarPeek = false
+    let commandModel = CommandBarModel()
+    @ObservationIgnored var sidebarFrame: CGRect = .zero
+    @ObservationIgnored var swipeMonitor: Any?
     @ObservationIgnored let extensions: ExtensionManager
     @ObservationIgnored private(set) var hibernator: Hibernator!
 
@@ -37,11 +49,13 @@ final class Browser {
         let state = saved ?? Self.defaultState()
 
         settings = state.settings
+        favicons = FaviconStore(directory: store.directory.appendingPathComponent("Favicons", isDirectory: true))
         currentSpaceID = state.currentSpaceID
         extensions = ExtensionManager(folder: store.directory.appendingPathComponent("Extensions", isDirectory: true))
         extensions.attach(to: self)
         restore(state)
         hibernator = Hibernator(browser: self)
+        commandModel.engine = { [unowned self] in settings.searchEngine }
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
@@ -82,7 +96,7 @@ final class Browser {
 
     /// Every tab switch goes through here: the old tab starts its sleep countdown,
     /// the new one wakes, and extensions hear about it (chrome.tabs.onActivated).
-    private func activate(_ tab: Tab?) {
+    func activate(_ tab: Tab?) {
         let previous = selectedTab
         previous?.lastActive = .now
         space.selectedTabID = tab?.id
@@ -119,6 +133,8 @@ final class Browser {
 
         tab.sleep()
         if !tab.isPinned {
+            recentlyClosed.append((tab.record, space.id))
+            if recentlyClosed.count > 20 { recentlyClosed.removeFirst() }
             space.remove(tab)
             extensions.controller.didCloseTab(tab)
         }
@@ -249,13 +265,13 @@ final class Browser {
         }
     }
 
-    private func makeTab(record: TabRecord, in space: Space) -> Tab {
+    func makeTab(record: TabRecord, in space: Space) -> Tab {
         Tab(record: record, browser: self) { [unowned self, unowned space] in
             configuration(for: space, url: record.url)
         }
     }
 
-    private func makeTab(url: URL, in space: Space) -> Tab {
+    func makeTab(url: URL, in space: Space) -> Tab {
         Tab(url: url, browser: self) { [unowned self, unowned space] in
             configuration(for: space, url: url)
         }

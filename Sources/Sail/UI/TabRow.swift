@@ -1,0 +1,224 @@
+import SwiftUI
+
+/// Drag payload for tabs: "sail-tab:<uuid>".
+enum TabDrag {
+    static func payload(_ tab: Tab) -> String { "sail-tab:\(tab.id.uuidString)" }
+
+    @MainActor
+    static func tab(from payload: String, in browser: Browser) -> Tab? {
+        guard payload.hasPrefix("sail-tab:"), let id = UUID(uuidString: String(payload.dropFirst(9))) else { return nil }
+        return browser.space.allTabs.first { $0.id == id }
+    }
+}
+
+extension View {
+    /// Makes this view accept a dragged tab, highlighting while one hovers over it.
+    func tabDropTarget(id: UUID, browser: Browser, target: @escaping () -> DropTarget) -> some View {
+        dropDestination(for: String.self) { items, _ in
+            guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
+            browser.move(tab, to: target())
+            browser.dropTargetID = nil
+            return true
+        } isTargeted: { targeted in
+            if targeted { browser.dropTargetID = id } else if browser.dropTargetID == id { browser.dropTargetID = nil }
+        }
+    }
+}
+
+struct TabRow: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    /// Where a tab dropped onto this row should go (just above it).
+    let dropTarget: () -> DropTarget
+
+    private var isSelected: Bool { tab.id == browser.space.selectedTabID }
+    private var isHovering: Bool { browser.hoveredTabID == tab.id }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Favicon(url: tab.url, isLoading: tab.isLoading)
+                // Faded while asleep, so you can see which tabs are using memory.
+                .opacity(tab.isAwake ? 1 : 0.5)
+
+            if browser.renamingID == tab.id {
+                RenameField { browser.rename(tab, to: browser.renameText) }
+            } else {
+                Text(tab.displayTitle)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
+
+            if tab.isAwayFromPinnedURL && (isHovering || isSelected) {
+                RowButton(symbol: "arrow.uturn.backward", help: "Back to pinned page") {
+                    browser.returnToPinnedURL(tab)
+                }
+            }
+            if isHovering || isSelected {
+                RowButton(symbol: tab.isPinned ? "minus" : "xmark", help: tab.isPinned ? "Unload tab" : "Close tab") {
+                    browser.close(tab)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .background {
+            RoundedRectangle(cornerRadius: 9)
+                .fill(isSelected ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
+                                 : AnyShapeStyle(.primary.opacity(isHovering ? 0.06 : 0)))
+                .shadow(color: .black.opacity(isSelected ? 0.1 : 0), radius: 1.5, y: 1)
+        }
+        .overlay(alignment: .top) { DropIndicator(visible: browser.dropTargetID == tab.id) }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { browser.startRename(tab) }
+        .simultaneousGesture(TapGesture().onEnded { browser.select(tab) })
+        .onHover { inside in
+            if inside { browser.hoveredTabID = tab.id } else if browser.hoveredTabID == tab.id { browser.hoveredTabID = nil }
+        }
+        .draggable(TabDrag.payload(tab)) {
+            Text(tab.displayTitle).padding(6).background(.background, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .tabDropTarget(id: tab.id, browser: browser, target: dropTarget)
+        .contextMenu { menu }
+    }
+
+    @ViewBuilder private var menu: some View {
+        Button("Rename…") { browser.startRename(tab) }
+        Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { browser.togglePin(tab) }
+        if tab.isAwayFromPinnedURL {
+            Button("Back to Pinned Page") { browser.returnToPinnedURL(tab) }
+        }
+        Menu("Move to Folder") {
+            ForEach(browser.space.pinned.compactMap { node -> Folder? in
+                if case .folder(let folder) = node { folder } else { nil }
+            }) { folder in
+                Button(folder.name) { browser.move(tab, to: .pinned(folder: folder, index: folder.items.count)) }
+            }
+            Divider()
+            Button("New Folder") {
+                let folder = browser.newFolder()
+                browser.move(tab, to: .pinned(folder: folder, index: 0))
+            }
+        }
+        Button("Copy Link") {
+            if let url = tab.url {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            }
+        }
+        Divider()
+        Button(tab.isPinned ? "Unload Tab" : "Close Tab") { browser.close(tab) }
+    }
+}
+
+struct FolderRow: View {
+    @Environment(Browser.self) private var browser
+    let folder: Folder
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: folder.isExpanded ? "folder" : "folder.fill")
+                .frame(width: 16)
+                .foregroundStyle(.secondary)
+            if browser.renamingID == folder.id {
+                RenameField { browser.rename(folder, to: browser.renameText) }
+            } else {
+                Text(folder.name).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(.primary.opacity(browser.dropTargetID == folder.id ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { browser.startRename(folder) }
+        .simultaneousGesture(TapGesture().onEnded {
+            withAnimation(.easeOut(duration: 0.15)) { browser.toggleFolder(folder) }
+        })
+        // Dropping a tab on the folder puts it inside, at the end.
+        .tabDropTarget(id: folder.id, browser: browser) { .pinned(folder: folder, index: folder.items.count) }
+        .contextMenu {
+            Button("Rename…") { browser.startRename(folder) }
+            Button("Delete Folder (Keep Tabs)") { browser.deleteFolder(folder) }
+        }
+    }
+}
+
+/// Inline title editor. Enter saves, Escape cancels.
+struct RenameField: View {
+    @Environment(Browser.self) private var browser
+    @FocusState private var focused: Bool
+    let commit: () -> Void
+
+    var body: some View {
+        TextField("Name", text: Bindable(browser).renameText)
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .onSubmit(commit)
+            .onExitCommand { browser.renamingID = nil }
+            .onAppear { focused = true }
+            .onChange(of: focused) { _, isFocused in
+                // Clicking elsewhere saves, like Finder.
+                if !isFocused && browser.renamingID != nil { commit() }
+            }
+    }
+}
+
+struct DropIndicator: View {
+    let visible: Bool
+    var body: some View {
+        Capsule()
+            .fill(Color.accentColor)
+            .frame(height: 2)
+            .padding(.horizontal, 6)
+            .offset(y: -1)
+            .opacity(visible ? 1 : 0)
+    }
+}
+
+struct RowButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help(help)
+    }
+}
+
+/// The site's icon, or its first letter on a tile until the icon is known.
+struct Favicon: View {
+    @Environment(Browser.self) private var browser
+    let url: URL?
+    let isLoading: Bool
+
+    var body: some View {
+        ZStack {
+            if isLoading {
+                ProgressView().controlSize(.mini)
+            } else if let image = browser.favicons.image(for: url) {
+                Image(nsImage: image).resizable().interpolation(.high)
+            } else {
+                let host = url?.host()?.replacingOccurrences(of: "www.", with: "") ?? "?"
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(.secondary.opacity(0.25))
+                    .overlay {
+                        Text(host.prefix(1).uppercased()).font(.system(size: 10, weight: .bold))
+                    }
+            }
+        }
+        .frame(width: 16, height: 16)
+    }
+}

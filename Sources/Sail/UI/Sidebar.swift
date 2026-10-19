@@ -1,0 +1,251 @@
+import SwiftUI
+
+/// Arc's sidebar, top to bottom: window buttons + navigation, URL bar, Pinned, Today, Space bar.
+struct Sidebar: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TopBar()
+            URLBar()
+            ScrollView {
+                VStack(spacing: 2) {
+                    PinnedSection()
+                    TodayDivider()
+                    NewTabRow()
+                    TodaySection()
+                }
+                .padding(.bottom, 8)
+            }
+            .scrollIndicators(.never)
+            SpaceBar()
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear { browser.sidebarFrame = geometry.frame(in: .global) }
+                    .onChange(of: geometry.frame(in: .global)) { _, frame in browser.sidebarFrame = frame }
+            }
+        }
+    }
+}
+
+private struct TopBar: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let tab = browser.selectedTab
+        HStack(spacing: 2) {
+            // Space for the window's close/minimize/zoom buttons.
+            Spacer().frame(width: 70)
+            IconButton(symbol: "sidebar.left", help: "Hide Sidebar (⌘S)") {
+                browser.sidebarVisible.toggle()
+                browser.sidebarPeek = false
+            }
+            Spacer()
+            ExtensionButtons()
+            IconButton(symbol: "arrow.left", help: "Back (⌘[)", disabled: !(tab?.canGoBack ?? false)) { tab?.webView?.goBack() }
+            IconButton(symbol: "arrow.right", help: "Forward (⌘])", disabled: !(tab?.canGoForward ?? false)) { tab?.webView?.goForward() }
+            IconButton(symbol: tab?.isLoading == true ? "xmark" : "arrow.clockwise", help: "Reload (⌘R)", disabled: tab == nil) {
+                if tab?.isLoading == true { tab?.webView?.stopLoading() } else { tab?.webView?.reload() }
+            }
+        }
+        .frame(height: 30)
+        .padding(.top, 8)
+    }
+}
+
+/// Shows the current site's domain. Click to edit (opens the command bar in place, like ⌘L).
+private struct URLBar: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let tab = browser.selectedTab
+        HStack(spacing: 6) {
+            if tab?.url?.scheme == "https" {
+                Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.tertiary)
+            }
+            Text(displayHost(tab?.url) ?? "Search or Enter URL…")
+                .lineLimit(1)
+                .foregroundStyle(tab == nil ? .secondary : .primary)
+            Spacer(minLength: 4)
+            if tab?.url != nil {
+                RowButton(symbol: "link", help: "Copy Link (⇧⌘C)") { browser.copyCurrentURL() }
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+        .contentShape(Rectangle())
+        .onTapGesture { browser.commandBar = .editCurrent }
+    }
+
+    private func displayHost(_ url: URL?) -> String? {
+        guard let host = url?.host() else { return url?.absoluteString }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+}
+
+private struct PinnedSection: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let space = browser.space
+        ForEach(Array(space.pinned.enumerated()), id: \.element.id) { index, node in
+            switch node {
+            case .tab(let tab):
+                TabRow(tab: tab) { .pinned(folder: nil, index: index) }
+            case .folder(let folder):
+                FolderRow(folder: folder)
+                if folder.isExpanded {
+                    ForEach(Array(folder.items.enumerated()), id: \.element.id) { childIndex, child in
+                        if case .tab(let tab) = child {
+                            TabRow(tab: tab) { .pinned(folder: folder, index: childIndex) }
+                                .padding(.leading, 14)
+                        }
+                    }
+                }
+            }
+        }
+        // Drop zone after the last pinned item; also where you right-click to add a folder.
+        Color.clear
+            .frame(height: space.pinned.isEmpty ? 28 : 8)
+            .overlay {
+                if space.pinned.isEmpty {
+                    Text(browser.dropTargetID == pinnedEndID ? "Drop to pin" : "Drag tabs here to pin")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .overlay(alignment: .top) { DropIndicator(visible: browser.dropTargetID == pinnedEndID && !space.pinned.isEmpty) }
+            .contentShape(Rectangle())
+            .tabDropTarget(id: pinnedEndID, browser: browser) { .pinned(folder: nil, index: browser.space.pinned.count) }
+            .contextMenu {
+                Button("New Folder") { browser.newFolder() }
+            }
+    }
+}
+
+/// Fixed IDs for the drop zones that aren't rows.
+private let pinnedEndID = UUID(uuidString: "00000000-0000-0000-0000-00000000E001")!
+private let todayStartID = UUID(uuidString: "00000000-0000-0000-0000-00000000E002")!
+private let todayEndID = UUID(uuidString: "00000000-0000-0000-0000-00000000E003")!
+
+/// The line between Pinned and Today, with Arc's "Clear" button.
+private struct TodayDivider: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
+            if !browser.space.today.isEmpty {
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { browser.clearToday() }
+                } label: {
+                    Label("Clear", systemImage: "arrow.down")
+                        .labelStyle(.titleAndIcon)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Close all Today tabs")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 22)
+    }
+}
+
+private struct NewTabRow: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "plus").frame(width: 16)
+            Text("New Tab")
+            Spacer()
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(.primary.opacity(browser.hoveredTabID == todayStartID ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(alignment: .bottom) { DropIndicator(visible: browser.dropTargetID == todayStartID).offset(y: 2) }
+        .contentShape(Rectangle())
+        .onTapGesture { browser.commandBar = .newTab }
+        .onHover { inside in
+            if inside { browser.hoveredTabID = todayStartID } else if browser.hoveredTabID == todayStartID { browser.hoveredTabID = nil }
+        }
+        // Dropping a pinned tab here unpins it to the top of Today.
+        .tabDropTarget(id: todayStartID, browser: browser) { .today(index: 0) }
+    }
+}
+
+private struct TodaySection: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        ForEach(Array(browser.space.today.enumerated()), id: \.element.id) { index, tab in
+            TabRow(tab: tab) { .today(index: index) }
+        }
+        Color.clear
+            .frame(height: 40)
+            .overlay(alignment: .top) { DropIndicator(visible: browser.dropTargetID == todayEndID) }
+            .contentShape(Rectangle())
+            .tabDropTarget(id: todayEndID, browser: browser) { .today(index: browser.space.today.count) }
+    }
+}
+
+/// Space icons along the bottom, plus a button to add one. Right-click a Space to edit it.
+private struct SpaceBar: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Spacer(minLength: 0)
+            ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
+                let isCurrent = space === browser.space
+                Button { browser.switchSpace(to: space) } label: {
+                    Text(space.icon)
+                        .font(.system(size: 14))
+                        .frame(width: 28, height: 28)
+                        .background(isCurrent ? space.color.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("\(space.name) (⌃\(index + 1))")
+                .contextMenu {
+                    Button("Edit Space…") { browser.editingSpaceID = space.id }
+                    Button("Move Left") { browser.moveSpace(space, by: -1) }.disabled(index == 0)
+                    Button("Move Right") { browser.moveSpace(space, by: 1) }.disabled(index == browser.spaces.count - 1)
+                    Divider()
+                    Button("Delete Space") { browser.deleteSpace(space) }.disabled(browser.spaces.count == 1)
+                }
+            }
+            Spacer(minLength: 0)
+            IconButton(symbol: "plus", help: "New Space") { browser.newSpace() }
+        }
+        .frame(height: 32)
+    }
+}
+
+struct IconButton: View {
+    let symbol: String
+    var help: String = ""
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(disabled ? .tertiary : .secondary)
+        .disabled(disabled)
+        .help(help)
+    }
+}

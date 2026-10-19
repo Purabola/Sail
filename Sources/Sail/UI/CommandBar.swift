@@ -1,0 +1,247 @@
+import SwiftUI
+import Observation
+
+/// State for the ⌘T / ⌘L bar: what's typed, which row is highlighted, and search suggestions.
+@MainActor @Observable
+final class CommandBarModel {
+    var text = "" {
+        didSet {
+            guard text != oldValue else { return }
+            selection = 0
+            scheduleSuggestions()
+        }
+    }
+    var selection = 0
+    private(set) var suggestions: [String] = []
+
+    @ObservationIgnored var engine: () -> SearchEngine = { .google }
+    @ObservationIgnored private var task: Task<Void, Never>?
+    /// No cookies, so suggestion requests aren't tied to your logins.
+    @ObservationIgnored private let session = URLSession(configuration: .ephemeral)
+
+    func reset(text: String) {
+        task?.cancel()
+        suggestions = []
+        self.text = text
+        selection = 0
+    }
+
+    /// Waits until typing pauses briefly, so fast typing doesn't send a request per key.
+    private func scheduleSuggestions() {
+        task?.cancel()
+        let query = text.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty, !Self.looksLikeURL(query), let url = engine().suggestURL(for: query) else {
+            suggestions = []
+            return
+        }
+        task = Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled,
+                  let (data, _) = try? await session.data(from: url),
+                  !Task.isCancelled,
+                  // Format: ["query", ["suggestion 1", "suggestion 2", ...]]
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
+                  json.count > 1, let list = json[1] as? [String] else { return }
+            suggestions = Array(list.filter { $0.lowercased() != query.lowercased() }.prefix(5))
+        }
+    }
+
+    static func looksLikeURL(_ text: String) -> Bool {
+        text.contains("://") || (!text.contains(" ") && text.contains(".") && !text.hasSuffix("."))
+    }
+}
+
+struct CommandResult: Identifiable {
+    enum Icon {
+        case symbol(String)
+        case site(URL?)
+    }
+    let id: String
+    let icon: Icon
+    let title: String
+    let detail: String
+    let perform: () -> Void
+}
+
+extension Browser {
+    /// Rows for the command bar, best match first.
+    func commandResults() -> [CommandResult] {
+        let text = commandModel.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var results: [CommandResult] = []
+        guard !text.isEmpty else {
+            // Empty ⌘T: jump back to recent tabs in this Space.
+            return space.allTabs.sorted { $0.lastActive > $1.lastActive }.prefix(6).map(tabResult)
+        }
+
+        if CommandBarModel.looksLikeURL(text), let url = resolve(text) {
+            results.append(CommandResult(id: "open", icon: .site(url), title: url.absoluteString,
+                                         detail: commandBar == .editCurrent ? "Go" : "Open") { [unowned self] in
+                submit(text)
+            })
+        } else {
+            results.append(CommandResult(id: "search", icon: .symbol("magnifyingglass"), title: text,
+                                         detail: "Search \(settings.searchEngine.name)") { [unowned self] in
+                submit(text)
+            })
+        }
+        guard commandBar == .newTab else {
+            return results + suggestionResults()
+        }
+
+        let query = text.lowercased()
+        let tabs = spaces.flatMap(\.allTabs).filter {
+            $0.displayTitle.lowercased().contains(query) || ($0.url?.absoluteString.lowercased().contains(query) ?? false)
+        }
+        results += tabs.prefix(4).map(tabResult)
+        results += suggestionResults()
+        results += actions().filter { $0.title.lowercased().contains(query) }.prefix(4)
+        return results
+    }
+
+    private func tabResult(_ tab: Tab) -> CommandResult {
+        let otherSpace = spaces.first { $0.allTabs.contains { $0 === tab } }.flatMap { $0 === space ? nil : $0 }
+        return CommandResult(id: "tab-\(tab.id)", icon: .site(tab.url), title: tab.displayTitle,
+                             detail: otherSpace.map { "Switch to Tab · \($0.name)" } ?? "Switch to Tab") { [unowned self] in
+            if let otherSpace { switchSpace(to: otherSpace) }
+            select(tab)
+            commandBar = nil
+        }
+    }
+
+    private func suggestionResults() -> [CommandResult] {
+        commandModel.suggestions.map { suggestion in
+            CommandResult(id: "suggest-\(suggestion)", icon: .symbol("magnifyingglass"), title: suggestion,
+                          detail: "") { [unowned self] in submit(suggestion) }
+        }
+    }
+
+    /// Commands you can run by name from the bar.
+    private func actions() -> [CommandResult] {
+        func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> CommandResult {
+            CommandResult(id: "action-\(title)", icon: .symbol(symbol), title: title, detail: "Command") { [unowned self] in
+                commandBar = nil
+                run()
+            }
+        }
+        var list = [
+            action("New Space", "plus.square.on.square") { [unowned self] in newSpace() },
+            action("Edit Space", "slider.horizontal.3") { [unowned self] in editingSpaceID = space.id },
+            action("New Folder", "folder.badge.plus") { [unowned self] in newFolder() },
+            action("Toggle Sidebar", "sidebar.left") { [unowned self] in sidebarVisible.toggle() },
+            action("Reopen Closed Tab", "arrow.uturn.backward") { [unowned self] in reopenClosedTab() },
+        ]
+        if let tab = selectedTab {
+            list += [
+                action("Copy URL", "link") { [unowned self] in copyCurrentURL() },
+                action(tab.isPinned ? "Unpin Tab" : "Pin Tab", "pin") { [unowned self] in togglePin(tab) },
+                action("Rename Tab", "pencil") { [unowned self] in startRename(tab) },
+                action("Reload", "arrow.clockwise") { tab.webView?.reload() },
+            ]
+        }
+        return list
+    }
+
+    func startRename(_ tab: Tab) {
+        renameText = tab.displayTitle
+        renamingID = tab.id
+    }
+
+    func startRename(_ folder: Folder) {
+        renameText = folder.name
+        renamingID = folder.id
+    }
+}
+
+/// The floating bar. ⌘T: centered over the page. ⌘L: anchored where the sidebar's URL bar is.
+struct CommandBar: View {
+    @Environment(Browser.self) private var browser
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let model = browser.commandModel
+        let results = browser.commandResults()
+        let selection = min(model.selection, max(results.count - 1, 0))
+
+        GeometryReader { geometry in
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.08)
+                    .contentShape(Rectangle())
+                    .onTapGesture { browser.commandBar = nil }
+
+                panel(results: results, selection: selection)
+                    .frame(width: browser.commandBar == .editCurrent ? 560 : min(640, geometry.size.width - 80))
+                    .offset(x: browser.commandBar == .editCurrent ? 8 : (geometry.size.width - min(640, geometry.size.width - 80)) / 2,
+                            y: browser.commandBar == .editCurrent ? 42 : geometry.size.height * 0.18)
+            }
+        }
+        .ignoresSafeArea()
+        .onAppear { focused = true }
+    }
+
+    private func panel(results: [CommandResult], selection: Int) -> some View {
+        let model = browser.commandModel
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: browser.commandBar == .editCurrent ? "globe" : "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Search or Enter URL…", text: Bindable(model).text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 18))
+                    .focused($focused)
+                    .onSubmit {
+                        if results.indices.contains(selection) { results[selection].perform() }
+                    }
+                    .onKeyPress(.downArrow) {
+                        model.selection = min(selection + 1, results.count - 1)
+                        return .handled
+                    }
+                    .onKeyPress(.upArrow) {
+                        model.selection = max(selection - 1, 0)
+                        return .handled
+                    }
+                    .onExitCommand { browser.commandBar = nil }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 54)
+
+            if !results.isEmpty {
+                Divider()
+                VStack(spacing: 2) {
+                    ForEach(Array(results.enumerated()), id: \.element.id) { index, result in
+                        row(result, isSelected: index == selection)
+                            .onTapGesture { result.perform() }
+                            .onHover { if $0 { model.selection = index } }
+                    }
+                }
+                .padding(6)
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.08)))
+        .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+    }
+
+    private func row(_ result: CommandResult, isSelected: Bool) -> some View {
+        HStack(spacing: 10) {
+            switch result.icon {
+            case .symbol(let name):
+                Image(systemName: name).frame(width: 16).foregroundStyle(isSelected ? .white : .secondary)
+            case .site(let url):
+                Favicon(url: url, isLoading: false)
+            }
+            Text(result.title).lineLimit(1)
+            Spacer()
+            if !result.detail.isEmpty {
+                Text(result.detail).font(.caption).foregroundStyle(isSelected ? .white.opacity(0.85) : .secondary)
+            }
+            if isSelected {
+                Image(systemName: "return").font(.caption).foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .foregroundStyle(isSelected ? .white : .primary)
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .background(isSelected ? browser.space.color : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+    }
+}

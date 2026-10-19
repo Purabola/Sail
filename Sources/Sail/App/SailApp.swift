@@ -31,8 +31,31 @@ struct SailApp: App {
                     .keyboardShortcut("t")
                 Button("Open Location…") { browser.commandBar = .editCurrent }
                     .keyboardShortcut("l")
+                Button("Reopen Closed Tab") { browser.reopenClosedTab() }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                Divider()
                 Button("Close Tab") { browser.closeSelected() }
                     .keyboardShortcut("w")
+            }
+            CommandGroup(after: .pasteboard) {
+                Divider()
+                Button("Copy URL") { browser.copyCurrentURL() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+            }
+            CommandMenu("Tabs") {
+                Button("Pin / Unpin Tab") { if let tab = browser.selectedTab { browser.togglePin(tab) } }
+                    .keyboardShortcut("d")
+                Button("Rename Tab") { if let tab = browser.selectedTab { browser.startRename(tab) } }
+                Button("New Folder") { browser.newFolder() }
+                Divider()
+                Button("Next Tab") { browser.selectTab(offset: 1) }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                Button("Previous Tab") { browser.selectTab(offset: -1) }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                ForEach(1...9, id: \.self) { number in
+                    Button(number == 9 ? "Last Tab" : "Tab \(number)") { browser.selectTab(number: number) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
+                }
             }
             CommandMenu("Navigate") {
                 Button("Back") { browser.selectedTab?.webView?.goBack() }
@@ -42,17 +65,24 @@ struct SailApp: App {
                 Button("Reload") { browser.selectedTab?.webView?.reload() }
                     .keyboardShortcut("r")
                 Divider()
-                Button("Next Tab") { browser.selectTab(offset: 1) }
-                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                Button("Previous Tab") { browser.selectTab(offset: -1) }
-                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Button("Toggle Sidebar") {
+                    browser.sidebarVisible.toggle()
+                    browser.sidebarPeek = false
+                }
+                .keyboardShortcut("s")
+            }
+            CommandMenu("Spaces") {
+                Button("New Space") { browser.newSpace() }
+                Button("Edit Space…") { browser.editingSpaceID = browser.space.id }
+                Divider()
                 Button("Next Space") { browser.switchSpace(offset: 1) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                 Button("Previous Space") { browser.switchSpace(offset: -1) }
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-                Divider()
-                Button("Toggle Sidebar") { browser.sidebarVisible.toggle() }
-                    .keyboardShortcut("s")
+                ForEach(1...9, id: \.self) { number in
+                    Button("Space \(number)") { browser.switchSpace(number: number) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .control)
+                }
             }
         }
     }

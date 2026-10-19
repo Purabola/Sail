@@ -23,6 +23,20 @@ final class Tab: NSObject, Identifiable {
     var displayTitle: String { customTitle ?? title }
     var isPinned: Bool { pinnedURL != nil }
 
+    /// A pinned tab that has navigated away from its pinned page (shows the "back" button).
+    var isAwayFromPinnedURL: Bool {
+        guard let pinnedURL, let url else { return false }
+        return Self.normalized(url) != Self.normalized(pinnedURL)
+    }
+
+    /// Host + path without "www." or a trailing slash, so trivial differences don't count.
+    private static func normalized(_ url: URL) -> String {
+        let host = (url.host() ?? "").replacingOccurrences(of: "www.", with: "")
+        var path = url.path()
+        if path.hasSuffix("/") { path.removeLast() }
+        return host + path
+    }
+
     @ObservationIgnored private var savedState: Data?
     @ObservationIgnored private var observers: [NSKeyValueObservation] = []
     @ObservationIgnored private let delegate = TabDelegate()
@@ -119,6 +133,7 @@ final class Tab: NSObject, Identifiable {
                 MainActor.assumeIsolated {
                     self?.isLoading = wv.isLoading
                     self?.changed(.loading)
+                    if !wv.isLoading { self?.browser?.favicons.update(from: wv) }
                 }
             },
             webView.observe(\.canGoBack) { [weak self] wv, _ in

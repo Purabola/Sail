@@ -1,0 +1,229 @@
+import AppKit
+import SwiftUI
+
+/// Where a dragged tab lands in the sidebar.
+enum DropTarget {
+    /// Today section, before the tab at `index` (or at the end if `index` is past the last tab).
+    case today(index: Int)
+    /// Pinned section: at the root (`folder` nil) or inside a folder, before `index`.
+    case pinned(folder: Folder?, index: Int)
+}
+
+/// Sidebar organizing: moving tabs, folders, renaming, Spaces, profiles.
+/// Every change ends in `markDirty()` so it's saved.
+extension Browser {
+
+    // MARK: Moving tabs (drag and drop, pin/unpin)
+
+    func move(_ tab: Tab, to target: DropTarget) {
+        let space = self.space
+        guard let source = location(of: tab, in: space) else { return }
+        var index: Int
+        switch target {
+        case .today(let i), .pinned(_, let i): index = i
+        }
+        // Removing from the same list first shifts later positions up by one.
+        if source.sameList(as: target), source.index < index { index -= 1 }
+        space.remove(tab)
+
+        switch target {
+        case .today:
+            tab.pinnedURL = nil
+            space.today.insert(tab, at: min(max(index, 0), space.today.count))
+        case .pinned(let folder, _):
+            if tab.pinnedURL == nil { tab.pinnedURL = tab.url }
+            if let folder {
+                folder.items.insert(.tab(tab), at: min(max(index, 0), folder.items.count))
+            } else {
+                space.pinned.insert(.tab(tab), at: min(max(index, 0), space.pinned.count))
+            }
+        }
+        markDirty()
+    }
+
+    func togglePin(_ tab: Tab) {
+        tab.isPinned ? unpin(tab) : pin(tab)
+    }
+
+    /// For pinned tabs that navigated away: go back to the pinned page.
+    func returnToPinnedURL(_ tab: Tab) {
+        guard let pinnedURL = tab.pinnedURL else { return }
+        tab.load(pinnedURL)
+        if selectedTab !== tab { select(tab) }
+    }
+
+    /// The "Clear" button above Today: closes every Today tab (they'll go to the Archive in Phase 2).
+    func clearToday() {
+        let space = self.space
+        let wasShowingToday = space.today.contains { $0.id == space.selectedTabID }
+        for tab in space.today {
+            tab.sleep()
+            recentlyClosed.append((tab.record, space.id))
+            extensions.controller.didCloseTab(tab)
+        }
+        if recentlyClosed.count > 20 { recentlyClosed.removeFirst(recentlyClosed.count - 20) }
+        space.today.removeAll()
+        if wasShowingToday { space.selectedTabID = nil }
+        markDirty()
+    }
+
+    /// ⇧⌘T: reopen the most recently closed tab, in the Space it came from.
+    func reopenClosedTab() {
+        guard let (record, spaceID) = recentlyClosed.popLast(),
+              let target = spaces.first(where: { $0.id == spaceID }) else { return }
+        if target !== space { switchSpace(to: target) }
+        let tab = makeTab(record: record, in: target)
+        target.today.append(tab)
+        extensions.controller.didOpenTab(tab)
+        activate(tab)
+    }
+
+    /// ⌘1…⌘8 pick that tab in sidebar order; ⌘9 picks the last one.
+    func selectTab(number: Int) {
+        let tabs = space.allTabs
+        guard !tabs.isEmpty else { return }
+        let tab = number >= 9 ? tabs.last! : (tabs.indices.contains(number - 1) ? tabs[number - 1] : nil)
+        if let tab { select(tab) }
+    }
+
+    func copyCurrentURL() {
+        guard let url = selectedTab?.url else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+    }
+
+    // MARK: Folders
+
+    @discardableResult
+    func newFolder() -> Folder {
+        let folder = Folder(name: "New Folder")
+        space.pinned.append(.folder(folder))
+        renamingID = folder.id
+        markDirty()
+        return folder
+    }
+
+    /// Deleting a folder keeps its tabs: they move up to where the folder was.
+    func deleteFolder(_ folder: Folder) {
+        let space = self.space
+        guard let index = space.pinned.firstIndex(where: { $0.id == folder.id }) else { return }
+        space.pinned.remove(at: index)
+        space.pinned.insert(contentsOf: folder.items, at: index)
+        markDirty()
+    }
+
+    func toggleFolder(_ folder: Folder) {
+        folder.isExpanded.toggle()
+        markDirty()
+    }
+
+    // MARK: Renaming
+
+    /// An empty name puts the page's own title back.
+    func rename(_ tab: Tab, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        tab.customTitle = trimmed.isEmpty || trimmed == tab.title ? nil : trimmed
+        renamingID = nil
+        markDirty()
+    }
+
+    func rename(_ folder: Folder, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { folder.name = trimmed }
+        renamingID = nil
+        markDirty()
+    }
+
+    // MARK: Spaces and profiles
+
+    static let spaceColors = ["#5856D6", "#30B0C7", "#34C759", "#FF9500", "#FF2D55", "#AF52DE", "#A2845E", "#8E8E93"]
+
+    /// ⌃1…⌃9
+    func switchSpace(number: Int) {
+        guard spaces.indices.contains(number - 1) else { return }
+        switchSpace(to: spaces[number - 1])
+    }
+
+    @discardableResult
+    func newSpace() -> Space {
+        let used = Set(spaces.map(\.colorHex))
+        let color = Self.spaceColors.first { !used.contains($0) } ?? Self.spaceColors[spaces.count % Self.spaceColors.count]
+        let space = Space(id: UUID(), name: "New Space", icon: "✦", colorHex: color,
+                          profile: self.space.profile, archiveAfter: settings.defaultArchive)
+        spaces.append(space)
+        switchSpace(to: space)
+        editingSpaceID = space.id
+        return space
+    }
+
+    /// Closes the Space's tabs and removes it. The last Space can't be deleted.
+    func deleteSpace(_ space: Space) {
+        guard spaces.count > 1, let index = spaces.firstIndex(where: { $0 === space }) else { return }
+        if space === self.space {
+            switchSpace(to: spaces[index == 0 ? 1 : index - 1])
+        }
+        for tab in space.allTabs {
+            tab.sleep()
+            extensions.controller.didCloseTab(tab)
+        }
+        spaces.remove(at: index)
+        markDirty()
+    }
+
+    func moveSpace(_ space: Space, by offset: Int) {
+        guard let index = spaces.firstIndex(where: { $0 === space }) else { return }
+        let target = index + offset
+        guard spaces.indices.contains(target) else { return }
+        spaces.swapAt(index, target)
+        markDirty()
+    }
+
+    /// Changing a Space's profile reloads its open tabs, since cookies and logins change with it.
+    func setProfile(_ profile: Profile, for space: Space) {
+        guard space.profile !== profile else { return }
+        space.profile = profile
+        for tab in space.allTabs where tab.isAwake {
+            tab.sleep()
+        }
+        if space === self.space { selectedTab?.wake() }
+        markDirty()
+    }
+
+    @discardableResult
+    func newProfile(named name: String) -> Profile {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let profile = Profile(record: ProfileRecord(id: UUID(), name: trimmed.isEmpty ? "Profile \(profiles.count + 1)" : trimmed))
+        profiles.append(profile)
+        markDirty()
+        return profile
+    }
+
+    // MARK: Helpers
+
+    fileprivate func location(of tab: Tab, in space: Space) -> TabLocation? {
+        if let i = space.today.firstIndex(where: { $0 === tab }) { return TabLocation(list: .today, index: i) }
+        if let i = space.pinned.firstIndex(where: { $0.id == tab.id }) { return TabLocation(list: .pinnedRoot, index: i) }
+        for node in space.pinned {
+            if case .folder(let folder) = node, let i = folder.items.firstIndex(where: { $0.id == tab.id }) {
+                return TabLocation(list: .folder(folder.id), index: i)
+            }
+        }
+        return nil
+    }
+}
+
+fileprivate struct TabLocation {
+    enum List: Equatable {
+        case today, pinnedRoot, folder(UUID)
+    }
+    let list: List
+    let index: Int
+
+    func sameList(as target: DropTarget) -> Bool {
+        switch target {
+        case .today: list == .today
+        case .pinned(nil, _): list == .pinnedRoot
+        case .pinned(let folder?, _): list == .folder(folder.id)
+        }
+    }
+}
