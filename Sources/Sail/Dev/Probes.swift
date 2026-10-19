@@ -263,6 +263,10 @@ extension Browser {
             });
             const out = {};
             for (const u of urls) out[u.split('/')[2]] = await load(u);
+            // fetch()/XHR-only rules (EasyPrivacy: ||primer.typekit.net^$xmlhttprequest).
+            const get = u => fetch(u, {mode: 'no-cors'}).then(() => 'loaded', () => 'BLOCKED');
+            out['fetch primer.typekit.net'] = await get('https://primer.typekit.net/primer.js?probe=' + Date.now());
+            out['fetch cdnjs (control)'] = await get('https://cdnjs.cloudflare.com/ajax/libs/lodash.js/4.17.21/lodash.min.js');
             return JSON.stringify(out);
             """
             for context in extensions.contexts {
