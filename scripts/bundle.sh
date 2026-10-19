@@ -43,6 +43,7 @@ PLIST
 #   the identity stays the same across rebuilds, so keychain approvals stick.
 # - Without it, an ad-hoc signature is used: it changes on every build, so macOS asks again.
 SIGN_ID="Sail Local Signing"
+xattr -cr "$APP"  # codesign rejects Finder metadata/extended attributes
 if security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
     codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" --timestamp=none "$APP"
 else

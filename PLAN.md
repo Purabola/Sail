@@ -164,9 +164,10 @@ Sleep saves ~1.3 GB (67%) with 10 tabs. Budgets set to app ≤ 60 MB, total ≤ 
 Sleep rules: a background tab stays awake if the camera/mic is in use or a video/audio element is playing with sound. Muted autoplay (ads, previews) doesn't count. Limitation: sound from a player embedded in another site's frame isn't detected.
 
 **One-time setup: stable signing (stops repeated keychain prompts).** macOS ties keychain "Always Allow" answers to the app's signing identity. Ad-hoc signatures change with every build, so approvals don't stick. Fix, no developer account needed:
-1. Open Keychain Access → menu Keychain Access → Certificate Assistant → Create a Certificate…
-2. Name: `Sail Local Signing`. Identity Type: Self-Signed Root. Certificate Type: Code Signing. Create.
-3. Rebuild with `scripts/bundle.sh`; it picks the certificate up automatically. Approve the next keychain prompt with **Always Allow**, once.
+1. Run `scripts/make-signing-cert.sh`. It creates a self-signed certificate named `Sail Local Signing` (code signing only, valid 10 years) and adds it to your login keychain. macOS may ask for your login password once.
+2. Rebuild with `scripts/bundle.sh`; it picks the certificate up automatically.
+3. Open Sail and answer the next keychain prompt with **Always Allow**. Later builds keep the same identity, so it shouldn't ask again.
+(macOS 27's Keychain Access no longer has the Certificate Assistant menu, so this is done with a script.)
 
 Notes:
 - Extensions now load from `~/Library/Application Support/Sail/Extensions` (none by default). The project's `Extensions/uBOLite` copy is no longer used and can be deleted.
