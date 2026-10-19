@@ -7,6 +7,7 @@ import WebKit
 //   SAIL_SELFTEST=1        check sleep/wake and saving, print PASS/FAIL, quit
 //   SAIL_PROBE=<seconds>   test which ad/tracker scripts load in the current page
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
+//   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid; =<text>: ⌘T with text)
 
 extension Browser {
     func runDevHooks(_ env: [String: String]) {
@@ -65,7 +66,14 @@ extension Browser {
             rename(tabs[3], to: "Sailing notes")
             select(tabs[3])
             try? await Task.sleep(for: .seconds(4))
-            if let text = commandBarText {
+            if commandBarText == "split" {
+                let today = space.today
+                for tab in [today[1], today[2]] { addToSplit(tab, alongside: tabs[3]) }
+                addToSplit(space.pinnedTabs[0], alongside: tabs[3])
+                toggleSplitLayout()
+                select(tabs[3])
+                try? await Task.sleep(for: .seconds(4))
+            } else if let text = commandBarText {
                 commandBar = .newTab
                 commandModel.text = text
             }
@@ -141,11 +149,26 @@ extension Browser {
             deleteFolder(folder)
             check(space.pinned.contains { $0.id == third.id }, "deleting folder keeps its tabs")
 
-            let todayCount = space.today.count
-            clearToday()
-            check(space.today.isEmpty && todayCount > 0, "Clear empties Today")
+            close(first)
+            check(!space.today.contains { $0.id == first.id }, "close Today tab")
             reopenClosedTab()
-            check(space.today.count == 1, "⇧⌘T reopens a closed tab")
+            check(space.today.contains { $0.id == first.id }, "⇧⌘T reopens a closed tab")
+            let reopened = space.today.first { $0.id == first.id }!
+
+            // Phase 2: split view, history, zoom.
+            addToSplit(second, alongside: reopened)
+            check(visibleTabs.count == 2 && second.isAwake && reopened.isAwake, "split shows and wakes both panes")
+            hibernator.sleepAllBackground(reason: "selftest")
+            try? await Task.sleep(for: .seconds(2))
+            check(second.isAwake && reopened.isAwake, "split panes never sleep")
+            check(currentSplit?.tabIDs.count == 2, "split recorded")
+            check(history(for: space.profile).search("wikipedia", limit: 5).isEmpty == false, "history records visits")
+            select(reopened)
+            try? await Task.sleep(for: .seconds(4))
+            zoom(step: 1)
+            check(settings.zoomLevels["en.wikipedia.org"] == 1.1 && reopened.webView?.pageZoom == 1.1, "zoom remembered per site")
+            zoom(step: 0)
+            check(settings.zoomLevels["en.wikipedia.org"] == nil, "zoom reset")
 
             let original = space
             let created = newSpace()
@@ -154,6 +177,22 @@ extension Browser {
             let profile = newProfile(named: "Test Profile")
             setProfile(profile, for: created)
             check(created.profile === profile && original.profile !== profile, "Space uses its own profile")
+
+            // Archive, in this throwaway Space so the original Space's tabs stay for the save checks.
+            _ = open(URL(string: "https://example.com/a")!)
+            _ = open(URL(string: "https://example.com/b")!)
+            try? await Task.sleep(for: .seconds(3))
+            let archivedBefore = archive.count
+            clearToday()
+            check(created.today.isEmpty && archive.count == archivedBefore + 2, "Clear moves Today tabs to the Archive")
+            if let entry = archive.last { restore(entry) }
+            check(created.today.count == 1 && archive.count == archivedBefore + 1, "restore from Archive")
+            let restored = created.today[0]
+            let newer = open(URL(string: "https://example.com/c")!)
+            restored.lastActive = Date.now.addingTimeInterval(-13 * 3600)
+            archiveStaleTabs()
+            check(!created.today.contains { $0 === restored } && created.today.contains { $0 === newer },
+                  "auto-archive after 12 h, visible tab kept")
             switchSpace(to: original)
             deleteSpace(created)
             check(spaces.count == 2 && space === original, "delete Space")
@@ -164,6 +203,8 @@ extension Browser {
             let savedSpace = reloaded?.spaces.first { $0.id == currentSpaceID }
             check(savedSpace?.today.contains { $0.id == first.id } == true, "Today tab saved (reopened with same identity)")
             check((savedSpace?.pinned.count ?? 0) >= 1, "pinned tab saved")
+            check(savedSpace?.splits?.first?.tabIDs.count == 2, "split view saved")
+            check(store.loadArchive().count == archive.count && !archive.isEmpty, "archive saved")
             check(savedSpace?.today.first { $0.id == first.id }?.interactionState != nil, "tab history saved")
             check(resolve("sail boats")?.host() == "www.google.com", "search goes to Google")
 

@@ -4,3 +4,4 @@
 # Third-party extensions (unpacked downloads), not our code
 Extensions/
 build/
+.claude/worktrees/

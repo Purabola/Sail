@@ -69,8 +69,10 @@ extension Browser {
         let text = commandModel.text.trimmingCharacters(in: .whitespacesAndNewlines)
         var results: [CommandResult] = []
         guard !text.isEmpty else {
-            // Empty ⌘T: jump back to recent tabs in this Space.
-            return space.allTabs.sorted { $0.lastActive > $1.lastActive }.prefix(6).map(tabResult)
+            // Empty ⌘T: jump back to recent tabs in this Space (for a split: tabs not already shown).
+            let shown = commandBar == .split ? visibleTabs : []
+            return space.allTabs.filter { tab in !shown.contains { $0 === tab } }
+                .sorted { $0.lastActive > $1.lastActive }.prefix(6).map(tabResult)
         }
 
         if CommandBarModel.looksLikeURL(text), let url = resolve(text) {
@@ -84,7 +86,7 @@ extension Browser {
                 submit(text)
             })
         }
-        guard commandBar == .newTab else {
+        guard commandBar != .editCurrent else {
             return results + suggestionResults()
         }
 
@@ -93,13 +95,39 @@ extension Browser {
             $0.displayTitle.lowercased().contains(query) || ($0.url?.absoluteString.lowercased().contains(query) ?? false)
         }
         results += tabs.prefix(4).map(tabResult)
+        // Pages from this profile's history that aren't already open.
+        let openURLs = Set(tabs.compactMap { $0.url?.absoluteString })
+        results += history(for: space.profile).search(text, limit: 8)
+            .filter { !openURLs.contains($0.url.absoluteString) }
+            .prefix(3)
+            .map { entry in
+                CommandResult(id: "history-\(entry.url.absoluteString)", icon: .site(entry.url),
+                              title: entry.title.isEmpty ? entry.url.absoluteString : entry.title,
+                              detail: "History") { [unowned self] in
+                    if commandBar == .split, let base = splitBase {
+                        addToSplit(open(entry.url), alongside: base)
+                    } else {
+                        open(entry.url)
+                    }
+                    commandBar = nil
+                }
+            }
         results += suggestionResults()
-        results += actions().filter { $0.title.lowercased().contains(query) }.prefix(4)
+        if commandBar == .newTab {
+            results += actions().filter { $0.title.lowercased().contains(query) }.prefix(4)
+        }
         return results
     }
 
     private func tabResult(_ tab: Tab) -> CommandResult {
         let otherSpace = spaces.first { $0.allTabs.contains { $0 === tab } }.flatMap { $0 === space ? nil : $0 }
+        if commandBar == .split {
+            return CommandResult(id: "tab-\(tab.id)", icon: .site(tab.url), title: tab.displayTitle,
+                                 detail: "Add to Split View") { [unowned self] in
+                if let base = splitBase, otherSpace == nil { addToSplit(tab, alongside: base) }
+                commandBar = nil
+            }
+        }
         return CommandResult(id: "tab-\(tab.id)", icon: .site(tab.url), title: tab.displayTitle,
                              detail: otherSpace.map { "Switch to Tab · \($0.name)" } ?? "Switch to Tab") { [unowned self] in
             if let otherSpace { switchSpace(to: otherSpace) }
@@ -128,6 +156,7 @@ extension Browser {
             action("Edit Space", "slider.horizontal.3") { [unowned self] in editingSpaceID = space.id },
             action("New Folder", "folder.badge.plus") { [unowned self] in newFolder() },
             action("Toggle Sidebar", "sidebar.left") { [unowned self] in sidebarVisible.toggle() },
+            action("Add Split View", "rectangle.split.2x1") { [unowned self] in startSplit() },
             action("Reopen Closed Tab", "arrow.uturn.backward") { [unowned self] in reopenClosedTab() },
         ]
         if let tab = selectedTab {
@@ -182,9 +211,11 @@ struct CommandBar: View {
         let model = browser.commandModel
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: browser.commandBar == .editCurrent ? "globe" : "magnifyingglass")
+                Image(systemName: browser.commandBar == .editCurrent ? "globe"
+                      : browser.commandBar == .split ? "rectangle.split.2x1" : "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Search or Enter URL…", text: Bindable(model).text)
+                TextField(browser.commandBar == .split ? "Open in new pane…" : "Search or Enter URL…",
+                          text: Bindable(model).text)
                     .textFieldStyle(.plain)
                     .font(.system(size: 18))
                     .focused($focused)

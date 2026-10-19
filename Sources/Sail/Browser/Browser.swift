@@ -5,6 +5,8 @@ import Observation
 enum CommandBarMode {
     case newTab
     case editCurrent
+    /// Choosing a page for a new split-view pane (⇧⌘D).
+    case split
 }
 
 @MainActor @Observable
@@ -26,6 +28,11 @@ final class Browser {
     /// Space whose editor sheet is open.
     var editingSpaceID: Space.ID?
 
+    /// Archived tabs, newest last (see Browser+Archive.swift), and the Archive window's search text.
+    var archive: [ArchiveEntry] = []
+    var archiveQuery = ""
+    @ObservationIgnored var archiveTimer: Timer?
+
     /// Last closed Today tabs, newest last, for ⇧⌘T. Kept in memory only.
     @ObservationIgnored var recentlyClosed: [(record: TabRecord, spaceID: Space.ID)] = []
 
@@ -35,11 +42,21 @@ final class Browser {
     /// Text in the inline rename field, and the row a dragged tab is hovering over.
     var renameText = ""
     var dropTargetID: UUID?
+    var hoveredPaneID: UUID?
+    let downloads = Downloads()
+    /// Find in page (⌘F).
+    var isFinding = false
+    var findText = ""
+    var findFoundMatch = true
+    @ObservationIgnored var histories: [UUID: History] = [:]
     /// Sidebar shown temporarily because the mouse touched the left edge while it's hidden.
     var sidebarPeek = false
     let commandModel = CommandBarModel()
     @ObservationIgnored var sidebarFrame: CGRect = .zero
     @ObservationIgnored var swipeMonitor: Any?
+    @ObservationIgnored var paneFocusMonitor: Any?
+    /// The tab a new split pane goes next to (set by ⇧⌘D).
+    @ObservationIgnored var splitBase: Tab?
     @ObservationIgnored let extensions: ExtensionManager
     @ObservationIgnored private(set) var hibernator: Hibernator!
 
@@ -58,6 +75,8 @@ final class Browser {
         extensions.attach(to: self)
         restore(state)
         hibernator = Hibernator(browser: self)
+        archive = isBenchmark ? [] : store.loadArchive()
+        startArchiving()
         commandModel.engine = { [unowned self] in settings.searchEngine }
         blocker.onChange = { [unowned self] in
             for tab in allTabs {
@@ -78,8 +97,8 @@ final class Browser {
             if env["SAIL_NO_EXTENSIONS"] == nil {
                 await extensions.loadInstalled()
             }
-            // Only the tab you were looking at loads at launch; everything else stays asleep.
-            selectedTab?.wake()
+            // Only what you were looking at loads at launch; everything else stays asleep.
+            visibleTabs.forEach { $0.wake() }
             if let start = env["SAIL_START_URL"].flatMap(URL.init(string:)) {
                 open(start)
             }
@@ -90,8 +109,12 @@ final class Browser {
     var space: Space { spaces.first { $0.id == currentSpaceID } ?? spaces[0] }
     var selectedTab: Tab? { space.selectedTab }
     var allTabs: [Tab] { spaces.flatMap(\.allTabs) }
-    /// Tabs on screen right now. These never sleep. (Split view will add more.)
-    var visibleTabs: [Tab] { selectedTab.map { [$0] } ?? [] }
+    /// Tabs on screen right now: the selected tab, or every pane of its split. These never sleep.
+    var visibleTabs: [Tab] {
+        guard let tab = selectedTab else { return [] }
+        guard let split = space.split(containing: tab) else { return [tab] }
+        return space.tabs(in: split)
+    }
 
     // MARK: Tabs
 
@@ -114,6 +137,11 @@ final class Browser {
         if let tab {
             tab.wake()
             tab.lastActive = .now
+            // Showing a split shows all of its panes.
+            for pane in visibleTabs where pane !== tab {
+                pane.wake()
+                pane.lastActive = .now
+            }
             if tab !== previous {
                 extensions.controller.didActivateTab(tab, previousActiveTab: previous)
             }
@@ -129,6 +157,8 @@ final class Browser {
         guard let url = resolve(input) else { return }
         if commandBar == .editCurrent, let tab = selectedTab {
             tab.load(url)
+        } else if commandBar == .split, let base = splitBase {
+            addToSplit(open(url), alongside: base)
         } else {
             open(url)
         }
@@ -143,6 +173,7 @@ final class Browser {
         let wasSelected = space.selectedTabID == tab.id
 
         tab.sleep()
+        space.removeFromSplit(tab)
         if !tab.isPinned {
             recentlyClosed.append((tab.record, space.id))
             if recentlyClosed.count > 20 { recentlyClosed.removeFirst() }
@@ -195,8 +226,7 @@ final class Browser {
         previous?.lastActive = .now
         currentSpaceID = newSpace.id
         if let tab = selectedTab {
-            tab.wake()
-            tab.lastActive = .now
+            visibleTabs.forEach { $0.wake(); $0.lastActive = .now }
             extensions.controller.didActivateTab(tab, previousActiveTab: previous)
         }
         markDirty()
@@ -221,6 +251,7 @@ final class Browser {
 
     func saveNow() {
         store.saveNow(snapshot())
+        histories.values.forEach { $0.saveNow() }
     }
 
     func snapshot() -> SavedState {
@@ -230,7 +261,8 @@ final class Browser {
                 SpaceRecord(id: space.id, name: space.name, icon: space.icon, colorHex: space.colorHex,
                             profileID: space.profile.id, archiveAfter: space.archiveAfter,
                             pinned: space.pinned.map(Self.record(for:)), today: space.today.map(\.record),
-                            selectedTabID: space.selectedTabID)
+                            selectedTabID: space.selectedTabID,
+                            splits: space.splits.map { SplitRecord(id: $0.id, tabIDs: $0.tabIDs, layout: $0.layout) })
             },
             currentSpaceID: currentSpaceID,
             settings: settings)
@@ -255,6 +287,11 @@ final class Browser {
             space.pinned = record.pinned.map { node(from: $0, in: space) }
             space.today = record.today.map { makeTab(record: $0, in: space) }
             space.selectedTabID = record.selectedTabID
+            let ids = Set(space.allTabs.map(\.id))
+            space.splits = (record.splits ?? []).compactMap { split in
+                let tabIDs = split.tabIDs.filter(ids.contains)
+                return tabIDs.count >= 2 ? SplitGroup(id: split.id, tabIDs: tabIDs, layout: split.layout) : nil
+            }
             return space
         }
         if spaces.isEmpty {

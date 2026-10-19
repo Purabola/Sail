@@ -22,10 +22,21 @@ struct SailApp: App {
             BrowserView()
                 .environment(browser)
                 .frame(minWidth: 800, minHeight: 500)
+                // Links from other apps open as a new tab in this window, not a new window.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                .onOpenURL { url in
+                    guard url.scheme == "http" || url.scheme == "https" else { return }
+                    browser.open(url)
+                    NSApp.activate()
+                }
         }
+        .handlesExternalEvents(matching: [])
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
+            CommandGroup(after: .windowArrangement) {
+                OpenArchiveButton()
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Tab") { browser.commandBar = .newTab }
                     .keyboardShortcut("t")
@@ -41,12 +52,39 @@ struct SailApp: App {
                 Divider()
                 Button("Copy URL") { browser.copyCurrentURL() }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
+                Divider()
+                Button("Find…") { browser.showFind() }
+                    .keyboardShortcut("f")
+                Button("Find Next") { browser.find() }
+                    .keyboardShortcut("g")
+                Button("Find Previous") { browser.find(backwards: true) }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+            }
+            CommandGroup(replacing: .printItem) {
+                Button("Print…") { browser.printPage() }
+                    .keyboardShortcut("p")
+            }
+            CommandGroup(after: .toolbar) {
+                Button("Zoom In") { browser.zoom(step: 1) }
+                    .keyboardShortcut("+")
+                Button("Zoom In") { browser.zoom(step: 1) }
+                    .keyboardShortcut("=")
+                Button("Zoom Out") { browser.zoom(step: -1) }
+                    .keyboardShortcut("-")
+                Button("Actual Size") { browser.zoom(step: 0) }
+                    .keyboardShortcut("0")
+                Divider()
             }
             CommandMenu("Tabs") {
                 Button("Pin / Unpin Tab") { if let tab = browser.selectedTab { browser.togglePin(tab) } }
                     .keyboardShortcut("d")
                 Button("Rename Tab") { if let tab = browser.selectedTab { browser.startRename(tab) } }
                 Button("New Folder") { browser.newFolder() }
+                Divider()
+                Button("Add Split View") { browser.startSplit() }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+                Button("Remove from Split View") { if let tab = browser.selectedTab { browser.removeFromSplit(tab) } }
+                Button("Switch Split Layout") { browser.toggleSplitLayout() }
                 Divider()
                 Button("Next Tab") { browser.selectTab(offset: 1) }
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
@@ -85,5 +123,21 @@ struct SailApp: App {
                 }
             }
         }
+
+        Window("Archive", id: "archive") {
+            ArchiveView()
+                .environment(browser)
+        }
+        .defaultSize(width: 560, height: 520)
+    }
+}
+
+/// Menu item for the Archive window (menus need a view to reach `openWindow`).
+private struct OpenArchiveButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Archive") { openWindow(id: "archive") }
+            .keyboardShortcut("a", modifiers: [.command, .option])
     }
 }

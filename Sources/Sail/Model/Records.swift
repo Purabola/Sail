@@ -26,6 +26,19 @@ struct SpaceRecord: Codable {
     var pinned: [PinnedRecord]
     var today: [TabRecord]
     var selectedTabID: UUID?
+    /// Split views in this Space (optional so older save files still load).
+    var splits: [SplitRecord]?
+}
+
+struct SplitRecord: Codable {
+    var id: UUID
+    var tabIDs: [UUID]
+    var layout: SplitLayout
+}
+
+/// Four panes can be four columns or a 2×2 grid; two or three panes are always columns.
+enum SplitLayout: String, Codable {
+    case columns, grid
 }
 
 /// The Pinned section is a tree: tabs, and folders that hold more tabs/folders.
@@ -51,4 +64,13 @@ struct TabRecord: Codable {
     var lastActive: Date
     /// WebKit's saved back/forward history and scroll position, so a sleeping tab wakes where it was.
     var interactionState: Data?
+}
+
+/// A tab that was archived (auto-archive or "Clear"). Kept 30 days in `archive.json`.
+struct ArchiveEntry: Codable, Identifiable {
+    var id: UUID
+    var url: URL?
+    var title: String
+    var spaceID: UUID
+    var archivedAt: Date
 }

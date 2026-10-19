@@ -33,10 +33,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSPrincipalClass</key>            <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>     <true/>
     <key>NSSupportsAutomaticTermination</key> <false/>
+    <!-- Web links: lets Sail be chosen as the default browser. -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>     <string>Web site URL</string>
+            <key>CFBundleURLSchemes</key>  <array><string>http</string><string>https</string></array>
+            <key>LSHandlerRank</key>       <string>Default</string>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST
-# http/https link handling (default browser) is added in Phase 2.5, together with the code that opens them.
 
 # Signing. macOS ties keychain "Always Allow" answers to the app's signing identity.
 # - With the self-signed certificate "Sail Local Signing" in your login keychain (see PLAN.md),

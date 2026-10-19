@@ -12,6 +12,9 @@ struct BrowserView: View {
                     .transition(.move(edge: .leading))
             }
             content
+                .overlay(alignment: .topTrailing) {
+                    if browser.isFinding { FindBar() }
+                }
                 .padding(EdgeInsets(top: 8, leading: browser.sidebarVisible ? 0 : 8, bottom: 8, trailing: 8))
         }
         // Flat tint in the Space's color (no blur; cheaper to draw).
@@ -34,11 +37,16 @@ struct BrowserView: View {
                 SpaceEditor(space: space)
             }
         }
-        .onAppear { SpaceSwipe.install(for: browser) }
+        .onAppear {
+            SpaceSwipe.install(for: browser)
+            browser.installPaneFocusMonitor()
+        }
     }
 
     @ViewBuilder private var content: some View {
-        if let webView = browser.selectedTab?.webView {
+        if let split = browser.currentSplit {
+            SplitContent(split: split)
+        } else if let webView = browser.selectedTab?.webView {
             WebViewHost(webView: webView)
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
         } else {
@@ -142,5 +150,62 @@ enum SpaceSwipe {
         // AppKit measures from the bottom of the window, SwiftUI from the top.
         let point = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
         return browser.sidebarFrame.contains(point)
+    }
+}
+
+/// 2–4 panes with draggable dividers. Four panes can be columns or a 2×2 grid.
+struct SplitContent: View {
+    @Environment(Browser.self) private var browser
+    let split: SplitGroup
+
+    var body: some View {
+        let tabs = browser.space.tabs(in: split)
+        if split.layout == .grid && tabs.count == 4 {
+            VSplitView {
+                HSplitView { pane(tabs[0]); pane(tabs[1]) }
+                HSplitView { pane(tabs[2]); pane(tabs[3]) }
+            }
+        } else {
+            HSplitView {
+                ForEach(tabs) { tab in pane(tab) }
+            }
+        }
+    }
+
+    private func pane(_ tab: Tab) -> some View {
+        let isFocused = tab === browser.selectedTab
+        return ZStack {
+            if let webView = tab.webView {
+                WebViewHost(webView: webView)
+            } else {
+                RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor))
+            }
+        }
+        .overlay {
+            // The focused pane gets an outline in the Space's color.
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isFocused ? browser.space.color : .clear, lineWidth: 2)
+        }
+        .overlay(alignment: .topTrailing) {
+            if browser.hoveredPaneID == tab.id {
+                HStack(spacing: 2) {
+                    if split.tabIDs.count == 4 {
+                        IconButton(symbol: split.layout == .grid ? "rectangle.split.3x1" : "square.grid.2x2",
+                                   help: "Switch Layout") { browser.toggleSplitLayout() }
+                    }
+                    IconButton(symbol: "rectangle.badge.minus", help: "Remove from Split View") {
+                        browser.removeFromSplit(tab)
+                    }
+                }
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                .padding(8)
+            }
+        }
+        .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+        .padding(3)
+        .frame(minWidth: 200, minHeight: 150)
+        .onHover { inside in
+            if inside { browser.hoveredPaneID = tab.id } else if browser.hoveredPaneID == tab.id { browser.hoveredPaneID = nil }
+        }
     }
 }

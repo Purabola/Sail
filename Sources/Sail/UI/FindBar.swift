@@ -1,0 +1,90 @@
+import SwiftUI
+
+/// ⌘F bar in the top-right of the page. Enter / ⌘G: next, ⇧Enter / ⇧⌘G: previous, Escape: close.
+struct FindBar: View {
+    @Environment(Browser.self) private var browser
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Find on page", text: Bindable(browser).findText)
+                .textFieldStyle(.plain)
+                .frame(width: 180)
+                .focused($focused)
+                .onSubmit { browser.find(backwards: NSEvent.modifierFlags.contains(.shift)) }
+                .onChange(of: browser.findText) { _, _ in browser.find() }
+                .onExitCommand { browser.closeFind() }
+            if !browser.findFoundMatch && !browser.findText.isEmpty {
+                Text("Not found").font(.caption).foregroundStyle(.red)
+            }
+            IconButton(symbol: "chevron.up", help: "Previous (⇧⌘G)") { browser.find(backwards: true) }
+            IconButton(symbol: "chevron.down", help: "Next (⌘G)") { browser.find() }
+            IconButton(symbol: "xmark", help: "Close (Esc)") { browser.closeFind() }
+        }
+        .padding(.leading, 10)
+        .padding(.vertical, 2)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.primary.opacity(0.1)))
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+        .padding(14)
+        .onAppear { focused = true }
+    }
+}
+
+/// Bottom-of-sidebar button that appears once something downloads, with the list in a popover.
+struct DownloadsButton: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let downloads = browser.downloads
+        if !downloads.items.isEmpty {
+            IconButton(symbol: downloads.activeCount > 0 ? "arrow.down.circle.dotted" : "arrow.down.circle",
+                       help: "Downloads") { downloads.isShowingList.toggle() }
+                .popover(isPresented: Bindable(downloads).isShowingList, arrowEdge: .top) {
+                    DownloadsList()
+                        .environment(browser)
+                }
+        }
+    }
+}
+
+private struct DownloadsList: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let downloads = browser.downloads
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Downloads").font(.headline)
+                Spacer()
+                Button("Clear") { downloads.clearFinished() }.controlSize(.small)
+            }
+            ForEach(downloads.items) { item in
+                HStack(spacing: 8) {
+                    Image(systemName: item.state == .failed ? "exclamationmark.triangle" : "doc")
+                        .foregroundStyle(item.state == .failed ? .red : .secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.filename).lineLimit(1).truncationMode(.middle)
+                        if item.state == .running {
+                            ProgressView(value: item.progress).controlSize(.small)
+                        } else {
+                            Text(item.state == .finished ? "Done" : "Failed or cancelled")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if item.state == .running {
+                        RowButton(symbol: "xmark", help: "Cancel") { downloads.cancel(item) }
+                    } else if item.state == .finished {
+                        RowButton(symbol: "magnifyingglass", help: "Show in Finder") { downloads.reveal(item) }
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { downloads.open(item) }
+            }
+        }
+        .padding(14)
+        .frame(width: 320)
+    }
+}

@@ -49,6 +49,26 @@ final class Store {
         write(state)
     }
 
+    // The archive lives in its own file so the frequent state.json saves stay small.
+    private var archiveURL: URL { directory.appendingPathComponent("archive.json") }
+
+    func loadArchive() -> [ArchiveEntry] {
+        guard let data = try? Data(contentsOf: archiveURL) else { return [] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([ArchiveEntry].self, from: data)) ?? []
+    }
+
+    func saveArchive(_ entries: [ArchiveEntry]) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        do {
+            try encoder.encode(entries).write(to: archiveURL, options: .atomic)
+        } catch {
+            print("[store] archive save failed: \(error)")
+        }
+    }
+
     private func write(_ state: SavedState) {
         do {
             let encoder = JSONEncoder()

@@ -57,6 +57,22 @@ struct SpaceEditor: View {
                     .foregroundStyle(.secondary)
             }
 
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Archive Today tabs after").font(.subheadline).foregroundStyle(.secondary)
+                Picker("Archive after", selection: $space.archiveAfter) {
+                    Text("12 hours").tag(ArchiveInterval.hours12)
+                    Text("24 hours").tag(ArchiveInterval.hours24)
+                    Text("7 days").tag(ArchiveInterval.days7)
+                    Text("30 days").tag(ArchiveInterval.days30)
+                    Text("Never").tag(ArchiveInterval.never)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                Text("Counted from when you last looked at the tab. Pinned tabs are never archived.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             HStack {
                 Button("Delete Space", role: .destructive) {
                     browser.editingSpaceID = nil

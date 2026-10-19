@@ -100,6 +100,12 @@ struct TabRow: View {
                 browser.move(tab, to: .pinned(folder: folder, index: 0))
             }
         }
+        if browser.space.split(containing: tab) != nil {
+            Button("Remove from Split View") { browser.removeFromSplit(tab) }
+        } else if let current = browser.selectedTab, current !== tab,
+                  (browser.currentSplit?.tabIDs.count ?? 1) < Browser.maxPanes {
+            Button("Add to Split View") { browser.addToSplit(tab, alongside: current) }
+        }
         Button("Copy Link") {
             if let url = tab.url {
                 NSPasteboard.general.clearContents()

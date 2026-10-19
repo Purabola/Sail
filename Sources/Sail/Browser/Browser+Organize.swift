@@ -41,6 +41,20 @@ extension Browser {
         markDirty()
     }
 
+    /// The drop position just above `tab`, wherever it is.
+    func dropTarget(before tab: Tab) -> DropTarget {
+        guard let location = location(of: tab, in: space) else { return .today(index: space.today.count) }
+        switch location.list {
+        case .today: return .today(index: location.index)
+        case .pinnedRoot: return .pinned(folder: nil, index: location.index)
+        case .folder(let id):
+            let folder = space.pinned.compactMap { node -> Folder? in
+                if case .folder(let f) = node, f.id == id { f } else { nil }
+            }.first
+            return .pinned(folder: folder, index: location.index)
+        }
+    }
+
     func togglePin(_ tab: Tab) {
         tab.isPinned ? unpin(tab) : pin(tab)
     }
@@ -52,19 +66,13 @@ extension Browser {
         if selectedTab !== tab { select(tab) }
     }
 
-    /// The "Clear" button above Today: closes every Today tab (they'll go to the Archive in Phase 2).
+    /// The "Clear" button above Today: archives every Today tab (restore them from the Archive).
     func clearToday() {
         let space = self.space
-        let wasShowingToday = space.today.contains { $0.id == space.selectedTabID }
         for tab in space.today {
-            tab.sleep()
-            recentlyClosed.append((tab.record, space.id))
-            extensions.controller.didCloseTab(tab)
+            archive(tab, from: space)
         }
-        if recentlyClosed.count > 20 { recentlyClosed.removeFirst(recentlyClosed.count - 20) }
-        space.today.removeAll()
-        if wasShowingToday { space.selectedTabID = nil }
-        markDirty()
+        saveArchive()
     }
 
     /// ⇧⌘T: reopen the most recently closed tab, in the Space it came from.

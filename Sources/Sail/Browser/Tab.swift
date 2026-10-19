@@ -60,6 +60,16 @@ final class Tab: NSObject, Identifiable {
             // Blocking can be off for some sites, so pick the rules for the site being opened.
             self?.browser?.blocker.apply(to: webView.configuration.userContentController, for: url)
         }
+        delegate.didCommit = { [weak self] webView in
+            self?.browser?.applyZoom(to: webView)
+        }
+        delegate.didFinish = { [weak self] _ in
+            guard let self else { return }
+            self.browser?.recordVisit(self)
+        }
+        delegate.didStartDownload = { [weak browser] download in
+            browser?.downloads.track(download)
+        }
     }
 
     convenience init(url: URL, browser: Browser, makeConfiguration: @escaping () -> WKWebViewConfiguration) {
@@ -156,10 +166,13 @@ final class Tab: NSObject, Identifiable {
     }
 }
 
-/// Handles a tab's web view events: new-window links become tabs, and navigation hooks.
+/// Handles a tab's web view events: new-window links become tabs, downloads, and navigation hooks.
 final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     var openInNewTab: ((URL) -> Void)?
     var willNavigateMainFrame: ((URL?, WKWebView) -> Void)?
+    var didCommit: ((WKWebView) -> Void)?
+    var didFinish: ((WKWebView) -> Void)?
+    var didStartDownload: ((WKDownload) -> Void)?
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -169,9 +182,41 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
         if navigationAction.targetFrame?.isMainFrame == true {
             willNavigateMainFrame?(navigationAction.request.url, webView)
         }
         decisionHandler(.allow)
+    }
+
+    /// Files the page can't display, or that the server marks as attachments, are downloaded.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
+        if navigationResponse.isForMainFrame && (!navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment")) {
+            decisionHandler(.download)
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        didStartDownload?(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        didStartDownload?(download)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        didCommit?(webView)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        didFinish?(webView)
     }
 }

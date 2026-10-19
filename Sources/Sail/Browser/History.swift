@@ -1,0 +1,87 @@
+import Foundation
+
+/// Visited pages for one profile, in `history-<profile id>.json`. One entry per URL (with a visit
+/// count), capped at 5,000 entries and 90 days. Used by the command bar.
+@MainActor
+final class History {
+    struct Entry: Codable {
+        var url: URL
+        var title: String
+        var visits: Int
+        var lastVisit: Date
+    }
+
+    private static let maxEntries = 5000
+    private static let maxAge: TimeInterval = 90 * 86400
+
+    private var entries: [String: Entry] = [:]
+    private let fileURL: URL
+    private var pendingSave: Task<Void, Never>?
+    private let enabled: Bool
+
+    init(fileURL: URL, enabled: Bool = true) {
+        self.fileURL = fileURL
+        self.enabled = enabled
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if enabled, let data = try? Data(contentsOf: fileURL),
+           let list = try? decoder.decode([Entry].self, from: data) {
+            let cutoff = Date.now.addingTimeInterval(-Self.maxAge)
+            for entry in list where entry.lastVisit > cutoff {
+                entries[entry.url.absoluteString] = entry
+            }
+        }
+    }
+
+    func record(_ url: URL, title: String) {
+        guard enabled, url.scheme == "https" || url.scheme == "http" else { return }
+        let key = url.absoluteString
+        var entry = entries[key] ?? Entry(url: url, title: title, visits: 0, lastVisit: .now)
+        entry.visits += 1
+        entry.lastVisit = .now
+        if !title.isEmpty { entry.title = title }
+        entries[key] = entry
+        scheduleSave()
+    }
+
+    /// Best matches for the command bar: more visits and more recent rank higher.
+    func search(_ query: String, limit: Int) -> [Entry] {
+        let q = query.lowercased()
+        let now = Date.now
+        return entries.values
+            .filter { $0.title.lowercased().contains(q) || $0.url.absoluteString.lowercased().contains(q) }
+            .sorted { score($0, now) > score($1, now) }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    private func score(_ entry: Entry, _ now: Date) -> Double {
+        let days = now.timeIntervalSince(entry.lastVisit) / 86400
+        return Double(entry.visits) / (1 + days)
+    }
+
+    func clear() {
+        entries.removeAll()
+        saveNow()
+    }
+
+    /// History writes are batched: at most one every 10 seconds.
+    private func scheduleSave() {
+        guard pendingSave == nil else { return }
+        pendingSave = Task {
+            try? await Task.sleep(for: .seconds(10))
+            saveNow()
+        }
+    }
+
+    func saveNow() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard enabled else { return }
+        var list = entries.values.sorted { $0.lastVisit > $1.lastVisit }
+        if list.count > Self.maxEntries { list = Array(list.prefix(Self.maxEntries)) }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try? encoder.encode(list).write(to: fileURL, options: .atomic)
+    }
+}

@@ -47,6 +47,21 @@ final class Folder: Identifiable {
     }
 }
 
+/// Tabs shown side by side (2–4 panes). The tabs stay in their sidebar sections; the group only
+/// records which ones are shown together.
+@MainActor @Observable
+final class SplitGroup: Identifiable {
+    let id: UUID
+    var tabIDs: [UUID]
+    var layout: SplitLayout
+
+    init(id: UUID = UUID(), tabIDs: [UUID], layout: SplitLayout = .columns) {
+        self.id = id
+        self.tabIDs = tabIDs
+        self.layout = layout
+    }
+}
+
 /// A Space: its own pinned tabs and Today tabs, a color, and the Profile it browses as.
 @MainActor @Observable
 final class Space: Identifiable {
@@ -59,6 +74,7 @@ final class Space: Identifiable {
     var pinned: [PinnedNode] = []
     var today: [Tab] = []
     var selectedTabID: Tab.ID?
+    var splits: [SplitGroup] = []
 
     init(id: UUID, name: String, icon: String, colorHex: String, profile: Profile, archiveAfter: ArchiveInterval) {
         self.id = id
@@ -88,11 +104,29 @@ final class Space: Identifiable {
     /// Removes a tab from wherever it is (Today, Pinned, or a folder). Returns whether it was found.
     @discardableResult
     func remove(_ tab: Tab) -> Bool {
+        removeFromSplit(tab)
         if let index = today.firstIndex(where: { $0 === tab }) {
             today.remove(at: index)
             return true
         }
         return Self.remove(tab, from: &pinned)
+    }
+
+    func split(containing tab: Tab) -> SplitGroup? {
+        splits.first { $0.tabIDs.contains(tab.id) }
+    }
+
+    /// Takes a tab out of its split; a split left with one pane goes away.
+    func removeFromSplit(_ tab: Tab) {
+        guard let split = split(containing: tab) else { return }
+        split.tabIDs.removeAll { $0 == tab.id }
+        if split.tabIDs.count < 2 { splits.removeAll { $0 === split } }
+    }
+
+    /// The split's tabs in pane order (skipping any that no longer exist).
+    func tabs(in split: SplitGroup) -> [Tab] {
+        let all = allTabs
+        return split.tabIDs.compactMap { id in all.first { $0.id == id } }
     }
 
     private static func remove(_ tab: Tab, from nodes: inout [PinnedNode]) -> Bool {

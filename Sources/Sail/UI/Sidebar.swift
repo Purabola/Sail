@@ -96,13 +96,13 @@ private struct PinnedSection: View {
         ForEach(Array(space.pinned.enumerated()), id: \.element.id) { index, node in
             switch node {
             case .tab(let tab):
-                TabRow(tab: tab) { .pinned(folder: nil, index: index) }
+                SidebarTab(tab: tab) { .pinned(folder: nil, index: index) }
             case .folder(let folder):
                 FolderRow(folder: folder)
                 if folder.isExpanded {
                     ForEach(Array(folder.items.enumerated()), id: \.element.id) { childIndex, child in
                         if case .tab(let tab) = child {
-                            TabRow(tab: tab) { .pinned(folder: folder, index: childIndex) }
+                            SidebarTab(tab: tab) { .pinned(folder: folder, index: childIndex) }
                                 .padding(.leading, 14)
                         }
                     }
@@ -187,7 +187,7 @@ private struct TodaySection: View {
 
     var body: some View {
         ForEach(Array(browser.space.today.enumerated()), id: \.element.id) { index, tab in
-            TabRow(tab: tab) { .today(index: index) }
+            SidebarTab(tab: tab) { .today(index: index) }
         }
         Color.clear
             .frame(height: 40)
@@ -200,9 +200,12 @@ private struct TodaySection: View {
 /// Space icons along the bottom, plus a button to add one. Right-click a Space to edit it.
 private struct SpaceBar: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 4) {
+            IconButton(symbol: "archivebox", help: "Archive (⌥⌘A)") { openWindow(id: "archive") }
+            DownloadsButton()
             Spacer(minLength: 0)
             ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
                 let isCurrent = space === browser.space
@@ -247,5 +250,53 @@ struct IconButton: View {
         .foregroundStyle(disabled ? .tertiary : .secondary)
         .disabled(disabled)
         .help(help)
+    }
+}
+
+/// A tab in the sidebar. Tabs in a split view are drawn once, together, where the first one sits.
+private struct SidebarTab: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    let dropTarget: () -> DropTarget
+
+    var body: some View {
+        let space = browser.space
+        if let split = space.split(containing: tab) {
+            let members = space.tabs(in: split)
+            let firstInSidebar = space.allTabs.first { member in members.contains { $0 === member } }
+            if firstInSidebar === tab {
+                SplitGroupRow(split: split, members: members)
+            }
+        } else {
+            TabRow(tab: tab, dropTarget: dropTarget)
+        }
+    }
+}
+
+private struct SplitGroupRow: View {
+    @Environment(Browser.self) private var browser
+    let split: SplitGroup
+    let members: [Tab]
+
+    var body: some View {
+        let isShown = browser.currentSplit === split
+        VStack(spacing: 0) {
+            ForEach(members) { tab in
+                // Drops onto a pane's row go where that tab sits in its own section.
+                TabRow(tab: tab) { browser.dropTarget(before: tab) }
+            }
+        }
+        .padding(3)
+        .background {
+            RoundedRectangle(cornerRadius: 11)
+                .stroke(isShown ? browser.space.color.opacity(0.7) : .primary.opacity(0.12), lineWidth: 1.5)
+        }
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: split.layout == .grid && members.count == 4 ? "square.grid.2x2" : "rectangle.split.2x1")
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+                .padding(5)
+        }
+        .padding(.vertical, 2)
     }
 }
