@@ -30,6 +30,8 @@ struct BrowserView: View {
         .background(browser.space.color.opacity(0.22))
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .leading) { hiddenSidebarReveal }
+        // The thin strip above the page also acts like a title bar (drag, double-click to fill).
+        .overlay(alignment: .top) { TitleBarArea().frame(height: 8) }
         .overlay {
             if browser.commandBar != nil {
                 CommandBar()

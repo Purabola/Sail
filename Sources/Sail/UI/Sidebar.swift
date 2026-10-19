@@ -47,13 +47,14 @@ private struct TopBar: View {
     var body: some View {
         let tab = browser.selectedTab
         HStack(spacing: 2) {
-            // Space for the window's close/minimize/zoom buttons.
-            Spacer().frame(width: 70)
+            // Space for the window's close/minimize/zoom buttons (acts like a title bar).
+            TitleBarArea().frame(width: 70)
             IconButton(symbol: "sidebar.left", help: "Hide Sidebar (⌘S)") {
                 browser.sidebarVisible.toggle()
                 browser.sidebarPeek = false
             }
-            Spacer()
+            // Empty space: drag to move the window, double-click to fill the screen.
+            TitleBarArea()
             ExtensionButtons()
             IconButton(symbol: "arrow.left", help: "Back (⌘[)", disabled: !(tab?.canGoBack ?? false)) { tab?.webView?.goBack() }
             IconButton(symbol: "arrow.right", help: "Forward (⌘])", disabled: !(tab?.canGoForward ?? false)) { tab?.webView?.goForward() }
