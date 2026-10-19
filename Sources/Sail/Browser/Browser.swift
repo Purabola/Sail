@@ -1,0 +1,284 @@
+import SwiftUI
+import WebKit
+import Observation
+
+enum CommandBarMode {
+    case newTab
+    case editCurrent
+}
+
+@MainActor @Observable
+final class Browser {
+    var profiles: [Profile] = []
+    var spaces: [Space] = []
+    var currentSpaceID: Space.ID
+    var settings: Settings
+    var sidebarVisible = true
+    var commandBar: CommandBarMode? = nil {
+        didSet {
+            if commandBar == .editCurrent {
+                commandText = selectedTab?.url?.absoluteString ?? ""
+            } else if commandBar == .newTab {
+                commandText = ""
+            }
+        }
+    }
+    var commandText = ""
+    var hoveredTabID: Tab.ID?
+
+    @ObservationIgnored let store = Store()
+    @ObservationIgnored let extensions: ExtensionManager
+    @ObservationIgnored private(set) var hibernator: Hibernator!
+
+    init() {
+        let env = ProcessInfo.processInfo.environment
+        let isBenchmark = env["SAIL_BENCH_URLS"] != nil
+        let saved = isBenchmark ? nil : store.load()
+        let state = saved ?? Self.defaultState()
+
+        settings = state.settings
+        currentSpaceID = state.currentSpaceID
+        extensions = ExtensionManager(folder: store.directory.appendingPathComponent("Extensions", isDirectory: true))
+        extensions.attach(to: self)
+        restore(state)
+        hibernator = Hibernator(browser: self)
+
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow() }
+        }
+
+        Task {
+            if env["SAIL_NO_EXTENSIONS"] == nil {
+                await extensions.loadInstalled()
+            }
+            // Only the tab you were looking at loads at launch; everything else stays asleep.
+            selectedTab?.wake()
+            if let start = env["SAIL_START_URL"].flatMap(URL.init(string:)) {
+                open(start)
+            }
+            runDevHooks(env)
+        }
+    }
+
+    var space: Space { spaces.first { $0.id == currentSpaceID } ?? spaces[0] }
+    var selectedTab: Tab? { space.selectedTab }
+    var allTabs: [Tab] { spaces.flatMap(\.allTabs) }
+    /// Tabs on screen right now. These never sleep. (Split view will add more.)
+    var visibleTabs: [Tab] { selectedTab.map { [$0] } ?? [] }
+
+    // MARK: Tabs
+
+    @discardableResult
+    func open(_ url: URL) -> Tab {
+        let space = self.space
+        let tab = makeTab(url: url, in: space)
+        space.today.append(tab)
+        extensions.controller.didOpenTab(tab)
+        activate(tab)
+        return tab
+    }
+
+    /// Every tab switch goes through here: the old tab starts its sleep countdown,
+    /// the new one wakes, and extensions hear about it (chrome.tabs.onActivated).
+    private func activate(_ tab: Tab?) {
+        let previous = selectedTab
+        previous?.lastActive = .now
+        space.selectedTabID = tab?.id
+        if let tab {
+            tab.wake()
+            tab.lastActive = .now
+            if tab !== previous {
+                extensions.controller.didActivateTab(tab, previousActiveTab: previous)
+            }
+        }
+        markDirty()
+    }
+
+    func select(_ tab: Tab) {
+        activate(tab)
+    }
+
+    func submit(_ input: String) {
+        guard let url = resolve(input) else { return }
+        if commandBar == .editCurrent, let tab = selectedTab {
+            tab.load(url)
+        } else {
+            open(url)
+        }
+        commandBar = nil
+    }
+
+    /// Closing a Today tab removes it. Closing a pinned tab only puts it to sleep (Arc behavior).
+    func close(_ tab: Tab) {
+        let space = self.space
+        let order = space.allTabs
+        guard let index = order.firstIndex(where: { $0 === tab }) else { return }
+        let wasSelected = space.selectedTabID == tab.id
+
+        tab.sleep()
+        if !tab.isPinned {
+            space.remove(tab)
+            extensions.controller.didCloseTab(tab)
+        }
+
+        if wasSelected {
+            // The tab below takes its place, else the one above.
+            let others = order.filter { $0 !== tab }
+            activate(others.indices.contains(index) ? others[index] : others.last)
+        }
+        markDirty()
+    }
+
+    func closeSelected() {
+        if let tab = selectedTab { close(tab) }
+    }
+
+    func pin(_ tab: Tab) {
+        guard !tab.isPinned, space.remove(tab) else { return }
+        tab.pinnedURL = tab.url
+        space.pinned.append(.tab(tab))
+        markDirty()
+    }
+
+    func unpin(_ tab: Tab) {
+        guard tab.isPinned, space.remove(tab) else { return }
+        tab.pinnedURL = nil
+        space.today.insert(tab, at: 0)
+        markDirty()
+    }
+
+    func selectTab(offset: Int) {
+        let tabs = space.allTabs
+        guard !tabs.isEmpty else { return }
+        let current = tabs.firstIndex { $0.id == space.selectedTabID } ?? 0
+        activate(tabs[(current + offset + tabs.count) % tabs.count])
+    }
+
+    // MARK: Spaces
+
+    func switchSpace(offset: Int) {
+        guard let current = spaces.firstIndex(where: { $0.id == currentSpaceID }) else { return }
+        switchSpace(to: spaces[(current + offset + spaces.count) % spaces.count])
+    }
+
+    func switchSpace(to newSpace: Space) {
+        let previous = selectedTab
+        previous?.lastActive = .now
+        currentSpaceID = newSpace.id
+        if let tab = selectedTab {
+            tab.wake()
+            tab.lastActive = .now
+            extensions.controller.didActivateTab(tab, previousActiveTab: previous)
+        }
+        markDirty()
+    }
+
+    // MARK: Search
+
+    /// Turns what the user typed into a URL: a full URL, a bare domain, or a search.
+    func resolve(_ input: String) -> URL? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if text.contains("://"), let url = URL(string: text) { return url }
+        if !text.contains(" "), text.contains("."), let url = URL(string: "https://" + text) { return url }
+        return settings.searchEngine.searchURL(for: text)
+    }
+
+    // MARK: Saving
+
+    func markDirty() {
+        store.scheduleSave { [unowned self] in snapshot() }
+    }
+
+    func saveNow() {
+        store.saveNow(snapshot())
+    }
+
+    func snapshot() -> SavedState {
+        SavedState(
+            profiles: profiles.map(\.record),
+            spaces: spaces.map { space in
+                SpaceRecord(id: space.id, name: space.name, icon: space.icon, colorHex: space.colorHex,
+                            profileID: space.profile.id, archiveAfter: space.archiveAfter,
+                            pinned: space.pinned.map(Self.record(for:)), today: space.today.map(\.record),
+                            selectedTabID: space.selectedTabID)
+            },
+            currentSpaceID: currentSpaceID,
+            settings: settings)
+    }
+
+    private static func record(for node: PinnedNode) -> PinnedRecord {
+        switch node {
+        case .tab(let tab):
+            .tab(tab.record)
+        case .folder(let folder):
+            .folder(FolderRecord(id: folder.id, name: folder.name, isExpanded: folder.isExpanded,
+                                 items: folder.items.map(record(for:))))
+        }
+    }
+
+    private func restore(_ state: SavedState) {
+        profiles = state.profiles.map(Profile.init(record:))
+        spaces = state.spaces.compactMap { record in
+            guard let profile = profiles.first(where: { $0.id == record.profileID }) ?? profiles.first else { return nil }
+            let space = Space(id: record.id, name: record.name, icon: record.icon, colorHex: record.colorHex,
+                              profile: profile, archiveAfter: record.archiveAfter)
+            space.pinned = record.pinned.map { node(from: $0, in: space) }
+            space.today = record.today.map { makeTab(record: $0, in: space) }
+            space.selectedTabID = record.selectedTabID
+            return space
+        }
+        if spaces.isEmpty {
+            restore(Self.defaultState())
+            return
+        }
+        if !spaces.contains(where: { $0.id == currentSpaceID }) {
+            currentSpaceID = spaces[0].id
+        }
+    }
+
+    private func node(from record: PinnedRecord, in space: Space) -> PinnedNode {
+        switch record {
+        case .tab(let tab):
+            .tab(makeTab(record: tab, in: space))
+        case .folder(let folder):
+            .folder(Folder(id: folder.id, name: folder.name, isExpanded: folder.isExpanded,
+                           items: folder.items.map { node(from: $0, in: space) }))
+        }
+    }
+
+    private func makeTab(record: TabRecord, in space: Space) -> Tab {
+        Tab(record: record, browser: self) { [unowned self, unowned space] in
+            configuration(for: space, url: record.url)
+        }
+    }
+
+    private func makeTab(url: URL, in space: Space) -> Tab {
+        Tab(url: url, browser: self) { [unowned self, unowned space] in
+            configuration(for: space, url: url)
+        }
+    }
+
+    /// Extension pages need the extension's own configuration; everything else uses the Space's profile.
+    private func configuration(for space: Space, url: URL?) -> WKWebViewConfiguration {
+        url.flatMap { extensions.configuration(for: $0) }
+            ?? space.makeConfiguration(extensions: extensions.controller)
+    }
+
+    /// First launch: two profiles, one Space each. The profile IDs match the proof of concept's
+    /// Spaces so their saved logins carry over.
+    private static func defaultState() -> SavedState {
+        let personal = ProfileRecord(id: UUID(uuidString: "6A1B1C2D-0000-4000-8000-000000000001")!, name: "Personal")
+        let work = ProfileRecord(id: UUID(uuidString: "6A1B1C2D-0000-4000-8000-000000000002")!, name: "Work")
+        let settings = Settings()
+        let spaces = [
+            SpaceRecord(id: UUID(), name: "Personal", icon: "🏠", colorHex: "#5856D6", profileID: personal.id,
+                        archiveAfter: settings.defaultArchive, pinned: [], today: []),
+            SpaceRecord(id: UUID(), name: "Work", icon: "💼", colorHex: "#30B0C7", profileID: work.id,
+                        archiveAfter: settings.defaultArchive, pinned: [], today: []),
+        ]
+        return SavedState(profiles: [personal, work], spaces: spaces, currentSpaceID: spaces[0].id, settings: settings)
+    }
+}

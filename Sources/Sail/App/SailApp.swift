@@ -3,7 +3,7 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Running from `swift run` has no .app bundle, so make it a normal foreground app.
+        // When run with `swift run` there's no .app bundle; this makes it a normal foreground app.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -35,11 +35,11 @@ struct SailApp: App {
                     .keyboardShortcut("w")
             }
             CommandMenu("Navigate") {
-                Button("Back") { browser.selectedTab?.webView.goBack() }
+                Button("Back") { browser.selectedTab?.webView?.goBack() }
                     .keyboardShortcut("[")
-                Button("Forward") { browser.selectedTab?.webView.goForward() }
+                Button("Forward") { browser.selectedTab?.webView?.goForward() }
                     .keyboardShortcut("]")
-                Button("Reload") { browser.selectedTab?.webView.reload() }
+                Button("Reload") { browser.selectedTab?.webView?.reload() }
                     .keyboardShortcut("r")
                 Divider()
                 Button("Next Tab") { browser.selectTab(offset: 1) }

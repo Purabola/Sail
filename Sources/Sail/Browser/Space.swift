@@ -1,0 +1,136 @@
+import SwiftUI
+import WebKit
+import Observation
+
+/// A Profile is a separate set of cookies, logins and site data. Several Spaces can share one.
+@MainActor @Observable
+final class Profile: Identifiable {
+    let id: UUID
+    var name: String
+    @ObservationIgnored let dataStore: WKWebsiteDataStore
+
+    init(record: ProfileRecord) {
+        id = record.id
+        name = record.name
+        // The identifier keeps this profile's logins across launches.
+        dataStore = WKWebsiteDataStore(forIdentifier: record.id)
+    }
+
+    var record: ProfileRecord { ProfileRecord(id: id, name: name) }
+}
+
+/// An item in the Pinned section: a tab, or a folder of more items.
+enum PinnedNode: Identifiable {
+    case tab(Tab)
+    case folder(Folder)
+
+    var id: UUID {
+        switch self {
+        case .tab(let tab): tab.id
+        case .folder(let folder): folder.id
+        }
+    }
+}
+
+@MainActor @Observable
+final class Folder: Identifiable {
+    let id: UUID
+    var name: String
+    var isExpanded: Bool
+    var items: [PinnedNode]
+
+    init(id: UUID = UUID(), name: String, isExpanded: Bool = true, items: [PinnedNode] = []) {
+        self.id = id
+        self.name = name
+        self.isExpanded = isExpanded
+        self.items = items
+    }
+}
+
+/// A Space: its own pinned tabs and Today tabs, a color, and the Profile it browses as.
+@MainActor @Observable
+final class Space: Identifiable {
+    let id: UUID
+    var name: String
+    var icon: String
+    var colorHex: String
+    var profile: Profile
+    var archiveAfter: ArchiveInterval
+    var pinned: [PinnedNode] = []
+    var today: [Tab] = []
+    var selectedTabID: Tab.ID?
+
+    init(id: UUID, name: String, icon: String, colorHex: String, profile: Profile, archiveAfter: ArchiveInterval) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.colorHex = colorHex
+        self.profile = profile
+        self.archiveAfter = archiveAfter
+    }
+
+    var color: Color { Color(hex: colorHex) }
+
+    /// Every pinned tab, including those inside folders, in sidebar order.
+    var pinnedTabs: [Tab] { Self.flatten(pinned) }
+    var allTabs: [Tab] { pinnedTabs + today }
+    var selectedTab: Tab? { allTabs.first { $0.id == selectedTabID } }
+
+    private static func flatten(_ nodes: [PinnedNode]) -> [Tab] {
+        nodes.flatMap { node -> [Tab] in
+            switch node {
+            case .tab(let tab): [tab]
+            case .folder(let folder): flatten(folder.items)
+            }
+        }
+    }
+
+    /// Removes a tab from wherever it is (Today, Pinned, or a folder). Returns whether it was found.
+    @discardableResult
+    func remove(_ tab: Tab) -> Bool {
+        if let index = today.firstIndex(where: { $0 === tab }) {
+            today.remove(at: index)
+            return true
+        }
+        return Self.remove(tab, from: &pinned)
+    }
+
+    private static func remove(_ tab: Tab, from nodes: inout [PinnedNode]) -> Bool {
+        for index in nodes.indices {
+            switch nodes[index] {
+            case .tab(let candidate) where candidate === tab:
+                nodes.remove(at: index)
+                return true
+            case .folder(let folder):
+                if remove(tab, from: &folder.items) { return true }
+            default:
+                continue
+            }
+        }
+        return false
+    }
+
+    func makeConfiguration(extensions: WKWebExtensionController) -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = profile.dataStore
+        // Attaching the controller is what lets extensions see and act on this tab.
+        config.webExtensionController = extensions
+        // Without this, some sites treat WKWebView as an unknown browser and serve a degraded page.
+        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        return config
+    }
+}
+
+extension Color {
+    /// "#RRGGBB" → Color. Invalid input gives gray.
+    init(hex: String) {
+        let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
+            self = .gray
+            return
+        }
+        self.init(red: Double((value >> 16) & 0xFF) / 255,
+                  green: Double((value >> 8) & 0xFF) / 255,
+                  blue: Double(value & 0xFF) / 255)
+    }
+}

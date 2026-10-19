@@ -19,12 +19,14 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
     /// Bumped when an extension changes its icon or badge, so the toolbar redraws.
     private(set) var actionRevision = 0
 
-    /// Extensions are unpacked folders in `Extensions/` at the project root.
-    static let folder = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()  // Sail
-        .deletingLastPathComponent()  // Sources
-        .deletingLastPathComponent()  // project root
-        .appendingPathComponent("Extensions", isDirectory: true)
+    /// Extensions are unpacked folders in `~/Library/Application Support/Sail/Extensions`.
+    /// Sail ships with none; each one is a deliberate one-off.
+    let folder: URL
+
+    init(folder: URL) {
+        self.folder = folder
+        super.init()
+    }
 
     func attach(to browser: Browser) {
         self.browser = browser
@@ -36,7 +38,7 @@ final class ExtensionManager: NSObject, WKWebExtensionControllerDelegate {
 
     func loadInstalled() async {
         let folders = (try? FileManager.default.contentsOfDirectory(
-            at: Self.folder, includingPropertiesForKeys: nil)) ?? []
+            at: folder, includingPropertiesForKeys: nil)) ?? []
         for folder in folders where folder.hasDirectoryPath {
             await load(folder)
         }
@@ -166,7 +168,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
     weak var browser: Browser?
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
-        browser?.space.tabs ?? []
+        browser?.space.allTabs ?? []
     }
 
     func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? {
@@ -198,7 +200,7 @@ extension Tab: WKWebExtensionTab {
     }
 
     func indexInWindow(for context: WKWebExtensionContext) -> Int {
-        browser?.space.tabs.firstIndex { $0 === self } ?? NSNotFound
+        browser?.space.allTabs.firstIndex { $0 === self } ?? NSNotFound
     }
 
     func webView(for context: WKWebExtensionContext) -> WKWebView? { webView }
@@ -218,17 +220,20 @@ extension Tab: WKWebExtensionTab {
     }
 
     func reload(fromOrigin: Bool, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        if fromOrigin { webView.reloadFromOrigin() } else { webView.reload() }
+        wake()
+        if fromOrigin { webView?.reloadFromOrigin() } else { webView?.reload() }
         completionHandler(nil)
     }
 
     func goBack(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        webView.goBack()
+        wake()
+        webView?.goBack()
         completionHandler(nil)
     }
 
     func goForward(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        webView.goForward()
+        wake()
+        webView?.goForward()
         completionHandler(nil)
     }
 
@@ -286,74 +291,5 @@ struct PopupAnchor: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {
         register(view)
-    }
-}
-
-extension Browser {
-    /// Development check, run with SAIL_EVAL=<js>: evaluate JavaScript in the first tab at a few
-    /// points after launch and print the result. On an extension page this can call chrome.* APIs.
-    func runEvalProbe(_ script: String) {
-        Task { @MainActor in
-            var elapsed = 0.0
-            for checkpoint in [3.0, 10.0, 20.0] {
-                try? await Task.sleep(for: .seconds(checkpoint - elapsed))
-                elapsed = checkpoint
-                guard let webView = selectedTab?.webView else { return }
-                do {
-                    let result = try await webView.callAsyncJavaScript(script, contentWorld: .page)
-                    print("[eval \(Int(checkpoint))s] \(result ?? "nil")")
-                } catch {
-                    print("[eval \(Int(checkpoint))s] failed: \(error)")
-                }
-                fflush(stdout)
-            }
-        }
-    }
-
-    /// Development check, run with SAIL_PROBE=1: after the page loads, try fetching
-    /// known ad/tracker URLs from inside the page and print which ones got blocked.
-    func runAdBlockProbe() {
-        Task { @MainActor in
-            let delay = Double(ProcessInfo.processInfo.environment["SAIL_PROBE"] ?? "") ?? 10
-            try? await Task.sleep(for: .seconds(delay))
-            guard let webView = selectedTab?.webView else { return }
-            // Load each URL the way a page would (a <script> tag) and record whether it loaded.
-            let script = """
-            const urls = [
-              'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js',
-              'https://securepubads.g.doubleclick.net/tag/js/gpt.js',
-              'https://www.google-analytics.com/analytics.js',
-              'https://static.ads-twitter.com/uwt.js',
-              'https://connect.facebook.net/en_US/fbevents.js',
-              'https://bat.bing.com/bat.js',
-              'https://static.criteo.net/js/ld/publishertag.js',
-              'https://snap.licdn.com/li.lms-analytics/insight.min.js',
-              'https://cdnjs.cloudflare.com/ajax/libs/lodash.js/4.17.21/lodash.min.js'
-            ];
-            const load = u => new Promise(done => {
-              const s = document.createElement('script');
-              s.src = u + '?probe=' + Date.now();
-              s.onload = () => done('loaded');
-              s.onerror = () => done('BLOCKED');
-              document.head.appendChild(s);
-            });
-            const out = {};
-            for (const u of urls) out[u.split('/')[2]] = await load(u);
-            return JSON.stringify(out);
-            """
-            for context in extensions.contexts {
-                for error in context.errors {
-                    print("[probe] extension error: \(error.localizedDescription)")
-                }
-            }
-            do {
-                let result = try await webView.callAsyncJavaScript(script, contentWorld: .page)
-                print("[probe] extensions loaded: \(extensions.contexts.count)")
-                print("[probe] \(result ?? "nil")")
-            } catch {
-                print("[probe] failed: \(error)")
-            }
-            fflush(stdout)
-        }
     }
 }

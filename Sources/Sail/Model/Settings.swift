@@ -1,0 +1,78 @@
+import Foundation
+
+struct Settings: Codable {
+    /// Minutes a background tab stays loaded before it's put to sleep.
+    var sleepAfterMinutes = 30
+    /// Archive time given to new Spaces.
+    var defaultArchive = ArchiveInterval.hours12
+    var searchEngineID = SearchEngine.google.id
+
+    var searchEngine: SearchEngine {
+        SearchEngine.all.first { $0.id == searchEngineID } ?? .google
+    }
+
+    init() {}
+
+    // Missing keys fall back to defaults, so adding a setting never breaks an existing save file.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = Settings()
+        sleepAfterMinutes = try c.decodeIfPresent(Int.self, forKey: .sleepAfterMinutes) ?? defaults.sleepAfterMinutes
+        defaultArchive = try c.decodeIfPresent(ArchiveInterval.self, forKey: .defaultArchive) ?? defaults.defaultArchive
+        searchEngineID = try c.decodeIfPresent(String.self, forKey: .searchEngineID) ?? defaults.searchEngineID
+    }
+}
+
+/// How long an unopened Today tab lives before it moves to the Archive.
+enum ArchiveInterval: String, Codable, CaseIterable {
+    case hours12, hours24, days7, days30, never
+
+    var seconds: TimeInterval? {
+        switch self {
+        case .hours12: 12 * 3600
+        case .hours24: 24 * 3600
+        case .days7: 7 * 86400
+        case .days30: 30 * 86400
+        case .never: nil
+        }
+    }
+}
+
+/// A search engine is just two URL templates; `%s` is replaced by the query.
+/// Adding Kagi later is one more entry in `all`.
+struct SearchEngine {
+    let id: String
+    let name: String
+    let searchTemplate: String
+    let suggestTemplate: String
+
+    static let google = SearchEngine(
+        id: "google",
+        name: "Google",
+        searchTemplate: "https://www.google.com/search?q=%s",
+        suggestTemplate: "https://suggestqueries.google.com/complete/search?client=firefox&q=%s")
+
+    static let all = [google]
+
+    func searchURL(for query: String) -> URL? {
+        fill(searchTemplate, with: query)
+    }
+
+    func suggestURL(for query: String) -> URL? {
+        fill(suggestTemplate, with: query)
+    }
+
+    private func fill(_ template: String, with query: String) -> URL? {
+        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) else { return nil }
+        return URL(string: template.replacingOccurrences(of: "%s", with: encoded))
+    }
+}
+
+private extension CharacterSet {
+    /// Characters safe inside a query value (so "&", "=" and "+" in a search get encoded).
+    static let urlQueryValueAllowed: CharacterSet = {
+        var set = CharacterSet.urlQueryAllowed
+        set.remove(charactersIn: "&=+?#")
+        return set
+    }()
+}

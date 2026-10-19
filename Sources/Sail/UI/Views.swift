@@ -15,8 +15,9 @@ struct BrowserView: View {
                 .padding(browser.sidebarVisible ? EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 8)
                                                 : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
         }
+        // Flat tint in the Space's color (no blur; cheaper to draw).
         .background(browser.space.color.opacity(0.22))
-        .background(.regularMaterial)
+        .background(Color(nsColor: .windowBackgroundColor))
         .ignoresSafeArea()
         .overlay {
             if browser.commandBar != nil {
@@ -27,8 +28,8 @@ struct BrowserView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let tab = browser.selectedTab {
-            WebViewHost(webView: tab.webView)
+        if let webView = browser.selectedTab?.webView {
+            WebViewHost(webView: webView)
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
         } else {
             RoundedRectangle(cornerRadius: 10)
@@ -79,10 +80,10 @@ struct Sidebar: View {
             HStack(spacing: 2) {
                 Spacer()
                 ExtensionButtons()
-                IconButton(symbol: "chevron.left", disabled: !(tab?.canGoBack ?? false)) { tab?.webView.goBack() }
-                IconButton(symbol: "chevron.right", disabled: !(tab?.canGoForward ?? false)) { tab?.webView.goForward() }
+                IconButton(symbol: "chevron.left", disabled: !(tab?.canGoBack ?? false)) { tab?.webView?.goBack() }
+                IconButton(symbol: "chevron.right", disabled: !(tab?.canGoForward ?? false)) { tab?.webView?.goForward() }
                 IconButton(symbol: tab?.isLoading == true ? "xmark" : "arrow.clockwise", disabled: tab == nil) {
-                    if tab?.isLoading == true { tab?.webView.stopLoading() } else { tab?.webView.reload() }
+                    if tab?.isLoading == true { tab?.webView?.stopLoading() } else { tab?.webView?.reload() }
                 }
             }
             .frame(height: 28)
@@ -113,7 +114,14 @@ struct Sidebar: View {
 
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(browser.space.tabs) { tab in
+                    // Pinned tabs (folders get their own UI in Phase 1; for now they're flattened).
+                    ForEach(browser.space.pinnedTabs) { tab in
+                        TabRow(tab: tab, isSelected: tab.id == browser.space.selectedTabID)
+                    }
+                    if !browser.space.pinnedTabs.isEmpty {
+                        Divider().padding(.vertical, 6)
+                    }
+                    ForEach(browser.space.today) { tab in
                         TabRow(tab: tab, isSelected: tab.id == browser.space.selectedTabID)
                     }
                 }
@@ -135,7 +143,7 @@ struct TabRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Favicon(tab: tab)
-            Text(tab.title)
+            Text(tab.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 0)
@@ -158,6 +166,14 @@ struct TabRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { browser.select(tab) }
+        .contextMenu {
+            if tab.isPinned {
+                Button("Unpin Tab") { browser.unpin(tab) }
+            } else {
+                Button("Pin Tab") { browser.pin(tab) }
+            }
+            Button(tab.isPinned ? "Close (Sleep) Tab" : "Close Tab") { browser.close(tab) }
+        }
         .onHover { inside in
             if inside { browser.hoveredTabID = tab.id }
             else if browser.hoveredTabID == tab.id { browser.hoveredTabID = nil }
@@ -184,6 +200,8 @@ struct Favicon: View {
             }
         }
         .frame(width: 16, height: 16)
+        // Faded while asleep: a quick visual check that sleeping works (may be dropped later).
+        .opacity(tab.isAwake ? 1 : 0.45)
     }
 }
 
@@ -241,8 +259,8 @@ struct CommandBar: View {
     private var matches: [Tab] {
         let query = browser.commandText.lowercased()
         guard !query.isEmpty, browser.commandBar == .newTab else { return [] }
-        return browser.space.tabs.filter {
-            $0.title.lowercased().contains(query) || ($0.url?.absoluteString.lowercased().contains(query) ?? false)
+        return browser.space.allTabs.filter {
+            $0.displayTitle.lowercased().contains(query) || ($0.url?.absoluteString.lowercased().contains(query) ?? false)
         }
         .prefix(5).map { $0 }
     }
@@ -274,7 +292,7 @@ struct CommandBar: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Favicon(tab: tab)
-                                Text(tab.title).lineLimit(1)
+                                Text(tab.displayTitle).lineLimit(1)
                                 Spacer()
                                 Text("Switch to tab").font(.caption).foregroundStyle(.secondary)
                             }

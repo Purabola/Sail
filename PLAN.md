@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: proof of concept done (sidebar tabs, 2 hard-coded Spaces, command bar, uBO Lite via WKWebExtension). This plan replaces the proof of concept's structure; most of its code is reused.
+Status: **Phase 0 done** on branch `phase-0-foundation` (see section 8). Next: Phase 1.
 
 ---
 
@@ -75,9 +75,9 @@ Effort: **S** ≈ 1–2 sessions, **M** ≈ 3–5, **L** ≈ 6+.
 | # | Item | Implementation | Effort |
 |---|---|---|---|
 | 0.1 | Real `.app` bundle | Script: release build, `Info.plist` (bundle ID, http/https handlers), icon, ad-hoc signing (no developer account). | S |
-| 0.2 | Data model + saving | `Codable` structs: `Profile`, `Space`, `Folder`, `TabRecord`, `ArchiveEntry`, `Settings`. One JSON file per profile in `~/Library/Application Support/Sail`, saved a second after changes. No database. | M |
+| 0.2 | Data model + saving | `Codable` records (`Model/Records.swift`) for profiles, Spaces, pinned tree with folders, tabs, settings. One file, `~/Library/Application Support/Sail/state.json`, saved a second after changes and on quit. No database. | M |
 | 0.3 | Tab lifecycle | `TabRuntime` owns the optional WKWebView; `Hibernator` handles sleep timers and memory pressure (`DispatchSource.makeMemoryPressureSource`). Lazy restore. | M |
-| 0.4 | Memory benchmark | Launch the release app on ~10 fixed sites, record each process's `phys_footprint` (the number Activity Monitor shows; not `ps` RSS, which counts memory WebKit has already freed), compare to budget. | S |
+| 0.4 | Memory benchmark | `scripts/bench.sh`: release app on 10 fixed sites, awake vs asleep, measures `phys_footprint` (the number Activity Monitor shows; not `ps` RSS, which counts memory WebKit has already freed), fails over budget. | S |
 | 0.5 | Search engine setting | `SearchEngine { name, searchURL, suggestURL }`. Google now; Kagi is one more entry later. Kagi login lives in the profile's cookies like any site. | S |
 
 ### Phase 1: The Arc core
@@ -142,3 +142,32 @@ Kagi as a second search engine, scriptlet blocking for specific sites (YouTube),
 | 2026-10-18 | Sidebar look | Flat tint, no blur |
 | 2026-10-18 | Distribution | Personal (maybe family); no developer account |
 | 2026-10-18 | Git | Yes |
+
+## 8. Phase 0 results
+
+How to use:
+- `scripts/bundle.sh` builds `build/Sail.app` (release, ad-hoc signed); `--install` copies it to /Applications.
+- `scripts/bench.sh` runs the memory benchmark. Run before merging any feature.
+- `SAIL_STATE_DIR=$(mktemp -d) SAIL_SELFTEST=1 build/Sail.app/Contents/MacOS/Sail` runs the sleep/wake/save self-test (14 checks).
+
+Code layout: `Model/` (saved records, settings, store), `Browser/` (Tab, Space/Profile, Browser, Hibernator), `UI/`, `Extensions/` (minimal loader), `Dev/` (benchmark and test hooks), `App/`.
+
+Benchmark baseline (2026-10-18, 10 sites, release build):
+
+| | Sail app | Page processes | GPU + networking | Total |
+|---|---|---|---|---|
+| All 10 tabs awake | 64 MB | 1,663 MB (11) | 164 MB | **1,891 MB** |
+| Background tabs asleep (1 awake) | 48 MB | 483 MB (4) | 87 MB | **618 MB** |
+
+Sleep saves ~1.3 GB (67%) with 10 tabs. Budgets set to app ≤ 60 MB, total ≤ 700 MB. With only 1 tab awake, 4 page processes remained (285, 153, 30, 15 MB); the two large ones are probably WebKit's cache of recently used processes, kept for fast reuse and released under memory pressure. Not yet verified.
+
+Sleep rules: a background tab stays awake if the camera/mic is in use or a video/audio element is playing with sound. Muted autoplay (ads, previews) doesn't count. Limitation: sound from a player embedded in another site's frame isn't detected.
+
+**One-time setup: stable signing (stops repeated keychain prompts).** macOS ties keychain "Always Allow" answers to the app's signing identity. Ad-hoc signatures change with every build, so approvals don't stick. Fix, no developer account needed:
+1. Open Keychain Access → menu Keychain Access → Certificate Assistant → Create a Certificate…
+2. Name: `Sail Local Signing`. Identity Type: Self-Signed Root. Certificate Type: Code Signing. Create.
+3. Rebuild with `scripts/bundle.sh`; it picks the certificate up automatically. Approve the next keychain prompt with **Always Allow**, once.
+
+Notes:
+- Extensions now load from `~/Library/Application Support/Sail/Extensions` (none by default). The project's `Extensions/uBOLite` copy is no longer used and can be deleted.
+- The packaged app stores website data under `~/Library/WebKit/com.example.sail`, so logins from the proof of concept (`~/Library/WebKit/Sail`) don't carry over.
