@@ -63,7 +63,11 @@ Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Ti
 
 ## Split view
 - [ ] ⇧⌘D opens a page next to the current one; repeat up to 4 panes. Only tabs that can be added are listed.
-- [ ] Drag the gaps between panes to resize them; with 4 panes, switch columns ↔ 2×2 grid (hover a pane → button).
+- [ ] Drag the gaps between panes to resize them. Hover a pane → layout button cycles side by side → stacked (→ 2×2 grid with 4 panes).
+- [ ] Sidebar mirrors the layout: side by side = the tabs next to each other in one row; stacked = boxed list; grid = two rows of two.
+- [ ] Drag a tab onto another sidebar tab: "Side by side" / "Stacked" targets appear on it; dropping on one makes that split. Dropping on the rest of the row still reorders.
+- [ ] Drag a tab onto "Add to split" under a split group: it joins, keeping the layout (max 4).
+- [ ] Drag a tab onto the page: left/right edge → side by side, top/bottom edge → stacked. With a split shown, only its layout's edges appear.
 - [ ] Click a pane: it gets the colored outline and ⌘L/⌘W act on it.
 - [ ] ⌘W on a pane: another pane of the split stays in focus.
 - [ ] ⌘D (pin) on a pane: the split stays together.

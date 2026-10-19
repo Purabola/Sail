@@ -332,17 +332,29 @@ private struct SidebarTab: View {
     }
 }
 
+/// A split view in the sidebar, drawn the way it looks on screen: side by side → the tabs sit next
+/// to each other in one row; stacked → one above the other; grid → two rows of two.
 private struct SplitGroupRow: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
     let split: SplitGroup
     let members: [Tab]
 
     var body: some View {
         let isShown = browser.currentSplit === split
-        VStack(spacing: 0) {
-            ForEach(members) { tab in
-                // Drops onto a pane's row go where that tab sits in its own section.
-                TabRow(tab: tab) { browser.dropTarget(before: tab) }
+        let layout = split.layout.effective(paneCount: members.count)
+        VStack(spacing: 2) {
+            switch layout {
+            case .rows:
+                ForEach(members) { tab in
+                    // Drops onto a pane's row go where that tab sits in its own section.
+                    TabRow(tab: tab) { browser.dropTarget(before: tab) }
+                }
+            case .columns:
+                chipRow(members, isShown: isShown)
+            case .grid:
+                chipRow(Array(members.prefix(2)), isShown: isShown)
+                chipRow(Array(members.dropFirst(2)), isShown: isShown)
             }
             if let dragging = browser.draggingTabID, members.count < Browser.maxPanes,
                !members.contains(where: { $0.id == dragging }), let first = members.first {
@@ -357,22 +369,86 @@ private struct SplitGroupRow: View {
                         browser.addToSplit(tab, alongside: first)
                         return true
                     } isTargeted: { targeted in
-                        if targeted { browser.dropTargetID = split.id } else if browser.dropTargetID == split.id { browser.dropTargetID = nil }
+                        if targeted { browser.dropTargetID = split.id; browser.splitOfferTabID = nil } else if browser.dropTargetID == split.id { browser.dropTargetID = nil }
                     }
             }
         }
-        .padding(3)
+        .padding(layout == .rows ? 3 : 0)
         .background {
-            RoundedRectangle(cornerRadius: 11)
-                .stroke(isShown ? browser.space.color.opacity(0.7) : .primary.opacity(0.12), lineWidth: 1.5)
+            if layout == .rows {
+                RoundedRectangle(cornerRadius: 11)
+                    .stroke(isShown ? browser.space.color.opacity(0.7) : .primary.opacity(0.12), lineWidth: 1.5)
+            }
         }
-        .overlay(alignment: .topTrailing) {
-            Image(systemName: split.layout == .grid && members.count == 4 ? "square.grid.2x2" : "rectangle.split.2x1")
-                .font(.system(size: 9))
-                .foregroundStyle(.tertiary)
-                .padding(5)
+        .padding(.vertical, layout == .rows ? 2 : 0)
+    }
+
+    /// Tabs next to each other, separated by thin lines, sharing one row like a single tab.
+    private func chipRow(_ tabs: [Tab], isShown: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                if index > 0 {
+                    Rectangle().fill(.primary.opacity(0.15)).frame(width: 1, height: 16)
+                }
+                SplitChip(tab: tab, isFocused: isShown && tab === browser.selectedTab)
+            }
         }
-        .padding(.vertical, 2)
+        .padding(2)
+        .frame(height: 36)
+        .background {
+            RoundedRectangle(cornerRadius: 9)
+                .fill(isShown ? AnyShapeStyle(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white)
+                              : AnyShapeStyle(.primary.opacity(0.04)))
+                .shadow(color: .black.opacity(isShown ? 0.1 : 0), radius: 1.5, y: 1)
+        }
+    }
+}
+
+/// One tab inside a side-by-side or grid split row: icon and a short title. Click to focus that
+/// pane; right-click for rename, remove from split, close. Drag it like any tab.
+private struct SplitChip: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    let isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Favicon(url: tab.url, isLoading: tab.isLoading)
+                .opacity(tab.isAwake ? 1 : 0.5)
+            if browser.renamingID == tab.id {
+                RenameField(id: tab.id) { browser.rename(tab, to: browser.renameText) }
+            } else {
+                Text(tab.displayTitle)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .padding(.horizontal, 7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(.primary.opacity(isFocused ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { browser.select(tab) }
+        .help(tab.displayTitle)
+        .draggable(TabDrag.payload(tab)) {
+            let _ = DispatchQueue.main.async { browser.beginTabDrag(tab) }
+            TabDragPreview(tab: tab, browser: browser)
+        }
+        .onHover { inside in
+            if inside { browser.hoveredTabID = tab.id } else if browser.hoveredTabID == tab.id { browser.hoveredTabID = nil }
+        }
+        .contextMenu {
+            Button("Rename…") { browser.startRename(tab) }
+            Button("Remove from Split View") { browser.removeFromSplit(tab) }
+            let next = (browser.space.split(containing: tab)?.layout ?? .columns)
+                .next(paneCount: browser.space.split(containing: tab)?.tabIDs.count ?? 2)
+            Button("Switch to \(next.name)") {
+                browser.select(tab)
+                browser.toggleSplitLayout()
+            }
+            Divider()
+            Button(tab.isPinned ? "Unload Tab" : "Close Tab") { browser.close(tab) }
+        }
     }
 }
 

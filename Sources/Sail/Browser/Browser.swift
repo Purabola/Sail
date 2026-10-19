@@ -53,6 +53,9 @@ final class Browser {
     var hoveredPaneID: UUID?
     /// The tab being dragged, if any (drop zones for split view show only during a drag).
     var draggingTabID: UUID?
+    /// The sidebar tab showing Side by Side / Stacked targets for the dragged tab. Stays set
+    /// while the mouse is over those targets (moving onto them un-targets the row itself).
+    var splitOfferTabID: UUID?
     /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.
     @ObservationIgnored let passwords = PasswordStore(
         testKeychainPath: ProcessInfo.processInfo.environment["SAIL_TEST_KEYCHAIN"])

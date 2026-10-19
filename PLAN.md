@@ -322,3 +322,12 @@ Benchmark (10 sites): background asleep 79 MB total, Sail's own process 38 MB, a
 
 Verified: self-test 68/68 in one foreground run (adds background link, reopen + archive fallback, completion, toast, sidebar width, dialogs answered, crash recovery by killing the page process). `SAIL_AUTO_DIALOGS` answers page dialogs automatically for the test; `SAIL_CRASH_TEST` checks crash recovery alone.
 
+
+## 16. Split view redesign
+
+- Layouts: side by side, stacked, and 2×2 grid (four panes only). The pane layout button cycles them; the choice is saved with the split.
+- The sidebar draws a split the way it looks: side by side → compact tabs next to each other in one row (the focused pane highlighted, click to focus, right-click for rename/remove/switch layout/close); stacked → the boxed list of rows; grid → two rows of two.
+- Making splits by dragging: drop a tab on another sidebar tab's "Side by side" or "Stacked" target, or on the page's left/right (side by side) or top/bottom (stacked) edges. Adding to an existing split (its "Add to split" zone or the matching page edges) keeps its layout.
+- No extra cost: all of this is SwiftUI state shown only during a drag.
+
+Verified: self-test all passed (adds stacked split creation, stacked → side by side, layout cycle rules). Visual checks: SHAKEDOWN.md split view section; demos `SAIL_DEMO=split-columns`, `split-rows`, `split` (grid).

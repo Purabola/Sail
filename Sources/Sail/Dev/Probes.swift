@@ -10,7 +10,7 @@ import WebKit
 //                          launch can come up without one.
 //   SAIL_PROBE=<seconds>   test which ad/tracker scripts load in the current page
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
-//   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid; =find: find bar;
+//   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid, =split-columns / =split-rows: two panes; =find: find bar;
 //                          =<text>: ⌘T with text). Add SAIL_DARK=1 for dark mode.
 
 extension Browser {
@@ -120,12 +120,15 @@ extension Browser {
                 isFinding = true
                 try? await Task.sleep(for: .seconds(1))
                 find()
-            } else if commandBarText == "split" || commandBarText == "split-close" || commandBarText == "split-remove" {
+            } else if ["split", "split-close", "split-remove", "split-columns", "split-rows"].contains(commandBarText) {
                 let today = space.today
                 if commandBarText == "split" {
                     for tab in [today[1], today[2]] { addToSplit(tab, alongside: tabs[3]) }
                     addToSplit(space.pinnedTabs[0], alongside: tabs[3])
                     toggleSplitLayout()
+                    toggleSplitLayout()  // side by side → stacked → grid
+                } else if commandBarText == "split-rows" {
+                    addToSplit(today[1], alongside: tabs[3], layout: .rows)
                 } else {
                     addToSplit(today[1], alongside: tabs[3])
                 }
@@ -410,6 +413,20 @@ extension Browser {
             addToSplit(leftPane, alongside: reopened, first: true)
             check(currentSplit?.tabIDs.first == leftPane.id, "drop on the page's left edge adds the pane first")
             removeFromSplit(leftPane)
+            // reopened is still in a split with `second`, so stack leftPane with a tab on its own.
+            let stackBase = open(URL(string: "https://example.org/stacked")!)
+            addToSplit(leftPane, alongside: stackBase, layout: .rows)
+            check(currentSplit?.layout == .rows && currentSplit?.tabIDs.count == 2,
+                  "drop on a sidebar tab's Stacked target makes a stacked split")
+            toggleSplitLayout()
+            check(currentSplit?.layout == .columns, "two panes switch stacked → side by side")
+            removeFromSplit(leftPane)
+            close(stackBase)
+            close(leftPane)
+            select(reopened)
+            check(SplitLayout.columns.next(paneCount: 4) == .rows && SplitLayout.rows.next(paneCount: 4) == .grid
+                  && SplitLayout.grid.next(paneCount: 4) == .columns && SplitLayout.grid.effective(paneCount: 3) == .columns,
+                  "layout cycles side by side → stacked → grid with four panes")
             check(history(for: space.profile).search("wikipedia", limit: 5).isEmpty == false, "history records visits")
             select(reopened)
             try? await Task.sleep(for: .seconds(4))

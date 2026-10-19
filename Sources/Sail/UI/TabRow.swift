@@ -22,7 +22,9 @@ enum TabDrag {
 
 extension View {
     /// Makes this view accept a dragged tab, highlighting while one hovers over it.
-    func tabDropTarget(id: UUID, browser: Browser, target: @escaping () -> DropTarget) -> some View {
+    /// `offersSplit`: hovering a dragged tab here also shows targets to split it with this row's tab.
+    func tabDropTarget(id: UUID, browser: Browser, offersSplit: Bool = false,
+                       target: @escaping () -> DropTarget) -> some View {
         dropDestination(for: String.self) { items, _ in
             guard let payload = items.first else { return false }
             browser.dropTargetID = nil
@@ -37,7 +39,10 @@ extension View {
             }
             return false
         } isTargeted: { targeted in
-            if targeted { browser.dropTargetID = id } else if browser.dropTargetID == id { browser.dropTargetID = nil }
+            if targeted {
+                browser.dropTargetID = id
+                browser.splitOfferTabID = offersSplit ? id : nil
+            } else if browser.dropTargetID == id { browser.dropTargetID = nil }
         }
     }
 }
@@ -51,6 +56,11 @@ struct TabRow: View {
 
     private var isSelected: Bool { tab.id == browser.space.selectedTabID }
     private var isHovering: Bool { browser.hoveredTabID == tab.id }
+    /// A dragged tab can be dropped onto this one to split them (not onto itself or a tab already in a split).
+    private var canOfferSplit: Bool {
+        guard let dragging = browser.draggingTabID, dragging != tab.id else { return false }
+        return browser.space.split(containing: tab) == nil
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -109,9 +119,12 @@ struct TabRow: View {
         .draggable(TabDrag.payload(tab)) {
             // SwiftUI builds this preview when the drag starts, which is how Sail knows a drag began.
             let _ = DispatchQueue.main.async { browser.beginTabDrag(tab) }
-            Text(tab.displayTitle).padding(6).background(.background, in: RoundedRectangle(cornerRadius: 6))
+            TabDragPreview(tab: tab, browser: browser)
         }
-        .tabDropTarget(id: tab.id, browser: browser, target: dropTarget)
+        .tabDropTarget(id: tab.id, browser: browser, offersSplit: canOfferSplit, target: dropTarget)
+        .overlay(alignment: .trailing) {
+            if browser.splitOfferTabID == tab.id, canOfferSplit { SplitOffer(base: tab) }
+        }
         .contextMenu { menu }
     }
 
@@ -266,6 +279,29 @@ struct RowButton: View {
 }
 
 /// The site's icon, or its first letter on a tile until the icon is known.
+/// What follows the mouse while dragging a tab: just its icon, small, so the drop targets under it
+/// (sidebar split targets, page edges) stay visible. The browser is passed in because a drag
+/// preview is drawn outside the view tree and has no environment.
+struct TabDragPreview: View {
+    let tab: Tab
+    let browser: Browser
+
+    var body: some View {
+        Group {
+            if let image = browser.favicons.image(for: tab.url) {
+                Image(nsImage: image).resizable().interpolation(.high)
+            } else {
+                Text((tab.url?.host()?.replacingOccurrences(of: "www.", with: "") ?? "?").prefix(1).uppercased())
+                    .font(.system(size: 10, weight: .bold))
+            }
+        }
+        .frame(width: 16, height: 16)
+        .padding(5)
+        .background(.background, in: RoundedRectangle(cornerRadius: 7))
+        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+    }
+}
+
 struct Favicon: View {
     @Environment(Browser.self) private var browser
     let url: URL?
@@ -289,3 +325,48 @@ struct Favicon: View {
         .frame(width: 16, height: 16)
     }
 }
+
+/// Shown on a sidebar tab while another tab is dragged over it: drop on one of the two targets to
+/// show both tabs in split view, side by side or stacked. Dropping on the rest of the row reorders.
+private struct SplitOffer: View {
+    @Environment(Browser.self) private var browser
+    let base: Tab
+
+    var body: some View {
+        HStack(spacing: 2) {
+            target(.columns)
+            target(.rows)
+        }
+        .padding(2)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.trailing, 3)
+        .transition(.opacity)
+    }
+
+    private func target(_ layout: SplitLayout) -> some View {
+        let id = layout == .columns ? offerColumnsID : offerRowsID
+        let targeted = browser.dropTargetID == id
+        return HStack(spacing: 4) {
+            Image(systemName: layout.symbol)
+            if targeted { Text(layout.name).font(.caption) }
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 26)
+        .background(browser.space.color.opacity(targeted ? 0.35 : 0.12), in: RoundedRectangle(cornerRadius: 6))
+        .help(layout.name)
+        .animation(.easeOut(duration: 0.12), value: targeted)
+        .dropDestination(for: String.self) { items, _ in
+            guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
+            browser.addToSplit(tab, alongside: base, layout: layout)
+            browser.draggingTabID = nil
+            browser.splitOfferTabID = nil
+            browser.dropTargetID = nil
+            return true
+        } isTargeted: { isOver in
+            if isOver { browser.dropTargetID = id } else if browser.dropTargetID == id { browser.dropTargetID = nil }
+        }
+    }
+}
+
+private let offerColumnsID = UUID(uuidString: "00000000-0000-0000-0000-00000000E201")!
+private let offerRowsID = UUID(uuidString: "00000000-0000-0000-0000-00000000E202")!

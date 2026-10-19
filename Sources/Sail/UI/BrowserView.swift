@@ -280,10 +280,10 @@ struct SplitContent: View {
         let tabs = browser.space.tabs(in: split)
         GeometryReader { geometry in
             let size = geometry.size
-            if split.layout == .grid && tabs.count == 4 {
-                grid(tabs, size: size)
-            } else {
-                columns(tabs, size: size)
+            switch split.layout.effective(paneCount: tabs.count) {
+            case .grid: grid(tabs, size: size)
+            case .rows: rows(tabs, size: size)
+            case .columns: columns(tabs, size: size)
             }
         }
     }
@@ -297,6 +297,23 @@ struct SplitContent: View {
                 pane(tab).frame(width: available * fractions[index])
                 if index < tabs.count - 1 {
                     divider(vertical: true) { delta in
+                        resizeColumns(after: index, by: delta / available, minimum: Self.minPane / available, count: tabs.count)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stacked: panes one above the other, with draggable gaps between them.
+    private func rows(_ tabs: [Tab], size: CGSize) -> some View {
+        let available = max(size.height - Self.gap * CGFloat(tabs.count - 1), 1)
+        let fractions = split.columnFractions.count == tabs.count
+            ? split.columnFractions : Array(repeating: 1 / Double(tabs.count), count: tabs.count)
+        return VStack(spacing: 0) {
+            ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                pane(tab).frame(height: available * fractions[index])
+                if index < tabs.count - 1 {
+                    divider(vertical: false) { delta in
                         resizeColumns(after: index, by: delta / available, minimum: Self.minPane / available, count: tabs.count)
                     }
                 }
@@ -390,10 +407,8 @@ struct SplitContent: View {
         .overlay(alignment: .topTrailing) {
             if browser.hoveredPaneID == tab.id {
                 HStack(spacing: 2) {
-                    if split.tabIDs.count == 4 {
-                        IconButton(symbol: split.layout == .grid ? "rectangle.split.3x1" : "square.grid.2x2",
-                                   help: "Switch Layout") { browser.toggleSplitLayout() }
-                    }
+                    let next = split.layout.next(paneCount: split.tabIDs.count)
+                    IconButton(symbol: next.symbol, help: "Switch to \(next.name)") { browser.toggleSplitLayout() }
                     IconButton(symbol: "rectangle.badge.minus", help: "Remove from Split View") {
                         browser.removeFromSplit(tab)
                     }
@@ -409,26 +424,59 @@ struct SplitContent: View {
     }
 }
 
-/// While a tab is being dragged, zones on the page's left and right edges open it in split view
-/// next to what's shown (as in Arc). Hidden at all other times, so they never block clicks.
+/// While a tab is being dragged, zones on the page's edges open it in split view next to what's
+/// shown (as in Arc): left/right → side by side, top/bottom → stacked. With a split already on
+/// screen only the edges matching its layout show, and the tab joins it. Hidden at all other
+/// times, so they never block clicks.
 struct SplitDropZones: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
         if let dragging = browser.draggingTabID, let current = browser.selectedTab,
            !browser.visibleTabs.contains(where: { $0.id == dragging }), browser.canAddPane {
-            HStack {
-                zone(id: leftZoneID, first: true, base: current)
-                Spacer()
-                zone(id: rightZoneID, first: false, base: current)
+            let layout = browser.currentSplit?.layout
+            ZStack {
+                if layout != .rows {
+                    HStack {
+                        zone(.left, base: current)
+                        Spacer()
+                        zone(.right, base: current)
+                    }
+                }
+                if layout != .columns {
+                    VStack {
+                        zone(.top, base: current)
+                        Spacer()
+                        zone(.bottom, base: current)
+                    }
+                    // Leave the corners to the side zones.
+                    .padding(.horizontal, layout == .rows ? 0 : 140)
+                }
             }
             .padding(10)
             .transition(.opacity)
         }
     }
 
-    private func zone(id: UUID, first: Bool, base: Tab) -> some View {
-        let targeted = browser.dropTargetID == id
+    enum Edge: Int {
+        case left = 1, right, top, bottom
+        var id: UUID { UUID(uuidString: "00000000-0000-0000-0000-00000000E10\(rawValue)")! }
+        var first: Bool { self == .left || self == .top }
+        var layout: SplitLayout { self == .left || self == .right ? .columns : .rows }
+        var symbol: String {
+            switch self {
+            case .left: "rectangle.lefthalf.inset.filled"
+            case .right: "rectangle.righthalf.inset.filled"
+            case .top: "rectangle.tophalf.inset.filled"
+            case .bottom: "rectangle.bottomhalf.inset.filled"
+            }
+        }
+    }
+
+    private func zone(_ edge: Edge, base: Tab) -> some View {
+        let targeted = browser.dropTargetID == edge.id
+        let size: CGFloat = targeted ? 180 : 120
+        let vertical = edge.layout == .columns
         return RoundedRectangle(cornerRadius: 12)
             .fill(browser.space.color.opacity(targeted ? 0.35 : 0.15))
             .overlay {
@@ -436,25 +484,22 @@ struct SplitDropZones: View {
                     .strokeBorder(browser.space.color.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
             }
             .overlay {
-                Label("Split", systemImage: first ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled")
+                Label("Split", systemImage: edge.symbol)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.primary.opacity(0.8))
             }
-            .frame(width: targeted ? 180 : 120)
+            .frame(width: vertical ? size : nil, height: vertical ? nil : size * 0.75)
             .animation(.easeOut(duration: 0.15), value: targeted)
             .dropDestination(for: String.self) { items, _ in
                 guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
-                browser.addToSplit(tab, alongside: base, first: first)
+                browser.addToSplit(tab, alongside: base, first: edge.first, layout: edge.layout)
                 browser.draggingTabID = nil
                 return true
             } isTargeted: { isOver in
-                if isOver { browser.dropTargetID = id } else if browser.dropTargetID == id { browser.dropTargetID = nil }
+                if isOver { browser.dropTargetID = edge.id } else if browser.dropTargetID == edge.id { browser.dropTargetID = nil }
             }
     }
 }
-
-private let leftZoneID = UUID(uuidString: "00000000-0000-0000-0000-00000000E101")!
-private let rightZoneID = UUID(uuidString: "00000000-0000-0000-0000-00000000E102")!
 
 /// The address of the link under the mouse, at the bottom-left of the page (like Arc and Safari).
 struct LinkPreview: View {

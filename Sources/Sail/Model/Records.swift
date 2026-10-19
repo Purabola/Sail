@@ -37,8 +37,40 @@ struct SplitRecord: Codable {
 }
 
 /// Four panes can be four columns or a 2×2 grid; two or three panes are always columns.
+/// How a split's panes are arranged: side by side, stacked, or (four panes) a 2×2 grid.
+/// The sidebar mirrors it: side by side shows the tabs next to each other in one row.
 enum SplitLayout: String, Codable {
-    case columns, grid
+    case columns, rows, grid
+
+    /// A grid needs exactly four panes; otherwise it shows as columns.
+    func effective(paneCount: Int) -> SplitLayout {
+        self == .grid && paneCount != 4 ? .columns : self
+    }
+
+    /// The layout button cycles: side by side → stacked (→ grid with four) → side by side.
+    func next(paneCount: Int) -> SplitLayout {
+        switch effective(paneCount: paneCount) {
+        case .columns: .rows
+        case .rows: paneCount == 4 ? .grid : .columns
+        case .grid: .columns
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .columns: "rectangle.split.2x1"
+        case .rows: "rectangle.split.1x2"
+        case .grid: "square.grid.2x2"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .columns: "Side by Side"
+        case .rows: "Stacked"
+        case .grid: "Grid"
+        }
+    }
 }
 
 /// The Pinned section is a tree: tabs, and folders that hold more tabs/folders.

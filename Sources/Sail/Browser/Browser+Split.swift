@@ -21,7 +21,8 @@ extension Browser {
     }
 
     /// Shows `tab` next to `base`, creating a split or adding a pane to `base`'s split.
-    func addToSplit(_ tab: Tab, alongside base: Tab, first: Bool = false) {
+    /// A new split uses `layout`; adding to an existing split keeps its layout.
+    func addToSplit(_ tab: Tab, alongside base: Tab, first: Bool = false, layout: SplitLayout = .columns) {
         guard tab !== base else { return }
         let space = self.space
         if let existing = space.split(containing: base) {
@@ -30,7 +31,7 @@ extension Browser {
             if first { existing.tabIDs.insert(tab.id, at: 0) } else { existing.tabIDs.append(tab.id) }
         } else {
             space.removeFromSplit(tab)
-            space.splits.append(SplitGroup(tabIDs: first ? [tab.id, base.id] : [base.id, tab.id]))
+            space.splits.append(SplitGroup(tabIDs: first ? [tab.id, base.id] : [base.id, tab.id], layout: layout))
         }
         activate(tab)
     }
@@ -44,10 +45,10 @@ extension Browser {
         markDirty()
     }
 
-    /// Four panes: switch between four columns and a 2×2 grid.
+    /// Cycles side by side → stacked (→ grid with four panes).
     func toggleSplitLayout() {
-        guard let split = currentSplit, split.tabIDs.count == 4 else { return }
-        split.layout = split.layout == .grid ? .columns : .grid
+        guard let split = currentSplit else { return }
+        split.layout = split.layout.next(paneCount: split.tabIDs.count)
         markDirty()
     }
 

@@ -247,6 +247,7 @@ extension Browser {
             try? await Task.sleep(for: .milliseconds(150))  // let the drop handler run first
             draggingTabID = nil
             dropTargetID = nil
+            splitOfferTabID = nil
             dragWatchTabID = nil
         }
     }
