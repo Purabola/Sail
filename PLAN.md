@@ -163,7 +163,7 @@ Kagi as a second search engine, scriptlet blocking for specific sites (YouTube),
 | 2026-10-18 | App memory budget | Raised 60 → 100 MB for Sail's own process (Arc's main process measured ~1 GB); 10-site total stays ≤ 700 MB |
 | 2026-10-18 | Window restoration | Off: Sail restores its own state; macOS's restore snapshot cost ~17 MB |
 | 2026-10-18 | Import from Arc | One-off importer at the end (Phase 4) |
-| 2026-10-18 | Picture-in-picture | Uses WebKit's internal toggle (as Safari does); personal app, so the private-API risk is acceptable; script fallback |
+| 2026-10-18 | Picture-in-picture | Turn on WebKit's internal PiP preference (as Safari does); personal app, so the private-API risk is acceptable |
 
 ## 8. Phase 0 results
 
@@ -253,9 +253,10 @@ Round 2 (from Alex's first hands-on pass):
 - Text boxes sometimes didn't get keyboard focus (race with pages taking focus when shown): fields now retry briefly, and a page never takes focus from a field being typed in.
 - No resize cursor on split gaps: now uses SwiftUI's pointer style.
 - Remaining pane went blank after closing a pane or leaving a split: the page was left detached during the layout change. Page holders now reclaim their page when another holder leaves or is destroyed, and re-check after changes.
-- New: mute button and speaker indicator (script in every frame reports media and mutes; WebKit has no public mute API); picture-in-picture button, command and automatic PiP when leaving a tab with a playing video (setting `autoPictureInPicture`, on). PiP uses WebKit's internal `_togglePictureInPicture` (what Safari uses), looked up at run time with a script fallback, because pages may only start PiP from a click inside the page.
+- New: mute button and speaker indicator (script in every frame reports media and mutes; WebKit has no public mute API); picture-in-picture button, command and automatic PiP when leaving a tab with a playing video (setting `autoPictureInPicture`, on).
+- PiP didn't work in round 2 testing: WKWebView ships with picture-in-picture switched off (`_allowsPictureInPictureMediaPlayback`, an internal preference Safari turns on). Sail now turns it on (and `_setWantsMediaPlaybackControlsView:`), looked up at run time and skipped if missing; then the page script's PiP request is honored. The self-test checks PiP from the button and on tab switch.
 - Found: WKWebView's web fullscreen API is off by default, so video fullscreen buttons did nothing. Enabled.
 - Testing no longer steals focus: test copies launch with `open -g`.
 
-Self-test 48/48 (adds speaker, mute/unmute, sound keeps a tab awake). PiP and fullscreen need a hands-on check.
+Self-test 50/50 (adds speaker, mute/unmute, PiP button and automatic PiP, sound keeps a tab awake). Fullscreen needs a hands-on check.
 

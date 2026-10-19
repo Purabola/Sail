@@ -1,5 +1,23 @@
 import WebKit
 
+/// Calls WebKit's internal BOOL setters that Safari uses (not public API). Each is looked up at run
+/// time and skipped if missing, so a future macOS can only disable the feature, not crash Sail.
+enum WebKitInternals {
+    static func set(_ object: NSObject, _ setter: String, _ value: Bool) {
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        let selector = Selector((setter))
+        guard let method = class_getInstanceMethod(type(of: object), selector) else { return }
+        unsafeBitCast(method_getImplementation(method), to: Setter.self)(object, selector, value)
+    }
+
+    static func get(_ object: NSObject, _ getter: String) -> Bool? {
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        let selector = Selector((getter))
+        guard let method = class_getInstanceMethod(type(of: object), selector) else { return nil }
+        return unsafeBitCast(method_getImplementation(method), to: Getter.self)(object, selector)
+    }
+}
+
 /// Audio/video awareness for tabs: which tabs make sound (speaker button, and they don't sleep),
 /// muting, and picture-in-picture. WebKit has no public mute or "is playing audio" API, so a small
 /// script runs in every frame (in Sail's own script world, invisible to the page): it reports
@@ -81,6 +99,8 @@ enum Media {
 
 extension Tab {
     func installMediaWatcher(on webView: WKWebView) {
+        // Lets WebKit track the page's main media, which picture-in-picture needs (as in Safari).
+        WebKitInternals.set(webView, "_setWantsMediaPlaybackControlsView:", true)
         let controller = webView.configuration.userContentController
         mediaBridge.tab = self
         controller.addUserScript(Media.script)
@@ -128,8 +148,8 @@ extension Tab {
             if webView.responds(to: Selector(("_updateMediaPlaybackControlsManager"))) {
                 webView.perform(Selector(("_updateMediaPlaybackControlsManager")))
             }
-            let active = (webView.value(forKey: "_isPictureInPictureActive") as? Bool) ?? false
-            let canToggle = (webView.value(forKey: "_canTogglePictureInPicture") as? Bool) ?? true
+            let active = WebKitInternals.get(webView, "_isPictureInPictureActive") ?? false
+            let canToggle = WebKitInternals.get(webView, "_canTogglePictureInPicture") ?? true
             if active != enter && canToggle {
                 webView.perform(toggle)
                 return

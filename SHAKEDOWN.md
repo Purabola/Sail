@@ -8,7 +8,7 @@ Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Ti
 - [ ] Hovering the gap between split panes shows the resize cursor; dragging resizes.
 - [ ] Close a split pane (⌘W), or "Remove from Split View": the remaining pane stays visible (not blank).
 - [ ] A tab playing sound shows a speaker; click it to mute (slashed speaker), click again to unmute. A muted tab stays muted when it goes to another page.
-- [ ] YouTube: start a video by clicking play, then hover its tab → picture-in-picture button. Also switch to another tab while it plays: it should float in picture-in-picture automatically, and go back into the page when you return. (Can't be tested automatically: WebKit only allows this for videos you started with a click.)
+- [ ] YouTube: play a video, then hover its tab → picture-in-picture button. Also switch to another tab while it plays: it should float in picture-in-picture automatically, and go back into the page when you return. (Fixed in round 3: WebKit had picture-in-picture switched off.)
 - [ ] YouTube fullscreen button works (it didn't before).
 
 ## Sidebar and tabs

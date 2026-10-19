@@ -161,6 +161,8 @@ final class Space: Identifiable {
         config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
         // Off by default in WKWebView: without it, video fullscreen buttons (e.g. YouTube) do nothing.
         config.preferences.isElementFullscreenEnabled = true
+        // Also off by default in WKWebView (Safari turns it on): picture-in-picture for videos.
+        WebKitInternals.set(config.preferences, "_setAllowsPictureInPictureMediaPlayback:", true)
         return config
     }
 }

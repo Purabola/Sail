@@ -232,9 +232,7 @@ extension Browser {
             check(spaces.count == 2 && space === original, "delete Space")
             check(resolve("example.com")?.absoluteString == "https://example.com", "bare domain opens as a site")
 
-            // Media: a short sample video (no soundtrack, volume 5%) to test the speaker, mute and sleep.
-            // Picture-in-picture isn't tested here: WebKit only offers it for media the user started
-            // with a click, which a script-started video never is. Check it by hand.
+            // Media: a short sample video (no soundtrack, volume 5%) to test the speaker, mute, PiP and sleep.
             let videoTab = open(URL(string: "https://example.com/video")!)
             try? await Task.sleep(for: .seconds(4))
             _ = try? await videoTab.webView?.callAsyncJavaScript("""
@@ -254,8 +252,20 @@ extension Browser {
             videoTab.setMuted(false)
             try? await Task.sleep(for: .seconds(1))
             check(!videoTab.isMuted && videoTab.isAudible, "unmute tab")
-            select(reopened)
-            try? await Task.sleep(for: .seconds(1))
+            let presentation = "return document.querySelector('video').webkitPresentationMode"
+            if let webView = videoTab.webView {
+                print("[selftest] PiP allowed: \(WebKitInternals.get(webView.configuration.preferences, "_allowsPictureInPictureMediaPlayback") ?? false), available: \(WebKitInternals.get(webView, "_canTogglePictureInPicture") ?? false)")
+            }
+            videoTab.pictureInPicture(true)
+            try? await Task.sleep(for: .seconds(2))
+            let mode = try? await videoTab.webView?.callAsyncJavaScript(presentation, contentWorld: .page) as? String
+            check(mode == "picture-in-picture", "picture in picture button (got \(mode ?? "nil"))")
+            videoTab.pictureInPicture(false)
+            try? await Task.sleep(for: .seconds(2))
+            select(reopened)  // switching away from a playing video should float it
+            try? await Task.sleep(for: .seconds(2))
+            let autoMode = try? await videoTab.webView?.callAsyncJavaScript(presentation, contentWorld: .page) as? String
+            check(autoMode == "picture-in-picture", "auto picture in picture on tab switch (got \(autoMode ?? "nil"))")
             hibernator.sleepAllBackground(reason: "selftest")
             try? await Task.sleep(for: .seconds(2))
             check(videoTab.isAwake, "tab playing sound isn't put to sleep")
