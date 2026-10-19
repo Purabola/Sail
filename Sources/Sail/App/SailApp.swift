@@ -40,6 +40,9 @@ struct SailApp: App {
             CommandGroup(after: .windowArrangement) {
                 OpenArchiveButton()
             }
+            CommandGroup(replacing: .importExport) {
+                OpenWindowButton(title: "Import from Arc…", id: "arc-import")
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Tab") { browser.commandBar = .newTab }
                     .keyboardShortcut("t")
@@ -131,12 +134,30 @@ struct SailApp: App {
                 .environment(browser)
         }
 
+        Window("Import from Arc", id: "arc-import") {
+            ArcImportView()
+                .environment(browser)
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+
         Window("Archive", id: "archive") {
             ArchiveView()
                 .environment(browser)
         }
         .restorationBehavior(.disabled)
         .defaultSize(width: 560, height: 520)
+    }
+}
+
+/// A menu item that opens one of Sail's windows (menus need a view to reach `openWindow`).
+private struct OpenWindowButton: View {
+    @Environment(\.openWindow) private var openWindow
+    let title: String
+    let id: String
+
+    var body: some View {
+        Button(title) { openWindow(id: id) }
     }
 }
 

@@ -22,6 +22,9 @@ extension Browser {
         if env["SAIL_SELFTEST"] != nil {
             runSelfTest()
         }
+        if let path = env["SAIL_ARC_IMPORT"] {
+            runArcImportTest(path: path)
+        }
         if let mode = env["SAIL_DEMO"] {
             if env["SAIL_DARK"] != nil { NSApp.appearance = NSAppearance(named: .darkAqua) }
             runDemo(commandBarText: mode == "1" ? nil : mode)
@@ -104,6 +107,29 @@ extension Browser {
             }
             print("[demo] ready")
             fflush(stdout)
+        }
+    }
+
+    /// Imports an Arc sidebar file (a copy) and prints counts only, never titles or URLs. Then quits.
+    func runArcImportTest(path: String) {
+        Task { @MainActor in
+            do {
+                let plan = try ArcImport.load(from: URL(fileURLWithPath: path))
+                let result = importFromArc(plan)
+                print("[arcimport] imported spaces=\(result.spaces) tabs=\(result.tabs) easelsSkipped=\(plan.skippedEasels)")
+                for (index, space) in spaces.enumerated() {
+                    let folders = space.pinned.filter { if case .folder = $0 { true } else { false } }.count
+                    let renamed = space.allTabs.filter { $0.customTitle != nil }.count
+                    print("[arcimport] space \(index): icon \(space.icon) color \(space.colorHex) profile \(space.profile.name == profiles[0].name ? "first" : "other") "
+                          + "pinned=\(space.pinnedTabs.count) folders=\(folders) today=\(space.today.count) splits=\(space.splits.count) renamed=\(renamed)")
+                }
+                let saved = store.load()
+                print("[arcimport] saved spaces=\(saved?.spaces.count ?? -1) profiles=\(saved?.profiles.count ?? -1) awake=\(allTabs.filter(\.isAwake).count)")
+            } catch {
+                print("[arcimport] failed: \(error.localizedDescription)")
+            }
+            fflush(stdout)
+            exit(0)
         }
     }
 

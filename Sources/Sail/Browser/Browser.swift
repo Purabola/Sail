@@ -48,6 +48,10 @@ final class Browser {
     var hoveredPaneID: UUID?
     /// The tab being dragged, if any (drop zones for split view show only during a drag).
     var draggingTabID: UUID?
+    /// Import from Arc: the parsed plan (preview), or an error, or the result.
+    var arcImportPlan: ArcImport?
+    var arcImportError: String?
+    var arcImportResult: String?
     @ObservationIgnored var spaceSwitchForward = true
     let downloads = Downloads()
     /// Find in page (⌘F).

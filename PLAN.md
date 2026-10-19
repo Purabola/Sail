@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: **Phase 0–2 and the UI shakedown done** (sections 8–11, merged to `main`). **Phase 3 built** (branch `phase-3-finish`, section 12). Next: Import from Arc (Phase 4).
+Status: **Phases 0–3 and the UI shakedown done** (sections 8–12, on `main`). **Phase 4 (Import from Arc) built** (branch `phase-4-arc-import`, section 13). v1 is feature-complete; next is daily use and iterating on what comes up.
 
 ---
 
@@ -272,4 +272,18 @@ Self-test 50/50 (adds speaker, mute/unmute, PiP button and automatic PiP, sound 
 Drag tracking: SwiftUI doesn't report when a drag starts or ends, so Sail notes the start when the drag preview is built and the end when the mouse button is released.
 
 Verified: self-test 57/57 (adds folder reorder, profile delete, settings saving, left-edge split insert, media pause/resume). Benchmark (10 sites): all awake 1,743 MB; background asleep 149 MB total, Sail's own process 40–60 MB, within budget (≤ 100 / ≤ 200 MB). The Settings window, drop zones and animations need a hands-on check.
+
+## 13. Phase 4 results: Import from Arc
+
+File → **Import from Arc…** reads `~/Library/Application Support/Arc/StorableSidebar.json` (read-only), shows a preview (each Space with its pinned/Today/folder/split counts and profile), then imports.
+
+Mapping:
+- Arc Space → Sail Space: name, icon (Arc's icon names mapped to emoji, e.g. construction 🚧, book 📚, sunny ☀️; unknown → ✦), color (Arc's theme mid-tone).
+- Arc's default profile → Sail's first profile; each other Arc profile → a new Sail profile "Arc <name>" (rename in Settings).
+- Pinned tabs → Pinned (with their pinned URL), folders → folders (nested folders flattened), unpinned → Today, renamed tabs keep their names, split views stay split views (up to 4 panes), Top Apps (favorites) → top of Pinned in the first Space of that profile.
+- Imported Today tabs count as just used, so auto-archive doesn't clear them on day one. Everything starts asleep except the tab shown.
+- Sail's current Spaces are replaced only if they hold no tabs; otherwise Arc's are added after them.
+- Not imported: logins/cookies (encrypted by Arc), passwords, easels, Boosts, extensions.
+
+Verified on a copy of Alex's Arc data (deleted afterwards), counts only: 3 Spaces, 30 tabs (11/3, 10/0, 3/3 pinned/Today), 1 folder, 1 split view, 15 renamed tabs, 1 easel skipped; matches an independent count of the file. `SAIL_ARC_IMPORT=<copy of the file>` repeats the test.
 
