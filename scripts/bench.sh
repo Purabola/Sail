@@ -29,7 +29,7 @@ launch() {  # $1 = log file, then KEY=VALUE environment settings
     local log=$1; shift
     local before; before=$(pgrep -f "$APP/Contents/MacOS/Sail" | sort)
     local args=(); for kv in "$@"; do args+=(--env "$kv"); done
-    open -n -a "$APP" --stdout "$log" --stderr "$log" "${args[@]}"
+    open -g -n -a "$APP" --stdout "$log" --stderr "$log" "${args[@]}"  # -g: don't take focus
     for _ in $(seq 1 40); do
         local pid; pid=$(comm -13 <(echo "$before") <(pgrep -f "$APP/Contents/MacOS/Sail" | sort) | head -1)
         [[ -n "$pid" ]] && { echo "$pid"; return; }

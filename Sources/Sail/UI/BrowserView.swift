@@ -101,31 +101,94 @@ struct WebViewHost: NSViewRepresentable {
     /// Give the page keyboard focus when it's swapped in (so Space, arrows etc. scroll it).
     var takesFocus = true
 
-    func makeNSView(context: Context) -> NSView {
-        let container = NSView()
-        container.wantsLayer = true
-        container.layer?.cornerRadius = 10
-        container.layer?.masksToBounds = true
-        return container
+    func makeNSView(context: Context) -> WebViewContainer {
+        WebViewContainer()
     }
 
-    func updateNSView(_ container: NSView, context: Context) {
+    func updateNSView(_ container: WebViewContainer, context: Context) {
+        container.webView = webView
+        container.verifySoon()
         guard webView.superview !== container else { return }
-        container.subviews.forEach { $0.removeFromSuperview() }
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(webView)
-        NSLayoutConstraint.activate([
-            webView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            webView.topAnchor.constraint(equalTo: container.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-        ])
+        container.claim()
         if takesFocus {
             DispatchQueue.main.async { [weak webView] in
                 guard let webView, let window = webView.window else { return }
+                // Never take focus from a text field being typed in (command bar, find, rename).
+                if window.firstResponder is NSText { return }
                 window.makeFirstResponder(webView)
             }
         }
+    }
+}
+
+/// Holds a tab's web view on screen. A web view can only be in one place, and when the layout
+/// changes (e.g. a split becomes a single tab) old and new holders briefly coexist and SwiftUI may
+/// update or destroy them in any order. So: whichever holder is on screen claims its page, a holder
+/// that leaves the screen or is destroyed while holding a page announces it, and an on-screen holder
+/// re-checks shortly after changes that its page really is attached. The page never ends up blank.
+final class WebViewContainer: NSView {
+    private static let released = Notification.Name("SailWebViewReleased")
+    var webView: WKWebView?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.masksToBounds = true
+        NotificationCenter.default.addObserver(self, selector: #selector(otherHolderLeft(_:)),
+                                               name: Self.released, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    deinit {
+        if let webView, webView.superview === self {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: WebViewContainer.released, object: webView)
+            }
+        }
+    }
+
+    func claim() {
+        guard let webView, webView.superview !== self else { return }
+        subviews.forEach { $0.removeFromSuperview() }
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            webView.topAnchor.constraint(equalTo: topAnchor),
+            webView.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    /// After the current burst of layout changes settles, make sure our page is on screen.
+    func verifySoon() {
+        for delay in [0.0, 0.3] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, window != nil, let webView, webView.window == nil else { return }
+                claim()
+            }
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            claim()
+            verifySoon()
+        } else if let webView, webView.superview === self {
+            // Leaving the screen while holding the page: let a holder that's still on screen take it.
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.released, object: webView)
+            }
+        }
+    }
+
+    @objc private func otherHolderLeft(_ note: Notification) {
+        guard window != nil, let released = note.object as? WKWebView, released === webView,
+              released.window == nil else { return }
+        claim()
     }
 }
 
@@ -255,9 +318,7 @@ struct SplitContent: View {
         Color.clear
             .frame(width: vertical ? Self.gap : nil, height: vertical ? nil : Self.gap)
             .contentShape(Rectangle())
-            .onHover { inside in
-                if inside { (vertical ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push() } else { NSCursor.pop() }
-            }
+            .pointerStyle(vertical ? .columnResize : .rowResize)
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in

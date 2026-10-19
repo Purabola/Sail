@@ -8,6 +8,8 @@ struct Settings: Codable {
     var searchEngineID = SearchEngine.google.id
     /// Page zoom per site ("example.com": 1.25). Sites at 100% aren't stored.
     var zoomLevels: [String: Double] = [:]
+    /// Float a playing video in picture-in-picture when you switch away from its tab (Arc does this).
+    var autoPictureInPicture = true
 
     var searchEngine: SearchEngine {
         SearchEngine.all.first { $0.id == searchEngineID } ?? .google
@@ -23,6 +25,7 @@ struct Settings: Codable {
         defaultArchive = try c.decodeIfPresent(ArchiveInterval.self, forKey: .defaultArchive) ?? defaults.defaultArchive
         searchEngineID = try c.decodeIfPresent(String.self, forKey: .searchEngineID) ?? defaults.searchEngineID
         zoomLevels = try c.decodeIfPresent([String: Double].self, forKey: .zoomLevels) ?? defaults.zoomLevels
+        autoPictureInPicture = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture) ?? defaults.autoPictureInPicture
     }
 }
 

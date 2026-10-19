@@ -50,6 +50,14 @@ struct TabRow: View {
             }
             Spacer(minLength: 0)
 
+            if tab.isPlayingVideo && isHovering {
+                RowButton(symbol: "pip.enter", help: "Picture in Picture") { tab.pictureInPicture(true) }
+            }
+            // Speaker on tabs that make sound (always visible, like Arc); click to mute.
+            if tab.isAudible || tab.isMuted {
+                RowButton(symbol: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                          help: tab.isMuted ? "Unmute tab" : "Mute tab") { tab.setMuted(!tab.isMuted) }
+            }
             if tab.isAwayFromPinnedURL && (isHovering || isSelected) {
                 RowButton(symbol: "arrow.uturn.backward", help: "Back to pinned page") {
                     browser.returnToPinnedURL(tab)
@@ -106,6 +114,12 @@ struct TabRow: View {
         } else if let current = browser.selectedTab, current !== tab,
                   (browser.currentSplit?.tabIDs.count ?? 1) < Browser.maxPanes {
             Button("Add to Split View") { browser.addToSplit(tab, alongside: current) }
+        }
+        if tab.isAudible || tab.isMuted {
+            Button(tab.isMuted ? "Unmute Tab" : "Mute Tab") { tab.setMuted(!tab.isMuted) }
+        }
+        if tab.isPlayingVideo {
+            Button("Picture in Picture") { tab.pictureInPicture(true) }
         }
         Button("Copy Link") {
             if let url = tab.url {
@@ -170,7 +184,7 @@ struct RenameField: View {
             .focused($focused)
             .onSubmit { if browser.renamingID == id { commit() } }
             .onExitCommand { if browser.renamingID == id { browser.renamingID = nil } }
-            .onAppear { focused = true }
+            .focusOnAppear($focused)
             .onChange(of: focused) { _, isFocused in
                 // Clicking elsewhere saves, like Finder.
                 if !isFocused && browser.renamingID == id { commit() }

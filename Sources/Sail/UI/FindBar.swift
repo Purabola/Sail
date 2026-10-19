@@ -28,7 +28,7 @@ struct FindBar: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(.primary.opacity(0.1)))
         .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
         .padding(14)
-        .onAppear { focused = true }
+        .focusOnAppear($focused)
         .onChange(of: browser.findFocusRequest) { _, _ in focused = true }
     }
 }

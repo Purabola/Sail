@@ -19,6 +19,12 @@ final class Tab: NSObject, Identifiable {
     var isLoading = false
     var canGoBack = false
     var canGoForward = false
+    /// Media state from the page (see Media.swift). Muted stays on across page loads.
+    var isAudible = false
+    var isPlayingVideo = false
+    var isMuted = false
+    @ObservationIgnored var mediaFrames: [String: (audible: Bool, video: Bool)] = [:]
+    @ObservationIgnored let mediaBridge = Media.Bridge()
 
     var displayTitle: String { customTitle ?? title }
     var isPinned: Bool { pinnedURL != nil }
@@ -62,10 +68,12 @@ final class Tab: NSObject, Identifiable {
         }
         delegate.didCommit = { [weak self] webView in
             self?.browser?.applyZoom(to: webView)
+            self?.resetMedia()
         }
         delegate.didFinish = { [weak self] _ in
             guard let self else { return }
             self.browser?.recordVisit(self)
+            if isMuted { setMuted(true) }  // a muted tab stays muted on its next page
         }
         delegate.didStartDownload = { [weak browser] download in
             browser?.downloads.track(download)
@@ -96,6 +104,7 @@ final class Tab: NSObject, Identifiable {
         webView.allowsMagnification = true
         webView.uiDelegate = delegate
         webView.navigationDelegate = delegate
+        installMediaWatcher(on: webView)
         self.webView = webView
         observe(webView)
 
@@ -111,6 +120,7 @@ final class Tab: NSObject, Identifiable {
     func sleep() {
         guard let webView else { return }
         savedState = webView.interactionState as? Data
+        removeMediaWatcher(from: webView)
         observers = []
         webView.stopLoading()
         webView.removeFromSuperview()

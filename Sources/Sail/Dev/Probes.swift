@@ -13,6 +13,8 @@ import WebKit
 
 extension Browser {
     func runDevHooks(_ env: [String: String]) {
+        // Print each line as it happens, even when output goes to a file.
+        setvbuf(stdout, nil, _IOLBF, 0)
         if let urls = env["SAIL_BENCH_URLS"] {
             runBenchmark(urls: urls.split(separator: ",").compactMap { URL(string: String($0)) },
                          sleepAfter: env["SAIL_BENCH_SLEEP"] != nil)
@@ -75,13 +77,27 @@ extension Browser {
                 isFinding = true
                 try? await Task.sleep(for: .seconds(1))
                 find()
-            } else if commandBarText == "split" {
+            } else if commandBarText == "split" || commandBarText == "split-close" || commandBarText == "split-remove" {
                 let today = space.today
-                for tab in [today[1], today[2]] { addToSplit(tab, alongside: tabs[3]) }
-                addToSplit(space.pinnedTabs[0], alongside: tabs[3])
-                toggleSplitLayout()
+                if commandBarText == "split" {
+                    for tab in [today[1], today[2]] { addToSplit(tab, alongside: tabs[3]) }
+                    addToSplit(space.pinnedTabs[0], alongside: tabs[3])
+                    toggleSplitLayout()
+                } else {
+                    addToSplit(today[1], alongside: tabs[3])
+                }
                 select(tabs[3])
                 try? await Task.sleep(for: .seconds(4))
+                // Reproduce the "pane goes blank" reports: close the focused pane, or take it out.
+                if commandBarText == "split-close" { close(tabs[3]) }
+                if commandBarText == "split-remove" { removeFromSplit(tabs[3]) }
+                try? await Task.sleep(for: .seconds(2))
+                if let webView = selectedTab?.webView {
+                    let visibility = try? await webView.evaluateJavaScript("document.visibilityState")
+                    print("[demo] shown tab: \(selectedTab?.title ?? "-"), in window: \(webView.window != nil), "
+                          + "holder: \(webView.superview.map { String(describing: type(of: $0)) } ?? "none"), "
+                          + "holder in window: \(webView.superview?.window != nil), frame: \(webView.frame), page: \(visibility ?? "?")")
+                }
             } else if let text = commandBarText {
                 commandBar = .newTab
                 commandModel.text = text
@@ -215,6 +231,36 @@ extension Browser {
             deleteSpace(created)
             check(spaces.count == 2 && space === original, "delete Space")
             check(resolve("example.com")?.absoluteString == "https://example.com", "bare domain opens as a site")
+
+            // Media: a short sample video (no soundtrack, volume 5%) to test the speaker, mute and sleep.
+            // Picture-in-picture isn't tested here: WebKit only offers it for media the user started
+            // with a click, which a script-started video never is. Check it by hand.
+            let videoTab = open(URL(string: "https://example.com/video")!)
+            try? await Task.sleep(for: .seconds(4))
+            _ = try? await videoTab.webView?.callAsyncJavaScript("""
+                const v = document.createElement('video');
+                v.src = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
+                v.loop = true; v.volume = 0.05; v.style.width = '480px';
+                document.body.appendChild(v);
+                // Don't wait forever if the page refuses to start playback.
+                await Promise.race([v.play(), new Promise(r => setTimeout(r, 3000))]);
+                """, contentWorld: .page)
+            print("[selftest] video started: \(videoTab.isPlayingVideo)")
+            try? await Task.sleep(for: .seconds(3))
+            check(videoTab.isAudible && videoTab.isPlayingVideo, "playing tab shows the speaker")
+            videoTab.setMuted(true)
+            try? await Task.sleep(for: .seconds(1))
+            check(videoTab.isMuted && !videoTab.isAudible, "mute tab")
+            videoTab.setMuted(false)
+            try? await Task.sleep(for: .seconds(1))
+            check(!videoTab.isMuted && videoTab.isAudible, "unmute tab")
+            select(reopened)
+            try? await Task.sleep(for: .seconds(1))
+            hibernator.sleepAllBackground(reason: "selftest")
+            try? await Task.sleep(for: .seconds(2))
+            check(videoTab.isAwake, "tab playing sound isn't put to sleep")
+            _ = try? await videoTab.webView?.callAsyncJavaScript("document.querySelector('video').pause()", contentWorld: .page)
+            close(videoTab)
 
             saveNow()
             let reloaded = store.load()

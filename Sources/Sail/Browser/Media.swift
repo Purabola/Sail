@@ -1,0 +1,142 @@
+import WebKit
+
+/// Audio/video awareness for tabs: which tabs make sound (speaker button, and they don't sleep),
+/// muting, and picture-in-picture. WebKit has no public mute or "is playing audio" API, so a small
+/// script runs in every frame (in Sail's own script world, invisible to the page): it reports
+/// media changes, and mute/PiP requests are passed down the frame tree with postMessage.
+enum Media {
+    static let handlerName = "sailMedia"
+
+    static let script = WKUserScript(source: """
+    (() => {
+      const frameID = Math.random().toString(36).slice(2);
+      let muted = false;
+      const media = () => [...document.querySelectorAll('video, audio')];
+
+      const report = () => {
+        const list = media();
+        const audible = list.some(m => !m.paused && !m.ended && !m.muted && m.volume > 0);
+        const video = list.some(m => m.tagName === 'VIDEO' && !m.paused && !m.ended);
+        try { window.webkit.messageHandlers.\(handlerName).postMessage({ frameID, audible, video }); } catch (e) {}
+      };
+
+      const setMuted = (value) => {
+        muted = value;
+        for (const m of media()) {
+          if (value && !m.muted) { m.muted = true; m.__sailMuted = true; }
+          if (!value && m.__sailMuted) { m.muted = false; m.__sailMuted = false; }
+        }
+        for (const frame of window.frames) { try { frame.postMessage({ __sailMute: value }, '*'); } catch (e) {} }
+        report();
+      };
+
+      // Picture in picture for the biggest playing video in this frame; otherwise ask child frames.
+      const pictureInPicture = (enter) => {
+        const videos = media().filter(m => m.tagName === 'VIDEO' && (!enter || !m.paused));
+        videos.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
+        const video = videos[0];
+        if (video && video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture')) {
+          if (enter) video.webkitSetPresentationMode('picture-in-picture');
+          else if (video.webkitPresentationMode === 'picture-in-picture') video.webkitSetPresentationMode('inline');
+          return true;
+        }
+        for (const frame of window.frames) { try { frame.postMessage({ __sailPiP: enter }, '*'); } catch (e) {} }
+        return false;
+      };
+
+      for (const type of ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied']) {
+        document.addEventListener(type, (event) => {
+          // Newly started media in a muted tab stays muted.
+          if (muted && type === 'play' && !event.target.muted) { event.target.muted = true; event.target.__sailMuted = true; }
+          report();
+        }, true);
+      }
+      window.addEventListener('message', (event) => {
+        const data = event.data;
+        if (!data || typeof data !== 'object') return;
+        if ('__sailMute' in data) setMuted(!!data.__sailMute);
+        if ('__sailPiP' in data) pictureInPicture(!!data.__sailPiP);
+        if (data.__sailAskMute && muted && event.source) event.source.postMessage({ __sailMute: true }, '*');
+      });
+      // A frame added after the tab was muted asks its parent whether to start muted.
+      if (window !== window.top) { try { window.parent.postMessage({ __sailAskMute: true }, '*'); } catch (e) {} }
+
+      window.__sailSetMuted = setMuted;
+      window.__sailPictureInPicture = pictureInPicture;
+    })();
+    """, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient)
+
+    /// Receives the script's reports. Holds the tab weakly; WebKit holds this object strongly.
+    final class Bridge: NSObject, WKScriptMessageHandler {
+        weak var tab: Tab?
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any], let frameID = body["frameID"] as? String else { return }
+            let audible = body["audible"] as? Bool ?? false
+            let video = body["video"] as? Bool ?? false
+            MainActor.assumeIsolated { tab?.mediaChanged(frameID: frameID, audible: audible, video: video) }
+        }
+    }
+}
+
+extension Tab {
+    func installMediaWatcher(on webView: WKWebView) {
+        let controller = webView.configuration.userContentController
+        mediaBridge.tab = self
+        controller.addUserScript(Media.script)
+        controller.add(mediaBridge, contentWorld: .defaultClient, name: Media.handlerName)
+    }
+
+    func removeMediaWatcher(from webView: WKWebView) {
+        let controller = webView.configuration.userContentController
+        controller.removeScriptMessageHandler(forName: Media.handlerName, contentWorld: .defaultClient)
+        controller.removeAllUserScripts()
+        mediaFrames = [:]
+        isAudible = false
+        isPlayingVideo = false
+    }
+
+    func mediaChanged(frameID: String, audible: Bool, video: Bool) {
+        mediaFrames[frameID] = (audible, video)
+        isAudible = mediaFrames.values.contains { $0.audible }
+        isPlayingVideo = mediaFrames.values.contains { $0.video }
+    }
+
+    /// A new page replaces all frames, so their reports no longer apply.
+    func resetMedia() {
+        mediaFrames = [:]
+        isAudible = false
+        isPlayingVideo = false
+    }
+
+    func setMuted(_ muted: Bool) {
+        isMuted = muted
+        webView?.callAsyncJavaScript("window.__sailSetMuted && window.__sailSetMuted(m)", arguments: ["m": muted],
+                                     in: nil, in: .defaultClient)
+    }
+
+    /// Shows the tab's playing video in a floating picture-in-picture window (or puts it back).
+    ///
+    /// Web pages may only start picture-in-picture from a click inside the page, so a request from
+    /// Sail's own button is refused. Safari uses WebKit's internal toggle for this; so does Sail when
+    /// it's available (not public API, so it's looked up at run time and skipped if Apple removes it),
+    /// with the page script as a fallback.
+    func pictureInPicture(_ enter: Bool) {
+        guard let webView else { return }
+        let toggle = Selector(("_togglePictureInPicture"))
+        if webView.responds(to: toggle) {
+            if webView.responds(to: Selector(("_updateMediaPlaybackControlsManager"))) {
+                webView.perform(Selector(("_updateMediaPlaybackControlsManager")))
+            }
+            let active = (webView.value(forKey: "_isPictureInPictureActive") as? Bool) ?? false
+            let canToggle = (webView.value(forKey: "_canTogglePictureInPicture") as? Bool) ?? true
+            if active != enter && canToggle {
+                webView.perform(toggle)
+                return
+            }
+            if active == enter { return }
+        }
+        webView.callAsyncJavaScript("window.__sailPictureInPicture && window.__sailPictureInPicture(e)",
+                                    arguments: ["e": enter], in: nil, in: .defaultClient)
+    }
+}

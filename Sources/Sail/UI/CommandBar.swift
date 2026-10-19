@@ -174,6 +174,8 @@ extension Browser {
                 action(tab.isPinned ? "Unpin Tab" : "Pin Tab", "pin") { [unowned self] in togglePin(tab) },
                 action("Rename Tab", "pencil") { [unowned self] in startRename(tab) },
                 action("Reload", "arrow.clockwise") { tab.webView?.reload() },
+                action(tab.isMuted ? "Unmute Tab" : "Mute Tab", "speaker.slash") { tab.setMuted(!tab.isMuted) },
+                action("Picture in Picture", "pip.enter") { tab.pictureInPicture(true) },
             ]
         }
         return list
@@ -229,7 +231,7 @@ struct CommandBar: View {
             }
         }
         .ignoresSafeArea()
-        .onAppear { focused = true }
+        .focusOnAppear($focused)
     }
 
     private func panel(results: [CommandResult], selection: Int) -> some View {
@@ -245,15 +247,19 @@ struct CommandBar: View {
                     .font(.system(size: 18))
                     .focused($focused)
                     .onSubmit {
-                        if results.indices.contains(selection) { results[selection].perform() }
+                        // Read the list and highlight as they are now; this closure can be from an older render.
+                        let current = browser.commandResults()
+                        let index = min(max(model.selection, 0), current.count - 1)
+                        if current.indices.contains(index) { current[index].perform() }
                     }
                     .onKeyPress(.downArrow) {
-                        model.selection = max(min(selection + 1, results.count - 1), 0)
+                        let count = browser.commandResults().count
+                        model.selection = max(min(model.selection + 1, count - 1), 0)
                         model.mouseAtLastKey = NSEvent.mouseLocation
                         return .handled
                     }
                     .onKeyPress(.upArrow) {
-                        model.selection = max(selection - 1, 0)
+                        model.selection = max(model.selection - 1, 0)
                         model.mouseAtLastKey = NSEvent.mouseLocation
                         return .handled
                     }

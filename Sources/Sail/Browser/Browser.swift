@@ -144,6 +144,11 @@ final class Browser {
     func activate(_ tab: Tab?) {
         let previous = selectedTab
         if isFinding && tab !== previous { closeFind() }
+        if settings.autoPictureInPicture, let previous, tab !== previous, previous.isPlayingVideo,
+           !(tab.map { space.split(containing: $0)?.tabIDs.contains(previous.id) ?? false } ?? false) {
+            previous.pictureInPicture(true)
+        }
+        if let tab, tab.isPlayingVideo { tab.pictureInPicture(false) }
         previous?.lastActive = .now
         space.selectedTabID = tab?.id
         if let tab {

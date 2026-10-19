@@ -45,7 +45,7 @@ final class Hibernator {
 
     private func sleepUnlessPlaying(_ tab: Tab) {
         Task { @MainActor in
-            guard let webView = tab.webView, await !Self.isInUse(webView) else { return }
+            guard let webView = tab.webView, await !Self.isInUse(tab, webView) else { return }
             // It may have come on screen while we were checking.
             guard !browser.visibleTabs.contains(where: { $0 === tab }) else { return }
             tab.sleep()
@@ -53,10 +53,11 @@ final class Hibernator {
     }
 
     /// True for a call (camera/mic on) or sound you can hear. Muted autoplay videos (ads, previews)
-    /// don't count, otherwise most news and video sites would never sleep.
-    /// Limitation: sound from an embedded player in another site's frame can't be seen from here.
-    private static func isInUse(_ webView: WKWebView) async -> Bool {
+    /// don't count, otherwise most news and video sites would never sleep. `tab.isAudible` comes from
+    /// the media script in every frame (including embedded players); the check below is a fallback.
+    private static func isInUse(_ tab: Tab, _ webView: WKWebView) async -> Bool {
         if webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none { return true }
+        if tab.isAudible { return true }
         guard await webView.requestMediaPlaybackState() == .playing else { return false }
         let script = """
         return [...document.querySelectorAll('video, audio')]

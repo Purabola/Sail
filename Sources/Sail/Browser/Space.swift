@@ -159,6 +159,8 @@ final class Space: Identifiable {
         config.webExtensionController = extensions
         // Without this, some sites treat WKWebView as an unknown browser and serve a degraded page.
         config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        // Off by default in WKWebView: without it, video fullscreen buttons (e.g. YouTube) do nothing.
+        config.preferences.isElementFullscreenEnabled = true
         return config
     }
 }
