@@ -29,6 +29,7 @@ struct FindBar: View {
         .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
         .padding(14)
         .onAppear { focused = true }
+        .onChange(of: browser.findFocusRequest) { _, _ in focused = true }
     }
 }
 

@@ -51,6 +51,7 @@ extension Browser {
     func showFind() {
         guard selectedTab?.webView != nil else { return }
         isFinding = true
+        findFocusRequest += 1
     }
 
     func find(backwards: Bool = false) {

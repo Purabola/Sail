@@ -24,7 +24,7 @@ extension Browser {
         }
         // Removing from the same list first shifts later positions up by one.
         if source.sameList(as: target), source.index < index { index -= 1 }
-        space.remove(tab)
+        space.remove(tab, keepSplit: true)
 
         switch target {
         case .today:
@@ -69,8 +69,13 @@ extension Browser {
     /// The "Clear" button above Today: archives every Today tab (restore them from the Archive).
     func clearToday() {
         let space = self.space
+        let wasShowingToday = space.today.contains { $0.id == space.selectedTabID }
         for tab in space.today {
             archive(tab, from: space)
+        }
+        // Show the most recently used pinned tab instead of an empty page.
+        if wasShowingToday, let recent = space.pinnedTabs.max(by: { $0.lastActive < $1.lastActive }) {
+            activate(recent)
         }
         saveArchive()
     }
@@ -94,6 +99,61 @@ extension Browser {
         if let tab { select(tab) }
     }
 
+    /// Closes the peeked sidebar once the mouse has left it and nothing in it is in use
+    /// (a rename, a drag, the downloads list, or a context menu opened near it).
+    func endPeekWhenIdle() {
+        Task { @MainActor in
+            while sidebarPeek {
+                try? await Task.sleep(for: .milliseconds(350))
+                let busy = peekHovering || renamingID != nil || dropTargetID != nil || downloads.isShowingList
+                var mouseNearSidebar = false
+                if let window = NSApp.mainWindow {
+                    mouseNearSidebar = NSEvent.mouseLocation.x - window.frame.minX < 262
+                        && window.frame.contains(NSEvent.mouseLocation)
+                }
+                if !busy && !mouseNearSidebar {
+                    sidebarPeek = false
+                }
+            }
+        }
+    }
+
+    /// Hides the close/minimize/zoom buttons while the sidebar is hidden (they'd sit on the page).
+    func updateWindowButtons() {
+        let show = sidebarVisible || sidebarPeek
+        for window in NSApp.windows where window.title != "Archive" {
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                window.standardWindowButton(kind)?.isHidden = !show
+            }
+        }
+    }
+
+    /// ⌘W: the "Close Tab" menu item wins the shortcut in every window, so route it here.
+    func closeFrontmost() {
+        if editingSpaceID != nil {
+            editingSpaceID = nil
+        } else if let key = NSApp.keyWindow, key.title == "Archive" {
+            key.performClose(nil)
+        } else {
+            closeSelected()
+        }
+    }
+
+    /// Asks before deleting a Space, since its pinned tabs and folders can't be brought back.
+    func confirmDeleteSpace(_ space: Space) {
+        guard spaces.count > 1 else { return }
+        let alert = NSAlert()
+        alert.messageText = "Delete \"\(space.name)\"?"
+        alert.informativeText = "Its pinned tabs, folders and Today tabs will be closed. This can't be undone."
+        alert.addButton(withTitle: "Delete Space")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        if alert.runModal() == .alertFirstButtonReturn {
+            if editingSpaceID == space.id { editingSpaceID = nil }
+            deleteSpace(space)
+        }
+    }
+
     func copyCurrentURL() {
         guard let url = selectedTab?.url else { return }
         NSPasteboard.general.clearContents()
@@ -106,7 +166,7 @@ extension Browser {
     func newFolder() -> Folder {
         let folder = Folder(name: "New Folder")
         space.pinned.append(.folder(folder))
-        renamingID = folder.id
+        startRename(folder)
         markDirty()
         return folder
     }
@@ -193,7 +253,7 @@ extension Browser {
         for tab in space.allTabs where tab.isAwake {
             tab.sleep()
         }
-        if space === self.space { selectedTab?.wake() }
+        if space === self.space { visibleTabs.forEach { $0.wake() } }
         markDirty()
     }
 

@@ -52,8 +52,15 @@ final class Folder: Identifiable {
 @MainActor @Observable
 final class SplitGroup: Identifiable {
     let id: UUID
-    var tabIDs: [UUID]
+    var tabIDs: [UUID] { didSet { if tabIDs.count != oldValue.count { columnFractions = [] } } }
     var layout: SplitLayout
+    /// Pane widths as fractions of the row (empty = equal). Reset when panes are added or removed.
+    var columnFractions: [Double] = []
+    /// Grid layout: share of the height for the top row, and of the width for the left column.
+    var rowFraction = 0.5
+    var gridColumnFraction = 0.5
+    /// Fractions when the current divider drag began.
+    @ObservationIgnored var dragStart: [Double] = []
 
     init(id: UUID = UUID(), tabIDs: [UUID], layout: SplitLayout = .columns) {
         self.id = id
@@ -102,9 +109,10 @@ final class Space: Identifiable {
     }
 
     /// Removes a tab from wherever it is (Today, Pinned, or a folder). Returns whether it was found.
+    /// Moving a tab (`keepSplit`) leaves it in its split view; closing or archiving takes it out.
     @discardableResult
-    func remove(_ tab: Tab) -> Bool {
-        removeFromSplit(tab)
+    func remove(_ tab: Tab, keepSplit: Bool = false) -> Bool {
+        if !keepSplit { removeFromSplit(tab) }
         if let index = today.firstIndex(where: { $0 === tab }) {
             today.remove(at: index)
             return true

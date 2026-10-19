@@ -37,7 +37,10 @@ extension Browser {
 
     /// Takes a pane out of its split (the tab stays in the sidebar).
     func removeFromSplit(_ tab: Tab) {
+        let mates = space.split(containing: tab).map { space.tabs(in: $0).filter { $0 !== tab } } ?? []
         space.removeFromSplit(tab)
+        // If the focused pane left, focus a remaining pane so the rest of the split stays on screen.
+        if tab === selectedTab, let next = mates.first { activate(next) }
         markDirty()
     }
 

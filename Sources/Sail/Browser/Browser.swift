@@ -19,6 +19,7 @@ final class Browser {
     var commandBar: CommandBarMode? = nil {
         didSet {
             guard commandBar != oldValue else { return }
+            if commandBar == nil { splitBase = nil }
             commandModel.reset(text: commandBar == .editCurrent ? (selectedTab?.url?.absoluteString ?? "") : "")
         }
     }
@@ -50,9 +51,13 @@ final class Browser {
     var isFinding = false
     var findText = ""
     var findFoundMatch = true
+    /// Bumped by ⌘F so an already-open find bar takes focus again.
+    var findFocusRequest = 0
     @ObservationIgnored var histories: [UUID: History] = [:]
+    @ObservationIgnored var historyCache: (query: String, profile: UUID, results: [History.Entry])?
     /// Sidebar shown temporarily because the mouse touched the left edge while it's hidden.
     var sidebarPeek = false
+    @ObservationIgnored var peekHovering = false
     let commandModel = CommandBarModel()
     @ObservationIgnored var sidebarFrame: CGRect = .zero
     @ObservationIgnored var swipeMonitor: Any?
@@ -96,12 +101,12 @@ final class Browser {
             MainActor.assumeIsolated { self?.saveNow() }
         }
 
+        // Only what you were looking at loads at launch; everything else stays asleep.
+        visibleTabs.forEach { $0.wake() }
         Task {
             if env["SAIL_NO_EXTENSIONS"] == nil {
                 await extensions.loadInstalled()
             }
-            // Only what you were looking at loads at launch; everything else stays asleep.
-            visibleTabs.forEach { $0.wake() }
             if let start = env["SAIL_START_URL"].flatMap(URL.init(string:)) {
                 open(start)
             }
@@ -113,6 +118,9 @@ final class Browser {
     var selectedTab: Tab? { space.selectedTab }
     var allTabs: [Tab] { spaces.flatMap(\.allTabs) }
     /// Tabs on screen right now: the selected tab, or every pane of its split. These never sleep.
+    /// False while one of Sail's own text fields is in use, so a page doesn't steal its focus.
+    var pageMayTakeFocus: Bool { commandBar == nil && renamingID == nil && !isFinding }
+
     var visibleTabs: [Tab] {
         guard let tab = selectedTab else { return [] }
         guard let split = space.split(containing: tab) else { return [tab] }
@@ -135,6 +143,7 @@ final class Browser {
     /// the new one wakes, and extensions hear about it (chrome.tabs.onActivated).
     func activate(_ tab: Tab?) {
         let previous = selectedTab
+        if isFinding && tab !== previous { closeFind() }
         previous?.lastActive = .now
         space.selectedTabID = tab?.id
         if let tab {
@@ -174,9 +183,11 @@ final class Browser {
         let order = space.allTabs
         guard let index = order.firstIndex(where: { $0 === tab }) else { return }
         let wasSelected = space.selectedTabID == tab.id
+        let splitMates = space.split(containing: tab).map { space.tabs(in: $0).filter { $0 !== tab } } ?? []
 
         tab.sleep()
         space.removeFromSplit(tab)
+        if hoveredTabID == tab.id { hoveredTabID = nil }
         if !tab.isPinned {
             recentlyClosed.append((tab.record, space.id))
             if recentlyClosed.count > 20 { recentlyClosed.removeFirst() }
@@ -185,9 +196,9 @@ final class Browser {
         }
 
         if wasSelected {
-            // The tab below takes its place, else the one above.
+            // In a split, another pane takes focus; otherwise the tab below, else the one above.
             let others = order.filter { $0 !== tab }
-            activate(others.indices.contains(index) ? others[index] : others.last)
+            activate(splitMates.first ?? (others.indices.contains(index) ? others[index] : others.last))
         }
         markDirty()
     }
@@ -197,14 +208,14 @@ final class Browser {
     }
 
     func pin(_ tab: Tab) {
-        guard !tab.isPinned, space.remove(tab) else { return }
+        guard !tab.isPinned, space.remove(tab, keepSplit: true) else { return }
         tab.pinnedURL = tab.url
         space.pinned.append(.tab(tab))
         markDirty()
     }
 
     func unpin(_ tab: Tab) {
-        guard tab.isPinned, space.remove(tab) else { return }
+        guard tab.isPinned, space.remove(tab, keepSplit: true) else { return }
         tab.pinnedURL = nil
         space.today.insert(tab, at: 0)
         markDirty()
@@ -226,6 +237,7 @@ final class Browser {
 
     func switchSpace(to newSpace: Space) {
         let previous = selectedTab
+        if isFinding { closeFind() }
         previous?.lastActive = .now
         currentSpaceID = newSpace.id
         if let tab = selectedTab {

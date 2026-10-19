@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: **Phase 0 done** (section 8). **Phase 1 done** (section 9). **Phase 2 done** (branch `phase-2-daily-driver`, section 10). Next: UI shakedown (Phase 2.9), then Phase 3, then Import from Arc (Phase 4).
+Status: **Phase 0–2 done** (sections 8–10). **UI shakedown in progress** (branch `ui-shakedown`, section 11, checklist in `SHAKEDOWN.md`). Then Phase 3, then Import from Arc (Phase 4).
 
 ---
 
@@ -227,3 +227,23 @@ Benchmark (10 sites, measured after slept tabs' processes wind down):
 For comparison, Arc's main process alone used ~1,004 MB on this Mac. Budgets now: app ≤ 100 MB, asleep total ≤ 200 MB. Earlier "asleep" figures (466–869 MB) were measured 8 s after sleeping, while WebKit was still winding processes down (all 10 at 8 s, 4 at 15 s, 1 at 30 s).
 
 Verified: self-test 40/40; link from another app opens in the running window.
+
+## 11. UI shakedown (in progress)
+
+Code review (by a parallel agent, 20 findings, each checked against the code) and fixes:
+- Split view: moving/pinning a pane no longer breaks the split; ⌘W or "Remove from Split View" on the focused pane keeps the rest of the split on screen; ⇧⌘D lists only tabs that can be added; panes are drawn in SwiftUI instead of NSSplitView (which left a gap under the hidden title bar and drew dividers through it), with draggable gaps and a 120 pt minimum so 3–4 columns fit narrow windows.
+- Keyboard: a newly shown page gets keyboard focus (Space/arrows scroll it); ⌘W closes the Archive window or Space editor when they're in front; ⌘F refocuses an open find bar; switching tabs or Spaces closes it; duplicate "Zoom In" menu item removed.
+- Command bar: rows shifting under a still mouse no longer change which row Enter opens; history results cached per query.
+- Renaming: "New Folder" starts with its own name; a rename field only saves into its own row; renaming a tab in a collapsed folder or with the sidebar hidden reveals it first; single click toggles a folder, double click renames it.
+- Hidden sidebar: window buttons hide with it (as in Arc); the peek stays open while you use it and closes shortly after; swipes must be clearly horizontal over the whole gesture and only count in the browser window.
+- Other: "Delete Space…" asks first; no "No tab open" flash at launch or after Clear; selected tab is lighter (not darker) than the sidebar in dark mode; larger drop zone at the end of Pinned.
+
+Found while testing: adding `.ignoresSafeArea()` to the split container stopped SwiftUI from creating the window at all (reverted). Starting the app binary directly from a shell can leave it without a window; the benchmark and screenshots now launch through LaunchServices (`open`) like the Dock does, and measure with a real window:
+
+| | Sail app | Pages | GPU + network | Total |
+|---|---|---|---|---|
+| All 10 awake | 64 MB | 1,590 MB | 451 MB | **2,105 MB** |
+| Background asleep | 49 MB | 30 MB | 43 MB | **122 MB** |
+
+Self-test 43/43. Remaining: the hands-on pass in `SHAKEDOWN.md` (gestures, drag and drop, real sites).
+

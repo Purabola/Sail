@@ -29,6 +29,9 @@ struct BrowserView: View {
         .ignoresSafeArea()
         .animation(.easeOut(duration: 0.18), value: browser.sidebarVisible)
         .animation(.easeOut(duration: 0.15), value: browser.sidebarPeek)
+        // Arc hides the window buttons along with the sidebar, so they don't sit on top of the page.
+        .onChange(of: browser.sidebarVisible) { _, _ in browser.updateWindowButtons() }
+        .onChange(of: browser.sidebarPeek) { _, _ in browser.updateWindowButtons() }
         .sheet(isPresented: Binding(
             get: { browser.editingSpaceID != nil },
             set: { if !$0 { browser.editingSpaceID = nil } }
@@ -47,8 +50,10 @@ struct BrowserView: View {
         if let split = browser.currentSplit {
             SplitContent(split: split)
         } else if let webView = browser.selectedTab?.webView {
-            WebViewHost(webView: webView)
+            WebViewHost(webView: webView, takesFocus: browser.pageMayTakeFocus)
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+        } else if browser.selectedTab != nil {
+            RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor))
         } else {
             RoundedRectangle(cornerRadius: 10)
                 .fill(Color(nsColor: .controlBackgroundColor))
@@ -74,10 +79,15 @@ struct BrowserView: View {
                     .padding(.vertical, 6)
                     .padding(.leading, 6)
                     .transition(.move(edge: .leading).combined(with: .opacity))
-                    .onHover { if !$0 { browser.sidebarPeek = false } }
+                    .onHover { inside in
+                        browser.peekHovering = inside
+                        if !inside { browser.endPeekWhenIdle() }
+                    }
             } else {
+                // Starts below the window's top edge so reaching for the window controls doesn't trigger it.
                 Color.clear
                     .frame(width: 8)
+                    .padding(.top, 12)
                     .contentShape(Rectangle())
                     .onHover { if $0 { browser.sidebarPeek = true } }
             }
@@ -88,6 +98,8 @@ struct BrowserView: View {
 /// Puts a tab's WKWebView into the window, swapping it when the tab changes.
 struct WebViewHost: NSViewRepresentable {
     let webView: WKWebView
+    /// Give the page keyboard focus when it's swapped in (so Space, arrows etc. scroll it).
+    var takesFocus = true
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
@@ -108,6 +120,12 @@ struct WebViewHost: NSViewRepresentable {
             webView.topAnchor.constraint(equalTo: container.topAnchor),
             webView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
+        if takesFocus {
+            DispatchQueue.main.async { [weak webView] in
+                guard let webView, let window = webView.window else { return }
+                window.makeFirstResponder(webView)
+            }
+        }
     }
 }
 
@@ -115,6 +133,7 @@ struct WebViewHost: NSViewRepresentable {
 @MainActor
 enum SpaceSwipe {
     private static var accumulated: CGFloat = 0
+    private static var accumulatedY: CGFloat = 0
     private static var tracking = false
 
     static func install(for browser: Browser) {
@@ -125,10 +144,12 @@ enum SpaceSwipe {
             case .began:
                 tracking = true
                 accumulated = 0
+                accumulatedY = 0
             case .changed where tracking:
                 accumulated += event.scrollingDeltaX
-                // Mostly horizontal and far enough: switch once per gesture.
-                if abs(accumulated) > 70, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
+                accumulatedY += event.scrollingDeltaY
+                // Far enough and clearly horizontal over the whole gesture: switch once per gesture.
+                if abs(accumulated) > 70, abs(accumulated) > 2 * abs(accumulatedY) {
                     tracking = false
                     withAnimation(.easeOut(duration: 0.2)) {
                         browser.switchSpace(offset: accumulated < 0 ? 1 : -1)
@@ -145,38 +166,128 @@ enum SpaceSwipe {
     }
 
     private static func isOverSidebar(_ event: NSEvent, _ browser: Browser) -> Bool {
-        guard browser.sidebarVisible || browser.sidebarPeek,
-              let height = event.window?.contentView?.bounds.height else { return false }
+        // Only the browser window (not the Archive window or a sheet).
+        guard browser.sidebarVisible || browser.sidebarPeek, let window = event.window,
+              window.title != "Archive", window.attachedSheet == nil, window.sheetParent == nil,
+              let height = window.contentView?.bounds.height else { return false }
         // AppKit measures from the bottom of the window, SwiftUI from the top.
         let point = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
         return browser.sidebarFrame.contains(point)
     }
 }
 
-/// 2–4 panes with draggable dividers. Four panes can be columns or a 2×2 grid.
+/// 2–4 panes with draggable gaps between them. Four panes can be columns or a 2×2 grid.
+/// Drawn in SwiftUI (not NSSplitView, which reserves space for the hidden title bar).
 struct SplitContent: View {
     @Environment(Browser.self) private var browser
     let split: SplitGroup
+    private static let gap: CGFloat = 8
+    private static let minPane: CGFloat = 120
 
     var body: some View {
         let tabs = browser.space.tabs(in: split)
-        if split.layout == .grid && tabs.count == 4 {
-            VSplitView {
-                HSplitView { pane(tabs[0]); pane(tabs[1]) }
-                HSplitView { pane(tabs[2]); pane(tabs[3]) }
-            }
-        } else {
-            HSplitView {
-                ForEach(tabs) { tab in pane(tab) }
+        GeometryReader { geometry in
+            let size = geometry.size
+            if split.layout == .grid && tabs.count == 4 {
+                grid(tabs, size: size)
+            } else {
+                columns(tabs, size: size)
             }
         }
+    }
+
+    private func columns(_ tabs: [Tab], size: CGSize) -> some View {
+        let available = max(size.width - Self.gap * CGFloat(tabs.count - 1), 1)
+        let fractions = split.columnFractions.count == tabs.count
+            ? split.columnFractions : Array(repeating: 1 / Double(tabs.count), count: tabs.count)
+        return HStack(spacing: 0) {
+            ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                pane(tab).frame(width: available * fractions[index])
+                if index < tabs.count - 1 {
+                    divider(vertical: true) { delta in
+                        resizeColumns(after: index, by: delta / available, minimum: Self.minPane / available, count: tabs.count)
+                    }
+                }
+            }
+        }
+    }
+
+    private func grid(_ tabs: [Tab], size: CGSize) -> some View {
+        let width = max(size.width - Self.gap, 1)
+        let height = max(size.height - Self.gap, 1)
+        let left = width * split.gridColumnFraction
+        let top = height * split.rowFraction
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                pane(tabs[0]).frame(width: left)
+                divider(vertical: true) { split.gridColumnFraction = clamp(split.gridColumnFraction, $0 / width, width) }
+                pane(tabs[1])
+            }
+            .frame(height: top)
+            divider(vertical: false) { split.rowFraction = clamp(split.rowFraction, $0 / height, height) }
+            HStack(spacing: 0) {
+                pane(tabs[2]).frame(width: left)
+                divider(vertical: true) { split.gridColumnFraction = clamp(split.gridColumnFraction, $0 / width, width) }
+                pane(tabs[3])
+            }
+        }
+    }
+
+    /// Keeps both sides of a grid divider at least `minPane` points.
+    private func clamp(_ fraction: Double, _ delta: Double, _ total: CGFloat) -> Double {
+        let minimum = Double(Self.minPane / total)
+        return min(max(fraction + delta, minimum), 1 - minimum)
+    }
+
+    /// Moves the gap between pane `index` and `index + 1`; other panes keep their size.
+    private func resizeColumns(after index: Int, by delta: Double, minimum: Double, count: Int) {
+        var fractions = split.dragStart.count == count ? split.dragStart
+            : (split.columnFractions.count == count ? split.columnFractions : Array(repeating: 1 / Double(count), count: count))
+        let pair = fractions[index] + fractions[index + 1]
+        let left = min(max(fractions[index] + delta, minimum), pair - minimum)
+        fractions[index] = left
+        fractions[index + 1] = pair - left
+        split.columnFractions = fractions
+    }
+
+    /// The gap between panes doubles as the drag handle. `onDrag` gets the total drag distance.
+    private func divider(vertical: Bool, onDrag: @escaping (Double) -> Void) -> some View {
+        Color.clear
+            .frame(width: vertical ? Self.gap : nil, height: vertical ? nil : Self.gap)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { (vertical ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push() } else { NSCursor.pop() }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        if split.dragStart.isEmpty {
+                            split.dragStart = split.columnFractions
+                            split.dragStart.append(contentsOf: [split.gridColumnFraction, split.rowFraction])
+                        }
+                        let start = split.dragStart
+                        // Grid dividers move from where they were when the drag began.
+                        if !vertical {
+                            split.rowFraction = start[start.count - 1]
+                        } else if split.layout == .grid {
+                            split.gridColumnFraction = start[start.count - 2]
+                        }
+                        split.dragStart = Array(start.dropLast(2))
+                        onDrag(vertical ? value.translation.width : value.translation.height)
+                        split.dragStart = start
+                    }
+                    .onEnded { _ in
+                        split.dragStart = []
+                        browser.markDirty()
+                    }
+            )
     }
 
     private func pane(_ tab: Tab) -> some View {
         let isFocused = tab === browser.selectedTab
         return ZStack {
             if let webView = tab.webView {
-                WebViewHost(webView: webView)
+                WebViewHost(webView: webView, takesFocus: isFocused && browser.pageMayTakeFocus)
             } else {
                 RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor))
             }
@@ -202,8 +313,6 @@ struct SplitContent: View {
             }
         }
         .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
-        .padding(3)
-        .frame(minWidth: 200, minHeight: 150)
         .onHover { inside in
             if inside { browser.hoveredPaneID = tab.id } else if browser.hoveredPaneID == tab.id { browser.hoveredPaneID = nil }
         }

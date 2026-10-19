@@ -112,7 +112,7 @@ private struct PinnedSection: View {
         }
         // Drop zone after the last pinned item; also where you right-click to add a folder.
         Color.clear
-            .frame(height: space.pinned.isEmpty ? 28 : 8)
+            .frame(height: space.pinned.isEmpty ? 28 : 14)
             .overlay {
                 if space.pinned.isEmpty {
                     Text(browser.dropTargetID == pinnedEndID ? "Drop to pin" : "Drag tabs here to pin")
@@ -224,7 +224,7 @@ private struct SpaceBar: View {
                     Button("Move Left") { browser.moveSpace(space, by: -1) }.disabled(index == 0)
                     Button("Move Right") { browser.moveSpace(space, by: 1) }.disabled(index == browser.spaces.count - 1)
                     Divider()
-                    Button("Delete Space") { browser.deleteSpace(space) }.disabled(browser.spaces.count == 1)
+                    Button("Delete Space…") { browser.confirmDeleteSpace(space) }.disabled(browser.spaces.count == 1)
                 }
             }
             Spacer(minLength: 0)

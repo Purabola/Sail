@@ -13,15 +13,29 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Budgets in MB. Raise them only on purpose, with a reason in the commit message.
-# 2026-10-18: app budget raised 60 → 100 MB (Arc's main process alone measured ~1 GB). Phase 2,
-# measured after slept tabs' processes wind down (~30 s): app 38 MB, asleep total 83 MB (the visible
-# tab is Hacker News, a light page), all awake 1.74 GB.
+# 2026-10-18: app budget raised 60 → 100 MB (Arc's main process alone measured ~1 GB).
+# UI shakedown baseline (launched with a real window, measured after slept tabs' processes wind
+# down): app 49 MB, asleep total 122 MB (visible tab: Hacker News), all awake 2.1 GB.
 BUDGET_APP_MB=100       # Sail's own process, "asleep" run
 BUDGET_ASLEEP_MB=200    # everything, "asleep" run
 SITES="https://en.wikipedia.org/wiki/Sailing,https://github.com/apple/swift,https://www.theverge.com,https://www.reddit.com/r/macapps/,https://www.youtube.com,https://www.apple.com,https://www.amazon.com,https://www.cnn.com,https://stackoverflow.com/questions,https://news.ycombinator.com"
 
 [[ "${1:-}" == "--no-build" ]] || scripts/bundle.sh >/dev/null
-BIN="build/Sail.app/Contents/MacOS/Sail"
+APP="$PWD/build/Sail.app"
+
+# Launch through LaunchServices, like opening it from the Dock, so it gets a real window
+# (starting the binary directly from a shell can leave it windowless). Prints the new pid.
+launch() {  # $1 = log file, then KEY=VALUE environment settings
+    local log=$1; shift
+    local before; before=$(pgrep -f "$APP/Contents/MacOS/Sail" | sort)
+    local args=(); for kv in "$@"; do args+=(--env "$kv"); done
+    open -n -a "$APP" --stdout "$log" --stderr "$log" "${args[@]}"
+    for _ in $(seq 1 40); do
+        local pid; pid=$(comm -13 <(echo "$before") <(pgrep -f "$APP/Contents/MacOS/Sail" | sort) | head -1)
+        [[ -n "$pid" ]] && { echo "$pid"; return; }
+        sleep 0.25
+    done
+}
 
 # phys_footprint of one pid, in MB.
 footprint_mb() {
@@ -41,14 +55,13 @@ if [[ ! -d "$BLOCKER_CACHE/Compiled" ]] || [[ -z "$(ls "$BLOCKER_CACHE/Compiled"
     warm=$(mktemp -d "${TMPDIR:-/tmp}/sail-bench.XXXX")
     mkdir -p "$BLOCKER_CACHE"
     ln -s "$PWD/$BLOCKER_CACHE" "$warm/Blocker"
-    SAIL_STATE_DIR=$warm "$BIN" >/dev/null 2>&1 &
-    warm_pid=$!
+    warm_pid=$(launch /dev/null "SAIL_STATE_DIR=$warm")
     for _ in $(seq 1 60); do
         [[ -n "$(ls "$BLOCKER_CACHE/Compiled" 2>/dev/null)" ]] && [[ -f "$BLOCKER_CACHE/manifest.json" ]] && break
         sleep 1
     done
     sleep 5
-    kill "$warm_pid" 2>/dev/null; wait "$warm_pid" 2>/dev/null || true
+    kill "$warm_pid" 2>/dev/null
     rm -rf "$warm"
 fi
 
@@ -60,11 +73,10 @@ run() {  # $1 = label, $2 = "1" to sleep background tabs
     before=$(webkit_pids)
 
     if [[ "$sleep_flag" == 1 ]]; then
-        SAIL_STATE_DIR=$state SAIL_BENCH_URLS=$SITES SAIL_BENCH_SLEEP=1 "$BIN" >"$log" 2>&1 &
+        pid=$(launch "$log" "SAIL_STATE_DIR=$state" "SAIL_BENCH_URLS=$SITES" "SAIL_BENCH_SLEEP=1")
     else
-        SAIL_STATE_DIR=$state SAIL_BENCH_URLS=$SITES "$BIN" >"$log" 2>&1 &
+        pid=$(launch "$log" "SAIL_STATE_DIR=$state" "SAIL_BENCH_URLS=$SITES")
     fi
-    pid=$!
 
     # Opening 10 sites takes ~50 s, plus settling time.
     for _ in $(seq 1 180); do
@@ -94,7 +106,8 @@ run() {  # $1 = label, $2 = "1" to sleep background tabs
     printf "        GPU + networking:  %5s MB\n" "$other_mb"
     printf "        TOTAL:             %5s MB\n" "$total_mb"
 
-    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true
+    kill "$pid" 2>/dev/null
+    while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
     rm -rf "$state"
     sleep 3  # let WebKit processes exit before the next run
     LAST_APP_MB=$app_mb

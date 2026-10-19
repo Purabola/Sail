@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import WebKit
 
 // Developer-only hooks, switched on with environment variables. None run in normal use.
@@ -7,7 +8,8 @@ import WebKit
 //   SAIL_SELFTEST=1        check sleep/wake and saving, print PASS/FAIL, quit
 //   SAIL_PROBE=<seconds>   test which ad/tracker scripts load in the current page
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
-//   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid; =<text>: ⌘T with text)
+//   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid; =find: find bar;
+//                          =<text>: ⌘T with text). Add SAIL_DARK=1 for dark mode.
 
 extension Browser {
     func runDevHooks(_ env: [String: String]) {
@@ -19,6 +21,7 @@ extension Browser {
             runSelfTest()
         }
         if let mode = env["SAIL_DEMO"] {
+            if env["SAIL_DARK"] != nil { NSApp.appearance = NSAppearance(named: .darkAqua) }
             runDemo(commandBarText: mode == "1" ? nil : mode)
         }
         if env["SAIL_PROBE"] != nil {
@@ -67,7 +70,12 @@ extension Browser {
             rename(tabs[3], to: "Sailing notes")
             select(tabs[3])
             try? await Task.sleep(for: .seconds(4))
-            if commandBarText == "split" {
+            if commandBarText == "find" {
+                findText = "sail"
+                isFinding = true
+                try? await Task.sleep(for: .seconds(1))
+                find()
+            } else if commandBarText == "split" {
                 let today = space.today
                 for tab in [today[1], today[2]] { addToSplit(tab, alongside: tabs[3]) }
                 addToSplit(space.pinnedTabs[0], alongside: tabs[3])
@@ -163,6 +171,15 @@ extension Browser {
             try? await Task.sleep(for: .seconds(2))
             check(second.isAwake && reopened.isAwake, "split panes never sleep")
             check(currentSplit?.tabIDs.count == 2, "split recorded")
+            togglePin(reopened)
+            check(currentSplit?.tabIDs.count == 2, "pinning a pane keeps the split")
+            togglePin(reopened)
+            let thirdPane = open(URL(string: "https://example.org/pane")!)
+            addToSplit(thirdPane, alongside: reopened)
+            check(currentSplit?.tabIDs.count == 3, "third pane added")
+            close(thirdPane)
+            check(currentSplit?.tabIDs.count == 2 && visibleTabs.contains { $0 === reopened },
+                  "closing a pane focuses another pane of the split")
             check(history(for: space.profile).search("wikipedia", limit: 5).isEmpty == false, "history records visits")
             select(reopened)
             try? await Task.sleep(for: .seconds(4))

@@ -48,7 +48,7 @@ struct SailApp: App {
                 Button("Reopen Closed Tab") { browser.reopenClosedTab() }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                 Divider()
-                Button("Close Tab") { browser.closeSelected() }
+                Button("Close Tab") { browser.closeFrontmost() }
                     .keyboardShortcut("w")
             }
             CommandGroup(after: .pasteboard) {
@@ -68,8 +68,7 @@ struct SailApp: App {
                     .keyboardShortcut("p")
             }
             CommandGroup(after: .toolbar) {
-                Button("Zoom In") { browser.zoom(step: 1) }
-                    .keyboardShortcut("+")
+                // ⌘= is what you press for ⌘+ on most keyboards (no Shift needed).
                 Button("Zoom In") { browser.zoom(step: 1) }
                     .keyboardShortcut("=")
                 Button("Zoom Out") { browser.zoom(step: -1) }

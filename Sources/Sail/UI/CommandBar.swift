@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import Observation
 
 /// State for the ⌘T / ⌘L bar: what's typed, which row is highlighted, and search suggestions.
@@ -8,11 +9,15 @@ final class CommandBarModel {
         didSet {
             guard text != oldValue else { return }
             selection = 0
+            mouseAtLastKey = NSEvent.mouseLocation
             scheduleSuggestions()
         }
     }
     var selection = 0
     private(set) var suggestions: [String] = []
+    /// Mouse position at the last keystroke. Rows shifting under a still pointer mustn't steal the
+    /// highlight, so hover only counts once the mouse has actually moved.
+    @ObservationIgnored var mouseAtLastKey: CGPoint?
 
     @ObservationIgnored var engine: () -> SearchEngine = { .google }
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -91,13 +96,17 @@ extension Browser {
         }
 
         let query = text.lowercased()
-        let tabs = spaces.flatMap(\.allTabs).filter {
+        let shown = visibleTabs
+        let candidates = commandBar == .split
+            ? space.allTabs.filter { tab in !shown.contains { $0 === tab } }  // only tabs that can be added
+            : spaces.flatMap(\.allTabs)
+        let tabs = candidates.filter {
             $0.displayTitle.lowercased().contains(query) || ($0.url?.absoluteString.lowercased().contains(query) ?? false)
         }
         results += tabs.prefix(4).map(tabResult)
         // Pages from this profile's history that aren't already open.
         let openURLs = Set(tabs.compactMap { $0.url?.absoluteString })
-        results += history(for: space.profile).search(text, limit: 8)
+        results += cachedHistorySearch(text)
             .filter { !openURLs.contains($0.url.absoluteString) }
             .prefix(3)
             .map { entry in
@@ -170,7 +179,23 @@ extension Browser {
         return list
     }
 
+    /// History matches for the typed text, computed once per query (the bar redraws on every
+    /// hover and arrow key; searching up to 5,000 entries each time would make typing lag).
+    private func cachedHistorySearch(_ text: String) -> [History.Entry] {
+        if let cached = historyCache, cached.query == text, cached.profile == space.profile.id { return cached.results }
+        let results = history(for: space.profile).search(text, limit: 8)
+        historyCache = (text, space.profile.id, results)
+        return results
+    }
+
     func startRename(_ tab: Tab) {
+        // Make sure the row is on screen: open its folder and show the sidebar if hidden.
+        for node in space.pinned {
+            if case .folder(let folder) = node, folder.items.contains(where: { $0.id == tab.id }) {
+                folder.isExpanded = true
+            }
+        }
+        if !sidebarVisible { sidebarPeek = true }
         renameText = tab.displayTitle
         renamingID = tab.id
     }
@@ -223,11 +248,13 @@ struct CommandBar: View {
                         if results.indices.contains(selection) { results[selection].perform() }
                     }
                     .onKeyPress(.downArrow) {
-                        model.selection = min(selection + 1, results.count - 1)
+                        model.selection = max(min(selection + 1, results.count - 1), 0)
+                        model.mouseAtLastKey = NSEvent.mouseLocation
                         return .handled
                     }
                     .onKeyPress(.upArrow) {
                         model.selection = max(selection - 1, 0)
+                        model.mouseAtLastKey = NSEvent.mouseLocation
                         return .handled
                     }
                     .onExitCommand { browser.commandBar = nil }
@@ -241,7 +268,9 @@ struct CommandBar: View {
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, result in
                         row(result, isSelected: index == selection)
                             .onTapGesture { result.perform() }
-                            .onHover { if $0 { model.selection = index } }
+                            .onHover { inside in
+                                if inside && NSEvent.mouseLocation != model.mouseAtLastKey { model.selection = index }
+                            }
                     }
                 }
                 .padding(6)

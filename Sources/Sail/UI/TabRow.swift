@@ -27,6 +27,7 @@ extension View {
 
 struct TabRow: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
     let tab: Tab
     /// Where a tab dropped onto this row should go (just above it).
     let dropTarget: () -> DropTarget
@@ -41,7 +42,7 @@ struct TabRow: View {
                 .opacity(tab.isAwake ? 1 : 0.5)
 
             if browser.renamingID == tab.id {
-                RenameField { browser.rename(tab, to: browser.renameText) }
+                RenameField(id: tab.id) { browser.rename(tab, to: browser.renameText) }
             } else {
                 Text(tab.displayTitle)
                     .lineLimit(1)
@@ -64,7 +65,7 @@ struct TabRow: View {
         .frame(height: 34)
         .background {
             RoundedRectangle(cornerRadius: 9)
-                .fill(isSelected ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
+                .fill(isSelected ? AnyShapeStyle(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white)
                                  : AnyShapeStyle(.primary.opacity(isHovering ? 0.06 : 0)))
                 .shadow(color: .black.opacity(isSelected ? 0.1 : 0), radius: 1.5, y: 1)
         }
@@ -127,7 +128,7 @@ struct FolderRow: View {
                 .frame(width: 16)
                 .foregroundStyle(.secondary)
             if browser.renamingID == folder.id {
-                RenameField { browser.rename(folder, to: browser.renameText) }
+                RenameField(id: folder.id) { browser.rename(folder, to: browser.renameText) }
             } else {
                 Text(folder.name).lineLimit(1)
             }
@@ -142,9 +143,10 @@ struct FolderRow: View {
         .background(.primary.opacity(browser.dropTargetID == folder.id ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 9))
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { browser.startRename(folder) }
-        .simultaneousGesture(TapGesture().onEnded {
+        .onTapGesture {
+            guard browser.renamingID != folder.id else { return }
             withAnimation(.easeOut(duration: 0.15)) { browser.toggleFolder(folder) }
-        })
+        }
         // Dropping a tab on the folder puts it inside, at the end.
         .tabDropTarget(id: folder.id, browser: browser) { .pinned(folder: folder, index: folder.items.count) }
         .contextMenu {
@@ -158,18 +160,20 @@ struct FolderRow: View {
 struct RenameField: View {
     @Environment(Browser.self) private var browser
     @FocusState private var focused: Bool
+    /// The tab or folder this field renames; it only saves if that's still the one being renamed.
+    let id: UUID
     let commit: () -> Void
 
     var body: some View {
         TextField("Name", text: Bindable(browser).renameText)
             .textFieldStyle(.plain)
             .focused($focused)
-            .onSubmit(commit)
-            .onExitCommand { browser.renamingID = nil }
+            .onSubmit { if browser.renamingID == id { commit() } }
+            .onExitCommand { if browser.renamingID == id { browser.renamingID = nil } }
             .onAppear { focused = true }
             .onChange(of: focused) { _, isFocused in
                 // Clicking elsewhere saves, like Finder.
-                if !isFocused && browser.renamingID != nil { commit() }
+                if !isFocused && browser.renamingID == id { commit() }
             }
     }
 }

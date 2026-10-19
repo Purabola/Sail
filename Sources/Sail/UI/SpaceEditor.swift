@@ -74,9 +74,8 @@ struct SpaceEditor: View {
             }
 
             HStack {
-                Button("Delete Space", role: .destructive) {
-                    browser.editingSpaceID = nil
-                    browser.deleteSpace(space)
+                Button("Delete Space…", role: .destructive) {
+                    browser.confirmDeleteSpace(space)
                 }
                 .disabled(browser.spaces.count == 1)
                 Spacer()
