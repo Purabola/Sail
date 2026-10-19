@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+.DS_Store
+# Third-party extensions (unpacked downloads), not our code
+Extensions/

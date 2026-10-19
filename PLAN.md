@@ -1,0 +1,144 @@
+# Sail — Plan
+
+**Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
+
+Status: proof of concept done (sidebar tabs, 2 hard-coded Spaces, command bar, uBO Lite via WKWebExtension). This plan replaces the proof of concept's structure; most of its code is reused.
+
+---
+
+## 1. Rules that keep scope in check
+
+1. **A feature ships only if it's on the In list below.** New ideas go to "Later / maybe" at the bottom and wait until v1 ships.
+2. **Every feature states its memory cost.** Anything that adds a resident process, a background timer, or a web view that isn't a visible tab needs a written reason.
+3. **The memory budget is a test, not a hope.** A benchmark script (Phase 0) runs a fixed set of sites and fails if Sail goes over budget. Run it before merging each feature.
+4. **No services.** No account, sync, telemetry, auto-updater daemon, or always-on background work.
+5. **One way to do each thing.** One command bar, not a separate URL bar, search page and tab switcher.
+
+## 2. Memory architecture (the core of the project)
+
+| Cost | Typical size | Sail's approach |
+|---|---|---|
+| Each live tab's page process (WebContent) | 50–400 MB | **Only visible and recently used tabs are live** (see Tab lifecycle) |
+| Tabs restored at launch | Same as above, × every tab | **Lazy restore**: nothing loads until you click it |
+| Ads, trackers, and the iframes/scripts they pull in | Often 30–50% of a page's memory and CPU | **Built-in content blocker** (section 2b) |
+| Extensions | 20–100 MB each (background page) | One-offs only, added when a specific need comes up (section 2c) |
+| The app itself (UI) | Target < 80 MB, release build | Plain SwiftUI/AppKit, flat colors (no blur), lazy lists, favicon cache only |
+| Networking / GPU processes | Shared by all tabs | Nothing to do; WebKit already shares them |
+
+### 2a. Tab lifecycle
+
+```
+ Live ──(not viewed for 30 min, or memory pressure)──▶ Asleep ──(Today tab unopened for 12 h)──▶ Archived
+  ▲                                                     │
+  └──────────────────────(clicked)──────────────────────┘
+```
+
+- **Live**: has a WKWebView and a page process.
+- **Asleep**: web view destroyed, page process freed. Sail keeps URL, title, favicon and `interactionState` (WebKit's saved back/forward history and scroll position), a few KB. Clicking recreates the web view and restores state. Looks identical in the sidebar.
+  - Never put to sleep: visible tab(s), tabs playing audio/video, tabs in a visible split.
+  - macOS memory-pressure warnings put every non-visible tab to sleep immediately.
+  - Sleep delay: 30 min default, adjustable in Settings.
+- **Archived**: removed from the sidebar, kept in a searchable Archive for 30 days.
+- **On launch**: every tab starts Asleep except the one you were looking at.
+
+### 2b. Content blocker: how deep to go
+
+Blocking is almost always a net win, because an ad costs far more than the check that stops it. Checking a request against a compiled rule list takes microseconds. A typical ad slot costs hundreds of KB to several MB of JavaScript, more network requests, and often an iframe, which in WebKit can mean another page process. Blocking only stops paying off when the blocker's **own per-page overhead** exceeds the bloat it removes, and that overhead depends on the kind of rule:
+
+| Level | What it does | Sail's cost | Value | Decision |
+|---|---|---|---|---|
+| 1. Network blocking | Stops ad/tracker requests (EasyList, EasyPrivacy) | Near zero per page. Rules are compiled once into a file WebKit loads read-only and shares between tabs. | Biggest win: most of the ad bytes and scripts | **v1** |
+| 2a. Site-specific element hiding | Hides leftover ad boxes on specific sites (`css-display-none` with `if-domain`) | Tiny: only applies on matching sites | Cleaner pages | **v1** |
+| 2b. Generic element hiding | Hides ad-like elements on *every* site | A large stylesheet added to every page, a few MB and some layout work each time | Small extra gain, paid on every page, including clean ones | **Off by default**; measure before enabling |
+| 3. Scriptlets | Small scripts that defuse ad code inside the page (what beats YouTube ads) | Small per matching page, but high upkeep: sites change these weekly | Needed for YouTube/Twitch-style ads | **Later**, as a one-off for named sites |
+| 4. Redirects to stand-in scripts | Replaces scripts that sites depend on, like uBO's Google stubs | Not supported by Apple's public content-blocker format | Prevents breakage | **No**. Breaking sites go on a per-site allow-list instead |
+
+Rules of operation:
+- Compile once, keep the compiled file, recompile only when the downloaded lists actually change (checked weekly, in the background, once).
+- Safari caps each content blocker at about 150k rules, so lists may need splitting into several rule lists. To verify in Phase 2.
+- The benchmark measures each level on ad-heavy sites (news, recipes) and clean ones (docs, GitHub). A level ships only if it lowers total memory on ad-heavy sites without noticeably raising it on clean ones.
+
+### 2c. Extensions: one-offs, but keep the tiny loader
+
+Apple's extension controller costs essentially nothing with zero extensions loaded. The memory goes to each extension's background page and the scripts it injects. So:
+- **Keep the existing minimal loader** (~250 lines from the proof of concept). Any one-off extension, such as a password manager, needs that same plumbing anyway.
+- **No extension store, manager page or browsing UI.** Installing means dropping a folder in and adding it to a short list in code.
+- **Native first:** if a need is simple, build it into Sail instead of adding an extension.
+- uBO Lite is removed in favor of the built-in blocker (it recompiles 122 MB of rules on every launch).
+
+## 3. Feature plan
+
+Effort: **S** ≈ 1–2 sessions, **M** ≈ 3–5, **L** ≈ 6+.
+
+### Phase 0: Foundation (nothing user-visible)
+
+| # | Item | Implementation | Effort |
+|---|---|---|---|
+| 0.1 | Real `.app` bundle | Script: release build, `Info.plist` (bundle ID, http/https handlers), icon, ad-hoc signing (no developer account). | S |
+| 0.2 | Data model + saving | `Codable` structs: `Profile`, `Space`, `Folder`, `TabRecord`, `ArchiveEntry`, `Settings`. One JSON file per profile in `~/Library/Application Support/Sail`, saved a second after changes. No database. | M |
+| 0.3 | Tab lifecycle | `TabRuntime` owns the optional WKWebView; `Hibernator` handles sleep timers and memory pressure (`DispatchSource.makeMemoryPressureSource`). Lazy restore. | M |
+| 0.4 | Memory benchmark | Launch the release app on ~10 fixed sites, record each process's `phys_footprint` (the number Activity Monitor shows; not `ps` RSS, which counts memory WebKit has already freed), compare to budget. | S |
+| 0.5 | Search engine setting | `SearchEngine { name, searchURL, suggestURL }`. Google now; Kagi is one more entry later. Kagi login lives in the profile's cookies like any site. | S |
+
+### Phase 1: The Arc core
+
+| # | Feature | Implementation | Effort |
+|---|---|---|---|
+| 1.1 | **Vertical tab bar** (Arc layout) | Top to bottom: window buttons + sidebar toggle + back/forward/reload; URL bar (domain, site-menu button, copy-link button); Pinned section (with folders); divider with "Clear"; "+ New Tab"; Today tabs; bottom bar with Space icons, "+" new Space, Archive/Downloads. Drag to reorder and move between sections. ⌘S hides the sidebar; hovering at the left edge reveals it as an overlay. Flat Space-color tint. | M |
+| 1.2 | **Floating command bar** (Arc's look and positions) | ⌘T: centered floating panel over the page. ⌘L: same panel at the sidebar URL bar, prefilled. Results: open tabs, pinned tabs, history, search suggestions (Google), and a few commands ("Copy URL", "New Space", "Toggle blocking"). Arrow keys + Enter. Never a new-tab page. | M |
+| 1.3 | **Pinned tabs** | Per Space, saved. Each remembers its home URL; if you navigate away, a "back to pinned URL" button appears. Closing a pinned tab only puts it to sleep. | S |
+| 1.4 | **Folders** | In the Pinned section: create, rename, collapse, drag tabs in/out, nested one level. | S |
+| 1.5 | **Rename tabs** | Double-click or right-click → Rename on any tab or folder. Stores `customTitle`; falls back to the page title. | S |
+| 1.6 | **Spaces** | Name, emoji/icon, color. Switch via bottom-bar icons, ⌃1–9, or two-finger swipe on the sidebar. Each Space has its own Pinned + Today tabs and its own archive time. | M |
+| 1.7 | **Profiles** | Profile = separate cookies, logins, history and site data (`WKWebsiteDataStore(forIdentifier:)`). Each Space belongs to one Profile; several Spaces can share one (Arc model). | S |
+| 1.8 | **Keyboard shortcuts** | ⌘T, ⌘L, ⌘W, ⇧⌘T (reopen closed), ⌘1–9 tabs, ⌃1–9 Spaces, ⌘S, ⇧⌘C (copy URL), ⌘[ / ⌘], ⌘D (pin/unpin), ⇧⌘D (split). | S |
+
+### Phase 2: Daily driver
+
+| # | Feature | Implementation | Effort |
+|---|---|---|---|
+| 2.1 | **Auto-archive** | Today tabs unopened for the archive time (default **12 h**; options 12 h / 24 h / 7 days / 30 days / never, per Space in Settings) move to Archive. Checked on launch and hourly via one timer. Archive window: searchable list, click to restore. | S |
+| 2.2 | **Split view, up to 4** | Select tabs + ⇧⌘D, or drag a tab onto the page edge. Layouts: 2 side by side; 3 in columns; 4 in columns or a 2×2 grid (toggle). Resizable dividers. Shows as one grouped item in the sidebar. Every pane in a visible split stays Live, so 4 panes cost 4 live tabs. | M |
+| 2.3 | **Built-in content blocker** | Levels 1 + 2a from section 2b. Shield icon in the URL bar: blocked count + "disable on this site". | M |
+| 2.4 | **Basics** | Find in page (⌘F), per-site zoom, downloads (WebKit download API + small list), history per profile (used by the command bar), reopen closed tab, print. | M |
+| 2.5 | **Default browser + link handling** | Links from other apps open in the current Space's Today section. | S |
+
+### Phase 3: Finish
+
+| # | Feature | Implementation | Effort |
+|---|---|---|---|
+| 3.1 | Settings window | One page: search engine, archive time per Space, sleep delay, blocker on/off + allow-list, profiles. | S |
+| 3.2 | Media controls | When a background tab plays audio, a play/pause row appears at the bottom of the sidebar. | S |
+| 3.3 | Polish | Space-switch slide, sidebar hover-reveal, command bar spring. Checked against the budget. | S |
+
+**Rough total:** Phase 0 ≈ 1 week, Phase 1 ≈ 2–3 weeks, Phase 2 ≈ 2 weeks, Phase 3 ≈ 1 week (part-time). One session at a time; the pieces share the same model files.
+
+## 4. Explicitly out (not in v1, no debate)
+
+Easels, Arc Max / any AI, auto tab tidying, Peek, Boosts, Notes, Live Folders, Library/media gallery, sync / accounts, Air Traffic Control, calendar previews, mobile app, extension store/manager, **Favorites grid**, **Little Arc**, theming beyond one flat color per Space, multiple windows.
+
+## 5. Later / maybe (only after v1 ships)
+
+Kagi as a second search engine, scriptlet blocking for specific sites (YouTube), tab snapshots while asleep, import from Arc/Chrome, Picture-in-Picture automation.
+
+## 6. Known risks
+
+- **No developer account:** ad-hoc signed builds work on this Mac. Family/friends must allow the app once in System Settings → Privacy & Security, and updates are manual. Passkeys and Passwords-app AutoFill inside a third-party browser may require Apple-issued entitlements; test early in Phase 0.
+- **iCloud:** `~/Documents` is synced by iCloud. Build output (hundreds of MB, rewritten every build) and `.git` don't belong in a synced folder.
+
+## 7. Decisions log
+
+| Date | Question | Decision |
+|---|---|---|
+| 2026-10-18 | Spaces belong to Profiles (Arc model)? | Yes |
+| 2026-10-18 | Favorites grid | Removed |
+| 2026-10-18 | Auto-archive default | 12 h, adjustable in Settings |
+| 2026-10-18 | Sleep timer | 30 min + immediately under memory pressure |
+| 2026-10-18 | Ad blocking | Built-in, levels 1 + 2a; uBO Lite removed |
+| 2026-10-18 | Extensions | One-offs via the minimal loader; no manager UI |
+| 2026-10-18 | Folders / Little Arc | Folders in v1 / Little Arc out |
+| 2026-10-18 | Search | Google now, switchable engine model from the start; Kagi later |
+| 2026-10-18 | Split view | Up to 4, columns or 2×2 grid |
+| 2026-10-18 | Sidebar look | Flat tint, no blur |
+| 2026-10-18 | Distribution | Personal (maybe family); no developer account |
+| 2026-10-18 | Git | Yes |
