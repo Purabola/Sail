@@ -14,6 +14,8 @@ struct Settings: Codable {
     var blockerEnabled = true
     /// Sites where you chose "Never" when asked to save a password.
     var neverSavePasswordSites: Set<String> = []
+    /// Sidebar width in points (drag its right edge to change it).
+    var sidebarWidth: Double = 250
 
     var searchEngine: SearchEngine {
         SearchEngine.all.first { $0.id == searchEngineID } ?? .google
@@ -32,6 +34,7 @@ struct Settings: Codable {
         autoPictureInPicture = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture) ?? defaults.autoPictureInPicture
         blockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .blockerEnabled) ?? defaults.blockerEnabled
         neverSavePasswordSites = try c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites) ?? []
+        sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? defaults.sidebarWidth
     }
 }
 

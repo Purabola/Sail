@@ -40,6 +40,7 @@ struct SailApp: App {
             CommandGroup(after: .windowArrangement) {
                 OpenArchiveButton()
                 OpenWindowButton(title: "Passwords", id: "passwords")
+                OpenWindowButton(title: "History", id: "history", shortcut: "y")
             }
             CommandGroup(replacing: .importExport) {
                 OpenWindowButton(title: "Import from Arc…", id: "arc-import")
@@ -136,6 +137,13 @@ struct SailApp: App {
                 .environment(browser)
         }
 
+        Window("History", id: "history") {
+            HistoryView()
+                .environment(browser)
+        }
+        .defaultSize(width: 620, height: 520)
+        .restorationBehavior(.disabled)
+
         Window("Passwords", id: "passwords") {
             PasswordsView()
                 .environment(browser)
@@ -164,9 +172,14 @@ private struct OpenWindowButton: View {
     @Environment(\.openWindow) private var openWindow
     let title: String
     let id: String
+    var shortcut: KeyEquivalent? = nil
 
     var body: some View {
-        Button(title) { openWindow(id: id) }
+        if let shortcut {
+            Button(title) { openWindow(id: id) }.keyboardShortcut(shortcut)
+        } else {
+            Button(title) { openWindow(id: id) }
+        }
     }
 }
 

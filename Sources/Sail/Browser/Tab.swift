@@ -27,6 +27,9 @@ final class Tab: NSObject, Identifiable {
     var isMediaPaused = false
     @ObservationIgnored var mediaFrames: [String: (audible: Bool, video: Bool)] = [:]
     @ObservationIgnored let mediaBridge = Media.Bridge()
+    /// Address of the link under the mouse (shown at the bottom-left of the page).
+    var hoveredLink: String?
+    @ObservationIgnored let linkBridge = Media.LinkBridge()
     /// Sites with a login form in this page (see Passwords.swift), and the frame each one is in.
     var loginSites: Set<String> = []
     @ObservationIgnored var loginFrames: [String: WKFrameInfo] = [:]
@@ -67,7 +70,7 @@ final class Tab: NSObject, Identifiable {
         self.browser = browser
         self.makeConfiguration = makeConfiguration
         super.init()
-        delegate.openInNewTab = { [weak browser] in browser?.open($0) }
+        delegate.tab = self
         delegate.willNavigateMainFrame = { [weak self] url, webView in
             // Blocking can be off for some sites, so pick the rules for the site being opened.
             self?.browser?.blocker.apply(to: webView.configuration.userContentController, for: url)
@@ -182,60 +185,5 @@ final class Tab: NSObject, Identifiable {
     private func changed(_ properties: WKWebExtension.TabChangedProperties) {
         browser?.extensions.controller.didChangeTabProperties(properties, for: self)
         if properties != .loading { browser?.markDirty() }
-    }
-}
-
-/// Handles a tab's web view events: new-window links become tabs, downloads, and navigation hooks.
-final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
-    var openInNewTab: ((URL) -> Void)?
-    var willNavigateMainFrame: ((URL?, WKWebView) -> Void)?
-    var didCommit: ((WKWebView) -> Void)?
-    var didFinish: ((WKWebView) -> Void)?
-    var didStartDownload: ((WKDownload) -> Void)?
-
-    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url { openInNewTab?(url) }
-        return nil
-    }
-
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        if navigationAction.shouldPerformDownload {
-            decisionHandler(.download)
-            return
-        }
-        if navigationAction.targetFrame?.isMainFrame == true {
-            willNavigateMainFrame?(navigationAction.request.url, webView)
-        }
-        decisionHandler(.allow)
-    }
-
-    /// Files the page can't display, or that the server marks as attachments, are downloaded.
-    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
-                 decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
-        let disposition = (navigationResponse.response as? HTTPURLResponse)?
-            .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
-        if navigationResponse.isForMainFrame && (!navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment")) {
-            decisionHandler(.download)
-        } else {
-            decisionHandler(.allow)
-        }
-    }
-
-    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        didStartDownload?(download)
-    }
-
-    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        didStartDownload?(download)
-    }
-
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        didCommit?(webView)
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        didFinish?(webView)
     }
 }

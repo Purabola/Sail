@@ -32,6 +32,21 @@ extension Browser {
             }
             runPasswordTest(csvPath: csv)
         }
+        if env["SAIL_CRASH_TEST"] != nil {
+            Task { @MainActor in
+                let tab = open(URL(string: "https://example.com")!)
+                try? await Task.sleep(for: .seconds(4))
+                let pid = (tab.webView?.value(forKey: "_webProcessIdentifier") as? Int32) ?? 0
+                print("[crash] before: awake=\(tab.isAwake) page process=\(pid)")
+                if pid > 0 { kill(pid, SIGKILL) }
+                for second in 1...6 {
+                    try? await Task.sleep(for: .seconds(1))
+                    print("[crash] +\(second)s: awake=\(tab.isAwake) loading=\(tab.isLoading) url=\(tab.url?.host() ?? "-")")
+                }
+                fflush(stdout)
+                exit(0)
+            }
+        }
         if let path = env["SAIL_ARC_IMPORT"] {
             runArcImportTest(path: path)
         }
@@ -378,6 +393,48 @@ extension Browser {
             deleteSpace(created)
             check(spaces.count == 2 && space === original, "delete Space")
             check(resolve("example.com")?.absoluteString == "https://example.com", "bare domain opens as a site")
+
+            // Basics and QOL batch.
+            let source = selectedTab
+            let before = space.today.count
+            if let source { openLink(URL(string: "https://example.com/bg")!, from: source, inBackground: true) }
+            let opened = space.today.first { $0.url?.path() == "/bg" }
+            check(space.today.count == before + 1 && opened?.isAwake == false && selectedTab === source,
+                  "⌘-click opens a background tab, asleep")
+            if let source, let opened, source.isPinned == false {
+                check(space.today.firstIndex { $0 === opened } == (space.today.firstIndex { $0 === source } ?? -9) + 1,
+                      "background tab goes right after the source tab")
+            }
+            if let opened { close(opened) }
+            reopenClosedTab()
+            check(space.today.contains { $0.url?.path() == "/bg" }, "⇧⌘T reopens the closed tab")
+            recentlyClosed.removeAll()
+            let archiveCount = archive.count
+            if let back = space.today.first(where: { $0.url?.path() == "/bg" }) { archive(back, from: space); saveArchive() }
+            reopenClosedTab()
+            check(archive.count == archiveCount && space.today.contains { $0.url?.path() == "/bg" },
+                  "⇧⌘T falls back to the newest archived tab")
+
+            check(history(for: space.profile).completion(for: "en.wiki") == "en.wikipedia.org", "⌘T completes visited sites")
+            copyCurrentURL()
+            check(toast == "Link copied", "copy URL shows a confirmation")
+            settings.sidebarWidth = 300
+            saveNow()
+            check(store.load()?.settings.sidebarWidth == 300, "sidebar width saved")
+            settings.sidebarWidth = 250
+
+            if let webView = selectedTab?.webView {
+                let answers = try? await webView.callAsyncJavaScript(
+                    "return [confirm('Delete?'), prompt('Name?', 'Sail')].join('|')", contentWorld: .page) as? String
+                check(answers == "true|Sail", "page dialogs answered (got \(answers ?? "nil"))")
+            }
+            if let crashed = selectedTab, let webView = crashed.webView,
+               let pid = webView.value(forKey: "_webProcessIdentifier") as? Int32, pid > 0 {
+                kill(pid, SIGKILL)  // what a real page crash looks like to Sail
+                try? await Task.sleep(for: .seconds(4))
+                let alive = try? await crashed.webView?.evaluateJavaScript("1 + 1") as? Int
+                check(alive == 2, "crashed page reloads by itself")
+            }
 
             // Media: a short sample video (no soundtrack, volume 5%) to test the speaker, mute, PiP and sleep.
             let videoTab = open(URL(string: "https://example.com/video")!)

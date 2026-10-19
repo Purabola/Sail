@@ -2,6 +2,20 @@
 
 Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Tick what works; note anything odd next to it (what you did, what you saw). Everything here was fixed or built but **can only be confirmed by hand**.
 
+## Round 4: basics after the Arc audit (new)
+- [ ] Upload a file on a site (Gmail attachment, Classroom, a form): a file picker opens.
+- [ ] A site's "Are you sure?" / alert pop-ups appear as sheets, and OK/Cancel work.
+- [ ] A video call site (Meet, Zoom web): Sail asks "Allow … to use your camera/microphone?", then macOS asks once.
+- [ ] ⌘-click a link: it appears below the current tab without switching; middle-click does the same; ⌘⇧-click switches to it.
+- [ ] Hover a link: its address shows at the bottom-left of the page.
+- [ ] ⌘Y opens History; search, click to open, right-click → Remove, Clear History.
+- [ ] ⌘T: type the start of a site you've visited ("yout"): it's the top row; Enter opens it, Tab fills it in.
+- [ ] Drag the sidebar's right edge to resize it; the width stays after relaunch.
+- [ ] ⇧⌘C shows "Link copied".
+- [ ] ⇧⌘T after closing a tab, and after Clear, brings tabs back.
+- [ ] Double-click empty space at the top of the window: it fills the screen; again restores it.
+- [ ] A site asking for a username/password in a system dialog (some school/router pages) shows a sign-in sheet.
+
 ## Round 3: Phase 3 (new)
 - [ ] ⌘, opens Settings. Changing the sleep delay, archive time or search engine sticks after relaunch.
 - [ ] Settings → turn ad blocking off and on; a site turned off from the shield shows in the list, "Block Again" removes it.

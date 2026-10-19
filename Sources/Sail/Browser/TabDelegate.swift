@@ -1,0 +1,252 @@
+import AppKit
+import WebKit
+
+/// WebKit's callbacks for one tab: navigation, downloads, and the things a page can ask the browser
+/// for (new tabs, dialogs, files, camera/microphone, logins). Plain AppKit dialogs, shown as sheets on
+/// the window, and only for the tab you're looking at.
+final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
+    weak var tab: Tab?
+    var willNavigateMainFrame: ((URL?, WKWebView) -> Void)?
+    var didCommit: ((WKWebView) -> Void)?
+    var didFinish: ((WKWebView) -> Void)?
+    var didStartDownload: ((WKDownload) -> Void)?
+
+    /// "Don't show more dialogs from this page" was ticked; resets when the page changes.
+    private var dialogsSuppressed = false
+
+    @MainActor private var browser: Browser? { tab?.browser }
+
+    // MARK: Links and new tabs
+
+    /// Links that open a new window (target=_blank, window.open) become a new tab. With ⌘ held, it
+    /// opens in the background instead.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard let url = navigationAction.request.url else { return nil }
+        MainActor.assumeIsolated {
+            let flags = navigationAction.modifierFlags
+            browser?.openLink(url, from: tab, inBackground: flags.contains(.command) && !flags.contains(.shift))
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
+        // ⌘-click or middle-click a link: new background tab (⌘⇧-click: new tab, switch to it).
+        let flags = navigationAction.modifierFlags
+        let middleClick = navigationAction.buttonNumber == 4
+        if navigationAction.navigationType == .linkActivated, flags.contains(.command) || middleClick,
+           let url = navigationAction.request.url {
+            decisionHandler(.cancel)
+            browser?.openLink(url, from: tab, inBackground: !flags.contains(.shift))
+            return
+        }
+        if navigationAction.targetFrame?.isMainFrame == true {
+            willNavigateMainFrame?(navigationAction.request.url, webView)
+        }
+        decisionHandler(.allow)
+    }
+
+    /// Files the page can't display, or that the server marks as attachments, are downloaded.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
+        if navigationResponse.isForMainFrame && (!navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment")) {
+            decisionHandler(.download)
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        didStartDownload?(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        didStartDownload?(download)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        dialogsSuppressed = false
+        didCommit?(webView)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        didFinish?(webView)
+    }
+
+    // MARK: A crashed page
+
+    /// The page's process crashed (or macOS ended it for memory). On screen: reload it. In the
+    /// background: put the tab to sleep, so it reloads when you go back to it.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if ProcessInfo.processInfo.environment["SAIL_CRASH_TEST"] != nil { print("[crash] process ended; recovering") }
+        MainActor.assumeIsolated {
+            guard let tab else { return }
+            if browser?.visibleTabs.contains(where: { $0 === tab }) == true {
+                webView.reload()
+            } else {
+                tab.sleep()
+            }
+        }
+    }
+
+    // MARK: Dialogs from the page (alert, confirm, prompt)
+
+    private func dialog(_ webView: WKWebView, frame: WKFrameInfo, message: String,
+                        buttons: [String], input: NSTextField? = nil, done: @escaping (Int) -> Void) {
+        MainActor.assumeIsolated {
+            if ProcessInfo.processInfo.environment["SAIL_AUTO_DIALOGS"] != nil {  // self-test only
+                done(0)
+                return
+            }
+            // Only for the tab on screen, and not after "don't show more".
+            guard !dialogsSuppressed, let window = webView.window,
+                  browser?.visibleTabs.contains(where: { $0.webView === webView }) == true else {
+                done(-1)
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = frame.securityOrigin.host.isEmpty ? "This page says" : "\(frame.securityOrigin.host) says"
+            alert.informativeText = message
+            buttons.forEach { alert.addButton(withTitle: $0) }
+            alert.accessoryView = input
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = "Don't show more dialogs from this page"
+            alert.beginSheetModal(for: window) { [weak self] response in
+                if alert.suppressionButton?.state == .on { self?.dialogsSuppressed = true }
+                done(response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
+            }
+            if let input { alert.window.initialFirstResponder = input }
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+        dialog(webView, frame: frame, message: message, buttons: ["OK"]) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        dialog(webView, frame: frame, message: message, buttons: ["OK", "Cancel"]) { completionHandler($0 == 0) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void) {
+        let field = NSTextField(string: defaultText ?? "")
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        dialog(webView, frame: frame, message: prompt, buttons: ["OK", "Cancel"], input: field) {
+            completionHandler($0 == 0 ? field.stringValue : nil)
+        }
+    }
+
+    // MARK: File uploads
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.prompt = "Upload"
+        if let window = webView.window {
+            panel.beginSheetModal(for: window) { response in completionHandler(response == .OK ? panel.urls : nil) }
+        } else {
+            completionHandler(panel.runModal() == .OK ? panel.urls : nil)
+        }
+    }
+
+    // MARK: Camera and microphone
+
+    /// Asks once per site and kind (camera, microphone, both) while Sail is open.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        MainActor.assumeIsolated {
+            let what = switch type {
+            case .camera: "camera"
+            case .microphone: "microphone"
+            default: "camera and microphone"
+            }
+            let key = "\(origin.host) \(what)"
+            if let remembered = browser?.mediaPermissions[key] {
+                decisionHandler(remembered)
+                return
+            }
+            guard let window = webView.window else {
+                decisionHandler(.deny)
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Allow \(origin.host) to use your \(what)?"
+            alert.informativeText = "Sail remembers your answer for this site until you quit."
+            alert.addButton(withTitle: "Allow")
+            alert.addButton(withTitle: "Don't Allow")
+            alert.beginSheetModal(for: window) { [weak self] response in
+                MainActor.assumeIsolated {
+                    let decision: WKPermissionDecision = response == .alertFirstButtonReturn ? .grant : .deny
+                    self?.browser?.mediaPermissions[key] = decision
+                    decisionHandler(decision)
+                }
+            }
+        }
+    }
+
+    // MARK: Sites that ask for a username and password (HTTP authentication)
+
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let method = challenge.protectionSpace.authenticationMethod
+        guard [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM].contains(method) else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        MainActor.assumeIsolated {
+            guard challenge.previousFailureCount < 3, let window = webView.window else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                return
+            }
+            let host = challenge.protectionSpace.host
+            let username = NSTextField(string: challenge.proposedCredential?.user ?? "")
+            username.placeholderString = "Username"
+            let password = NSSecureTextField(string: "")
+            password.placeholderString = "Password"
+            // Offer a saved login for this site, if there is one.
+            if let site = PasswordStore.site(for: URL(string: "https://\(host)")),
+               let store = browser?.passwords, let saved = store.logins(for: site).first {
+                username.stringValue = saved.username
+                if challenge.previousFailureCount == 0 { password.stringValue = store.password(for: saved) ?? "" }
+            }
+            let stack = NSStackView(views: [username, password])
+            stack.orientation = .vertical
+            stack.spacing = 6
+            stack.frame = NSRect(x: 0, y: 0, width: 260, height: 54)
+            [username, password].forEach { $0.frame.size.width = 260 }
+
+            let alert = NSAlert()
+            alert.messageText = "Sign in to \(host)"
+            alert.informativeText = challenge.previousFailureCount > 0
+                ? "That didn't work. Check the username and password."
+                : (challenge.protectionSpace.realm.map { "The site says: \($0)" } ?? "This site needs a username and password.")
+            alert.addButton(withTitle: "Sign In")
+            alert.addButton(withTitle: "Cancel")
+            alert.accessoryView = stack
+            alert.window.initialFirstResponder = username.stringValue.isEmpty ? username : password
+            alert.beginSheetModal(for: window) { response in
+                MainActor.assumeIsolated {
+                    guard response == .alertFirstButtonReturn else {
+                        completionHandler(.cancelAuthenticationChallenge, nil)
+                        return
+                    }
+                    completionHandler(.useCredential,
+                                      URLCredential(user: username.stringValue, password: password.stringValue, persistence: .forSession))
+                }
+            }
+        }
+    }
+}

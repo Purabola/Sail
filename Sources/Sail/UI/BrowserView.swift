@@ -14,7 +14,8 @@ struct BrowserView: View {
         HStack(spacing: 0) {
             if browser.sidebarVisible {
                 Sidebar()
-                    .frame(width: 250)
+                    .frame(width: browser.settings.sidebarWidth)
+                    .overlay(alignment: .trailing) { SidebarResizeHandle() }
                     .transition(.move(edge: .leading))
             }
             content
@@ -23,6 +24,7 @@ struct BrowserView: View {
                 }
                 .overlay { SplitDropZones() }
                 .overlay(alignment: .top) { SavePasswordBar() }
+                .overlay(alignment: .bottomLeading) { LinkPreview() }
                 .animation(.easeOut(duration: 0.2), value: browser.pendingSave)
                 .padding(EdgeInsets(top: 8, leading: browser.sidebarVisible ? 0 : 8, bottom: 8, trailing: 8))
         }
@@ -30,6 +32,7 @@ struct BrowserView: View {
         .background(browser.space.color.opacity(0.22))
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .leading) { hiddenSidebarReveal }
+        .overlay(alignment: .bottom) { Toast() }
         // The thin strip above the page also acts like a title bar (drag, double-click to fill).
         .overlay(alignment: .top) { TitleBarArea().frame(height: 8) }
         .overlay {
@@ -86,7 +89,7 @@ struct BrowserView: View {
         if !browser.sidebarVisible {
             if browser.sidebarPeek {
                 Sidebar()
-                    .frame(width: 250)
+                    .frame(width: browser.settings.sidebarWidth)
                     .background(browser.space.color.opacity(0.22))
                     .background(Color(nsColor: .windowBackgroundColor))
                     .clipShape(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous))
@@ -448,4 +451,70 @@ struct SplitDropZones: View {
 
 private let leftZoneID = UUID(uuidString: "00000000-0000-0000-0000-00000000E101")!
 private let rightZoneID = UUID(uuidString: "00000000-0000-0000-0000-00000000E102")!
+
+/// The address of the link under the mouse, at the bottom-left of the page (like Arc and Safari).
+struct LinkPreview: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        if let link = browser.selectedTab?.hoveredLink {
+            Text(link)
+                .font(.caption)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(8)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// A brief confirmation at the bottom of the window, e.g. "Link copied".
+struct Toast: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        ZStack {
+            if let message = browser.toast {
+                Label(message, systemImage: "checkmark.circle.fill")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                    .padding(.bottom, 24)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: browser.toast)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Drag the sidebar's right edge to make it wider or narrower (200–420 pt, remembered).
+struct SidebarResizeHandle: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        Color.clear
+            .frame(width: 6)
+            .contentShape(Rectangle())
+            .pointerStyle(.columnResize)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        let start = browser.sidebarDragStart ?? browser.settings.sidebarWidth
+                        browser.sidebarDragStart = start
+                        browser.settings.sidebarWidth = min(max(start + value.translation.width, 200), 420)
+                    }
+                    .onEnded { _ in
+                        browser.sidebarDragStart = nil
+                        browser.markDirty()
+                    }
+            )
+    }
+}
 

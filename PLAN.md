@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: **v1 done** (Phases 0–4, sections 8–13) and in daily use; feedback fixes since then are on `main`. **Passwords** (section 14) built on branch `passwords`.
+Status: **v1 done** (Phases 0–4, sections 8–13) and in daily use; feedback fixes since then are on `main`. Passwords (section 14) and the post-audit basics (section 15) are on `main`.
 
 ---
 
@@ -298,4 +298,27 @@ Sail keeps website passwords in the macOS Keychain (encrypted, unlocked by your 
 - Passwords are shared by all profiles (like the Mac's Keychain); profiles still separate cookies and logins in sites.
 
 Verified with fake logins in a throwaway keychain file (`SAIL_TEST_KEYCHAIN` + `SAIL_PASSWORD_TEST=<csv>`; the test refuses to run without the throwaway keychain): import (incl. quoted fields and skipped rows), re-import unchanged, www/bare-domain merge, form detection, fill, save prompt, no prompt for an unchanged login, update prompt, never-save, delete: 13/13. The real Keychain was checked afterwards: no Sail items.
+
+## 15. Daily-use basics and QOL (after the Arc audit)
+
+Broken basics fixed:
+- **File uploads** (`<input type=file>`): native file picker as a sheet.
+- **Page dialogs** (alert, confirm, prompt): native sheets for the tab on screen, with "Don't show more dialogs from this page" (resets on navigation). Background tabs get the default answer.
+- **Camera / microphone:** usage descriptions in Info.plist (macOS requires them) and a per-site "Allow …?" prompt, remembered until Sail quits.
+- **Crashed pages:** the visible tab reloads by itself; a background tab is put to sleep and reloads when you return.
+- **HTTP sign-in dialogs** (Basic/Digest/NTLM): username/password sheet, prefilled from saved passwords for that site.
+
+Arc conveniences added:
+- ⌘-click or middle-click a link: new tab right after the current one, **asleep** until you open it (no memory used); ⌘⇧-click opens and switches.
+- Link preview: the hovered link's address at the bottom-left (a tiny script that messages Sail only when the link changes).
+- History window (⌘Y): per profile, grouped by day, search, open, remove, Clear History.
+- ⌘T completes visited sites ("yout" → youtube.com as the top row; Tab fills it in).
+- Resizable sidebar (drag its right edge, 200–420 pt, remembered).
+- "Link copied" confirmation for ⇧⌘C.
+- ⇧⌘T also brings back tabs removed by Clear, and after a relaunch falls back to the newest archived tab.
+- Double-click empty space at the top of the window: Fill (per System Settings), again to restore; drag there to move the window.
+
+Benchmark (10 sites): background asleep 79 MB total, Sail's own process 38 MB, all awake 1,654 MB; no measurable cost from the new scripts.
+
+Verified: self-test 68/68 in one foreground run (adds background link, reopen + archive fallback, completion, toast, sidebar width, dialogs answered, crash recovery by killing the page process). `SAIL_AUTO_DIALOGS` answers page dialogs automatically for the test; `SAIL_CRASH_TEST` checks crash recovery alone.
 

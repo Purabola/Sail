@@ -60,6 +60,37 @@ final class History {
         return Double(entry.visits) / (1 + days)
     }
 
+    /// Visits for the History window, newest first.
+    func recent(matching query: String, limit: Int = 500) -> [Entry] {
+        let q = query.lowercased()
+        return entries.values
+            .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.url.absoluteString.lowercased().contains(q) }
+            .sorted { $0.lastVisit > $1.lastVisit }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    func remove(_ url: URL) {
+        entries[url.absoluteString] = nil
+        scheduleSave()
+    }
+
+    /// The best visited site starting with what's typed ("yout" → "youtube.com"), for ⌘T.
+    func completion(for prefix: String) -> String? {
+        let p = prefix.lowercased()
+        guard p.count >= 2 else { return nil }
+        var best: (host: String, score: Double)?
+        let now = Date.now
+        for entry in entries.values {
+            guard var host = entry.url.host()?.lowercased() else { continue }
+            if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
+            guard host.hasPrefix(p) else { continue }
+            let score = score(entry, now)
+            if best == nil || score > best!.score { best = (host, score) }
+        }
+        return best?.host
+    }
+
     func clear() {
         entries.removeAll()
         saveNow()

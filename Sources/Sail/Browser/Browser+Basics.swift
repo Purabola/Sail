@@ -80,7 +80,8 @@ extension Browser {
     /// page's web view may not be in the window yet, so this retries for a moment.
     func focusPage() {
         Task { @MainActor in
-            for delay in [30, 150, 400] {
+            // A brand-new tab can take a moment to join the window; keep trying for ~2 s.
+            for delay in [30, 120, 250, 400, 600, 800] {
                 try? await Task.sleep(for: .milliseconds(delay))
                 // One of Sail's own text boxes is open: leave focus with it.
                 if commandBar != nil || renamingID != nil || isFinding { return }

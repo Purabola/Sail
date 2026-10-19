@@ -72,8 +72,10 @@ extension Browser {
         let space = self.space
         let wasShowingToday = space.today.contains { $0.id == space.selectedTabID }
         for tab in space.today {
+            recentlyClosed.append((tab.record, space.id))  // so ⇧⌘T brings them back too
             archive(tab, from: space)
         }
+        if recentlyClosed.count > 20 { recentlyClosed.removeFirst(recentlyClosed.count - 20) }
         // Show the most recently used pinned tab instead of an empty page.
         if wasShowingToday, let recent = space.pinnedTabs.max(by: { $0.lastActive < $1.lastActive }) {
             activate(recent)
@@ -81,10 +83,19 @@ extension Browser {
         saveArchive()
     }
 
-    /// ⇧⌘T: reopen the most recently closed tab, in the Space it came from.
+    /// ⇧⌘T: reopen the most recently closed tab, in the Space it came from. After a relaunch (or
+    /// once those run out) it brings back the most recently archived tab instead.
     func reopenClosedTab() {
-        guard let (record, spaceID) = recentlyClosed.popLast(),
-              let target = spaces.first(where: { $0.id == spaceID }) else { return }
+        guard let (record, spaceID) = recentlyClosed.popLast() else {
+            if let entry = archive.last { restore(entry) }
+            return
+        }
+        guard let target = spaces.first(where: { $0.id == spaceID }) ?? spaces.first else { return }
+        // A tab removed by Clear is also in the Archive; take it out there so it isn't listed twice.
+        if archive.contains(where: { $0.id == record.id }) {
+            archive.removeAll { $0.id == record.id }
+            saveArchive()
+        }
         if target !== space { switchSpace(to: target) }
         let tab = makeTab(record: record, in: target)
         target.today.append(tab)
@@ -159,6 +170,17 @@ extension Browser {
         guard let url = selectedTab?.url else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        showToast("Link copied")
+    }
+
+    func showToast(_ message: String) {
+        toastTask?.cancel()
+        toast = message
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            toast = nil
+        }
     }
 
     // MARK: Folders
@@ -188,6 +210,24 @@ extension Browser {
         let node = space.pinned.remove(at: from)
         let target = from < index ? index - 1 : index
         space.pinned.insert(node, at: min(max(target, 0), space.pinned.count))
+        markDirty()
+    }
+
+    /// Opens a link in a new Today tab right after the tab it came from. In the background the new
+    /// tab stays asleep (no memory used) until you look at it.
+    func openLink(_ url: URL, from source: Tab?, inBackground: Bool) {
+        guard inBackground else {
+            open(url)
+            return
+        }
+        let space = self.space
+        let tab = makeTab(url: url, in: space)
+        if let source, let index = space.today.firstIndex(where: { $0 === source }) {
+            space.today.insert(tab, at: index + 1)
+        } else {
+            space.today.append(tab)
+        }
+        extensions.controller.didOpenTab(tab)
         markDirty()
     }
 

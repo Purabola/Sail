@@ -35,6 +35,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSPrincipalClass</key>            <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>     <true/>
     <key>NSSupportsAutomaticTermination</key> <false/>
+    <!-- Shown by macOS when a site (e.g. a video call) first asks for these. Without them macOS
+         blocks access. Sail also asks you per site before allowing it. -->
+    <key>NSCameraUsageDescription</key>      <string>Websites you allow can use the camera, for example for video calls.</string>
+    <key>NSMicrophoneUsageDescription</key>  <string>Websites you allow can use the microphone, for example for video calls.</string>
     <!-- Web links: lets Sail be chosen as the default browser. -->
     <key>CFBundleURLTypes</key>
     <array>

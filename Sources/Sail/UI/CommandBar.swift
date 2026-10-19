@@ -80,6 +80,14 @@ extension Browser {
                 .sorted { $0.lastActive > $1.lastActive }.prefix(6).map(tabResult)
         }
 
+        // Completion from history: "yout" → youtube.com, as the first row (Enter opens it).
+        if !text.contains(" "), !CommandBarModel.looksLikeURL(text),
+           let host = history(for: space.profile).completion(for: text), let url = URL(string: "https://\(host)") {
+            results.append(CommandResult(id: "complete-\(host)", icon: .site(url), title: host,
+                                         detail: "Open · Tab to complete") { [unowned self] in
+                submit(host)
+            })
+        }
         if CommandBarModel.looksLikeURL(text), let url = resolve(text) {
             results.append(CommandResult(id: "open", icon: .site(url), title: url.absoluteString,
                                          detail: commandBar == .editCurrent ? "Go" : "Open") { [unowned self] in
@@ -256,6 +264,14 @@ struct CommandBar: View {
                         let count = browser.commandResults().count
                         model.selection = max(min(model.selection + 1, count - 1), 0)
                         model.mouseAtLastKey = NSEvent.mouseLocation
+                        return .handled
+                    }
+                    .onKeyPress(.tab) {
+                        // Accept the history completion into the box.
+                        let typed = model.text.trimmingCharacters(in: .whitespaces)
+                        guard let host = browser.history(for: browser.space.profile).completion(for: typed),
+                              host.lowercased() != typed.lowercased() else { return .ignored }
+                        model.text = host
                         return .handled
                     }
                     .onKeyPress(.upArrow) {

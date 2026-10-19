@@ -62,6 +62,15 @@ final class Browser {
     @ObservationIgnored var loginsCache: [String: [PasswordStore.Login]] = [:]
     @ObservationIgnored var passwordsUnlockedAt: Date?
     var passwordsQuery = ""
+    /// A short confirmation shown at the bottom of the window ("Link copied").
+    var toast: String?
+    /// History window: search text, and a counter bumped when entries are removed.
+    var historyQuery = ""
+    var historyRevision = 0
+    @ObservationIgnored var toastTask: Task<Void, Never>?
+    @ObservationIgnored var sidebarDragStart: Double?
+    /// Camera/microphone answers per "site kind", for this run of Sail only.
+    @ObservationIgnored var mediaPermissions: [String: WKPermissionDecision] = [:]
     /// Import from Arc: the parsed plan (preview), or an error, or the result.
     var arcImportPlan: ArcImport?
     var arcImportError: String?

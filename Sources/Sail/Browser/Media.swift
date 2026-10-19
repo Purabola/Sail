@@ -95,6 +95,30 @@ enum Media {
     })();
     """, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient)
 
+    /// Link preview: reports the address of the link under the mouse, only when it changes.
+    static let linkHandlerName = "sailLink"
+    static let linkScript = WKUserScript(source: """
+    (() => {
+      let last = null;
+      document.addEventListener('mouseover', (e) => {
+        const link = e.target.closest && e.target.closest('a[href]');
+        const href = link ? link.href : '';
+        if (href !== last) {
+          last = href;
+          try { window.webkit.messageHandlers.\(linkHandlerName).postMessage(href); } catch (err) {}
+        }
+      }, true);
+    })();
+    """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
+
+    final class LinkBridge: NSObject, WKScriptMessageHandler {
+        weak var tab: Tab?
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            let href = message.body as? String ?? ""
+            MainActor.assumeIsolated { tab?.hoveredLink = href.isEmpty ? nil : href }
+        }
+    }
+
     /// Receives the script's reports. Holds the tab weakly; WebKit holds this object strongly.
     final class Bridge: NSObject, WKScriptMessageHandler {
         weak var tab: Tab?
@@ -116,11 +140,16 @@ extension Tab {
         mediaBridge.tab = self
         controller.addUserScript(Media.script)
         controller.add(mediaBridge, contentWorld: .defaultClient, name: Media.handlerName)
+        linkBridge.tab = self
+        controller.addUserScript(Media.linkScript)
+        controller.add(linkBridge, contentWorld: .defaultClient, name: Media.linkHandlerName)
     }
 
     func removeMediaWatcher(from webView: WKWebView) {
         let controller = webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: Media.handlerName, contentWorld: .defaultClient)
+        controller.removeScriptMessageHandler(forName: Media.linkHandlerName, contentWorld: .defaultClient)
+        hoveredLink = nil
         controller.removeAllUserScripts()
         mediaFrames = [:]
         isAudible = false
@@ -136,6 +165,7 @@ extension Tab {
 
     /// A new page replaces all frames, so their reports no longer apply.
     func resetMedia() {
+        hoveredLink = nil
         isMediaPaused = false
         mediaFrames = [:]
         isAudible = false
