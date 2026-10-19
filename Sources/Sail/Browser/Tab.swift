@@ -56,6 +56,10 @@ final class Tab: NSObject, Identifiable {
         self.makeConfiguration = makeConfiguration
         super.init()
         delegate.openInNewTab = { [weak browser] in browser?.open($0) }
+        delegate.willNavigateMainFrame = { [weak self] url, webView in
+            // Blocking can be off for some sites, so pick the rules for the site being opened.
+            self?.browser?.blocker.apply(to: webView.configuration.userContentController, for: url)
+        }
     }
 
     convenience init(url: URL, browser: Browser, makeConfiguration: @escaping () -> WKWebViewConfiguration) {
@@ -81,6 +85,7 @@ final class Tab: NSObject, Identifiable {
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.uiDelegate = delegate
+        webView.navigationDelegate = delegate
         self.webView = webView
         observe(webView)
 
@@ -151,13 +156,22 @@ final class Tab: NSObject, Identifiable {
     }
 }
 
-/// Sends links that want a new window (target=_blank, window.open) to a new tab.
-final class TabDelegate: NSObject, WKUIDelegate {
+/// Handles a tab's web view events: new-window links become tabs, and navigation hooks.
+final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     var openInNewTab: ((URL) -> Void)?
+    var willNavigateMainFrame: ((URL?, WKWebView) -> Void)?
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url { openInNewTab?(url) }
         return nil
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.targetFrame?.isMainFrame == true {
+            willNavigateMainFrame?(navigationAction.request.url, webView)
+        }
+        decisionHandler(.allow)
     }
 }

@@ -31,6 +31,7 @@ final class Browser {
 
     @ObservationIgnored let store = Store()
     let favicons: FaviconStore
+    @ObservationIgnored let blocker: ContentBlocker
     /// Text in the inline rename field, and the row a dragged tab is hovering over.
     var renameText = ""
     var dropTargetID: UUID?
@@ -50,12 +51,22 @@ final class Browser {
 
         settings = state.settings
         favicons = FaviconStore(directory: store.directory.appendingPathComponent("Favicons", isDirectory: true))
+        blocker = ContentBlocker(directory: store.directory.appendingPathComponent("Blocker", isDirectory: true))
+        blocker.isEnabled = env["SAIL_NO_BLOCKER"] == nil
         currentSpaceID = state.currentSpaceID
         extensions = ExtensionManager(folder: store.directory.appendingPathComponent("Extensions", isDirectory: true))
         extensions.attach(to: self)
         restore(state)
         hibernator = Hibernator(browser: self)
         commandModel.engine = { [unowned self] in settings.searchEngine }
+        blocker.onChange = { [unowned self] in
+            for tab in allTabs {
+                if let webView = tab.webView {
+                    blocker.apply(to: webView.configuration.userContentController, for: tab.url)
+                }
+            }
+        }
+        blocker.start()
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
@@ -279,8 +290,10 @@ final class Browser {
 
     /// Extension pages need the extension's own configuration; everything else uses the Space's profile.
     private func configuration(for space: Space, url: URL?) -> WKWebViewConfiguration {
-        url.flatMap { extensions.configuration(for: $0) }
-            ?? space.makeConfiguration(extensions: extensions.controller)
+        if let url, let extensionPage = extensions.configuration(for: url) { return extensionPage }
+        let config = space.makeConfiguration(extensions: extensions.controller)
+        blocker.apply(to: config.userContentController, for: url)
+        return config
     }
 
     /// First launch: two profiles, one Space each. The profile IDs match the proof of concept's
