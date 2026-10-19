@@ -219,8 +219,8 @@ final class Browser {
     /// Closing a Today tab removes it. Closing a pinned tab only puts it to sleep (Arc behavior).
     func close(_ tab: Tab) {
         let space = self.space
-        let order = space.allTabs
-        guard let index = order.firstIndex(where: { $0 === tab }) else { return }
+        guard space.allTabs.contains(where: { $0 === tab }) else { return }
+        let todayIndex = space.today.firstIndex { $0 === tab }
         let wasSelected = space.selectedTabID == tab.id
         let splitMates = space.split(containing: tab).map { space.tabs(in: $0).filter { $0 !== tab } } ?? []
 
@@ -235,11 +235,20 @@ final class Browser {
         }
 
         if wasSelected {
-            // In a split, another pane takes focus; otherwise the tab below, else the one above.
-            let others = order.filter { $0 !== tab }
-            activate(splitMates.first ?? (others.indices.contains(index) ? others[index] : others.last))
+            activate(splitMates.first ?? nextTabAfterClosing(todayIndex: todayIndex))
         }
         markDirty()
+    }
+
+    /// What to show after closing the tab you were looking at. Pinned tabs never open by themselves:
+    /// closing a Today tab shows the Today tab below it (else above); unloading a pinned tab shows
+    /// the most recently used Today tab. With no Today tabs left, the empty "No tab open" page.
+    private func nextTabAfterClosing(todayIndex: Int?) -> Tab? {
+        let today = space.today
+        if let todayIndex {
+            return today.indices.contains(todayIndex) ? today[todayIndex] : today.last
+        }
+        return today.max { $0.lastActive < $1.lastActive }
     }
 
     func closeSelected() {

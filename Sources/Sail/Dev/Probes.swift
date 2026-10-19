@@ -329,6 +329,28 @@ extension Browser {
             switchSpace(to: spaces[0])
             select(first)
 
+            // Closing the last Today tab doesn't open a pinned tab; the empty page shows instead.
+            do {
+                let scratch = newSpace()
+                editingSpaceID = nil
+                let pinnedOne = open(URL(string: "https://example.com/p")!)
+                pin(pinnedOne)
+                close(pinnedOne)  // unload it: asleep
+                let only = open(URL(string: "https://example.com/t")!)
+                close(only)
+                check(selectedTab == nil && !pinnedOne.isAwake, "closing the last Today tab shows the empty page")
+                select(pinnedOne)
+                close(pinnedOne)
+                check(selectedTab == nil && !pinnedOne.isAwake, "unloading the only open pinned tab shows the empty page")
+                let a = open(URL(string: "https://example.com/a")!)
+                let b = open(URL(string: "https://example.com/b")!)
+                select(a)
+                close(a)
+                check(selectedTab === b, "closing a Today tab shows the next Today tab")
+                switchSpace(to: spaces[0])
+                deleteSpace(scratch)
+            }
+
             // Phase 1: organizing.
             let third = open(URL(string: "https://example.org")!)
             try? await Task.sleep(for: .seconds(3))

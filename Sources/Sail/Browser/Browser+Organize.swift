@@ -76,10 +76,8 @@ extension Browser {
             archive(tab, from: space)
         }
         if recentlyClosed.count > 20 { recentlyClosed.removeFirst(recentlyClosed.count - 20) }
-        // Show the most recently used pinned tab instead of an empty page.
-        if wasShowingToday, let recent = space.pinnedTabs.max(by: { $0.lastActive < $1.lastActive }) {
-            activate(recent)
-        }
+        // Pinned tabs don't open by themselves: with Today empty, show the "No tab open" page.
+        if wasShowingToday { activate(nil) }
         saveArchive()
     }
 
