@@ -273,7 +273,7 @@ struct ExtensionButtons: View {
                 .contentShape(Rectangle())
                 .background(PopupAnchor { manager.popupAnchors[context.uniqueIdentifier] = $0 })
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.hover)
             .help(action?.label ?? context.webExtension.displayName ?? "Extension")
         }
     }

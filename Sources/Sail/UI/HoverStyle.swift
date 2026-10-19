@@ -1,0 +1,70 @@
+import SwiftUI
+import AppKit
+
+/// Arc-style buttons: a soft darker background while the mouse is over them, a bit darker while
+/// pressed. Used by every small button so they feel like real targets.
+struct HoverButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = 7
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                ZStack {
+                    HoverBackground(cornerRadius: cornerRadius)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0))
+                }
+            }
+    }
+}
+
+extension ButtonStyle where Self == HoverButtonStyle {
+    static var hover: HoverButtonStyle { HoverButtonStyle() }
+}
+
+/// Highlights itself while the mouse is over it. It's a small AppKit view because SwiftUI's own
+/// hover state needs `@State`, which this toolchain doesn't have. It ignores clicks (they go to the
+/// button), and redraws its color when switching between light and dark mode.
+struct HoverBackground: NSViewRepresentable {
+    var cornerRadius: CGFloat
+
+    func makeNSView(context: Context) -> HoverView {
+        let view = HoverView()
+        view.cornerRadius = cornerRadius
+        return view
+    }
+
+    func updateNSView(_ view: HoverView, context: Context) {
+        view.cornerRadius = cornerRadius
+    }
+
+    final class HoverView: NSView {
+        var cornerRadius: CGFloat = 7 { didSet { updateColor() } }
+        private var hovering = false { didSet { if hovering != oldValue { updateColor() } } }
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layer?.cornerCurve = .continuous
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func mouseEntered(with event: NSEvent) { hovering = true }
+        override func mouseExited(with event: NSEvent) { hovering = false }
+        override func viewDidMoveToWindow() { if window == nil { hovering = false } }
+        override func viewDidChangeEffectiveAppearance() { updateColor() }
+
+        /// Clicks pass through to the SwiftUI button on top.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        private func updateColor() {
+            layer?.cornerRadius = cornerRadius
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                layer?.backgroundColor = hovering ? NSColor.labelColor.withAlphaComponent(0.09).cgColor : NSColor.clear.cgColor
+            }
+        }
+    }
+}

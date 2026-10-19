@@ -1,6 +1,12 @@
 import SwiftUI
 import WebKit
 
+enum Layout {
+    /// Corner radius of the page area (and split panes), in the same smooth "continuous" curve as
+    /// macOS windows and screen corners, so the nested rounded shapes look like they belong together.
+    static let pageCorner: CGFloat = 14
+}
+
 struct BrowserView: View {
     @Environment(Browser.self) private var browser
 
@@ -47,6 +53,7 @@ struct BrowserView: View {
         .onAppear {
             SpaceSwipe.install(for: browser)
             browser.installPaneFocusMonitor()
+            browser.installTabDragMonitor()
         }
     }
 
@@ -57,9 +64,9 @@ struct BrowserView: View {
             WebViewHost(webView: webView, takesFocus: browser.pageMayTakeFocus)
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
         } else if browser.selectedTab != nil {
-            RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
         } else {
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
                 .fill(Color(nsColor: .controlBackgroundColor))
                 .overlay {
                     VStack(spacing: 6) {
@@ -78,7 +85,7 @@ struct BrowserView: View {
                     .frame(width: 250)
                     .background(browser.space.color.opacity(0.22))
                     .background(Color(nsColor: .windowBackgroundColor))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous))
                     .shadow(color: .black.opacity(0.25), radius: 16, x: 4)
                     .padding(.vertical, 6)
                     .padding(.leading, 6)
@@ -137,7 +144,8 @@ final class WebViewContainer: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.cornerRadius = 10
+        layer?.cornerRadius = Layout.pageCorner
+        layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         NotificationCenter.default.addObserver(self, selector: #selector(otherHolderLeft(_:)),
                                                name: Self.released, object: nil)
@@ -354,12 +362,12 @@ struct SplitContent: View {
             if let webView = tab.webView {
                 WebViewHost(webView: webView, takesFocus: isFocused && browser.pageMayTakeFocus)
             } else {
-                RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
             }
         }
         .overlay {
             // The focused pane gets an outline in the Space's color.
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
                 .stroke(isFocused ? browser.space.color : .clear, lineWidth: 2)
         }
         .overlay(alignment: .topTrailing) {

@@ -158,8 +158,10 @@ private struct TodayDivider: View {
                         .labelStyle(.titleAndIcon)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hover)
                 .help("Close all Today tabs")
             }
         }
@@ -267,7 +269,7 @@ private struct SpaceBar: View {
                         .background(isCurrent ? space.color.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.hover)
                 .help("\(space.name) (⌃\(index + 1))")
                 .contextMenu {
                     Button("Edit Space…") { browser.editingSpaceID = space.id }
@@ -301,7 +303,7 @@ struct IconButton: View {
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hover)
         .foregroundStyle(disabled ? .tertiary : .secondary)
         .disabled(disabled)
         .help(help)

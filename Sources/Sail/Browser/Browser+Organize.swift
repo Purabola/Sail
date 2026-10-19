@@ -191,18 +191,25 @@ extension Browser {
         markDirty()
     }
 
-    /// Called when a tab drag starts; drop zones for split view appear until the mouse is released.
+    /// Called when SwiftUI builds a tab's drag preview. SwiftUI may do that ahead of time (e.g. just
+    /// from hovering), so a drag only counts once the mouse button is held and has moved a few points;
+    /// drop zones for split view then show until the button is released.
     func beginTabDrag(_ tab: Tab) {
-        guard draggingTabID != tab.id else { return }
-        draggingTabID = tab.id
+        guard dragWatchTabID != tab.id, NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        dragWatchTabID = tab.id
+        let start = NSEvent.mouseLocation
         Task { @MainActor in
-            // SwiftUI doesn't report when a drag ends, so watch for the mouse button's release.
             while NSEvent.pressedMouseButtons & 1 != 0 {
-                try? await Task.sleep(for: .milliseconds(120))
+                let now = NSEvent.mouseLocation
+                if draggingTabID == nil, hypot(now.x - start.x, now.y - start.y) > 6 {
+                    draggingTabID = tab.id
+                }
+                try? await Task.sleep(for: .milliseconds(80))
             }
             try? await Task.sleep(for: .milliseconds(150))  // let the drop handler run first
             draggingTabID = nil
             dropTargetID = nil
+            dragWatchTabID = nil
         }
     }
 

@@ -251,10 +251,10 @@ struct RowButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .semibold))
-                .frame(width: 18, height: 18)
+                .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(cornerRadius: 5))
         .foregroundStyle(.secondary)
         .help(help)
     }

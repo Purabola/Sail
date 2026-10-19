@@ -51,6 +51,18 @@ extension Browser {
         markDirty()
     }
 
+    /// Backup for drag detection: the first mouse-drag over a tab row starts watching that tab
+    /// (in case SwiftUI built the row's drag preview earlier, while just hovering).
+    func installTabDragMonitor() {
+        guard tabDragMonitor == nil else { return }
+        tabDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
+            if let self, draggingTabID == nil, let id = hoveredTabID, let tab = space.allTabs.first(where: { $0.id == id }) {
+                beginTabDrag(tab)
+            }
+            return event
+        }
+    }
+
     /// Clicking inside a pane focuses it (makes it the selected tab), so ⌘L, ⌘W etc. act on it.
     func installPaneFocusMonitor() {
         guard paneFocusMonitor == nil else { return }

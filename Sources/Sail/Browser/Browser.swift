@@ -53,6 +53,8 @@ final class Browser {
     var arcImportError: String?
     var arcImportResult: String?
     @ObservationIgnored var spaceSwitchForward = true
+    @ObservationIgnored var dragWatchTabID: UUID?
+    @ObservationIgnored var tabDragMonitor: Any?
     let downloads = Downloads()
     /// Find in page (⌘F).
     var isFinding = false
