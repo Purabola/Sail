@@ -19,13 +19,18 @@ final class Browser {
     var commandBar: CommandBarMode? = nil {
         didSet {
             guard commandBar != oldValue else { return }
-            if commandBar == nil { splitBase = nil }
+            if commandBar == nil {
+                splitBase = nil
+                focusPage()
+            }
             commandModel.reset(text: commandBar == .editCurrent ? (selectedTab?.url?.absoluteString ?? "") : "")
         }
     }
     var hoveredTabID: Tab.ID?
     /// Tab or folder whose title is being edited inline in the sidebar.
-    var renamingID: UUID?
+    var renamingID: UUID? = nil {
+        didSet { if renamingID == nil && oldValue != nil { focusPage() } }
+    }
     /// Space whose editor sheet is open.
     var editingSpaceID: Space.ID?
 
@@ -171,6 +176,7 @@ final class Browser {
             if tab !== previous {
                 extensions.controller.didActivateTab(tab, previousActiveTab: previous)
             }
+            focusPage()
         }
         markDirty()
     }

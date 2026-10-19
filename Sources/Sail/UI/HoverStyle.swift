@@ -40,13 +40,24 @@ struct HoverBackground: NSViewRepresentable {
 
     final class HoverView: NSView {
         var cornerRadius: CGFloat = 7 { didSet { updateColor() } }
-        private var hovering = false { didSet { if hovering != oldValue { updateColor() } } }
+        private var hovering = false {
+            didSet {
+                guard hovering != oldValue else { return }
+                Self.hoveredCount += hovering ? 1 : -1
+                updateColor()
+            }
+        }
+
+        /// How many of these buttons the mouse is over right now (0 or 1). Tab rows check it so a click
+        /// on a row's own button (−, ✕, mute…) doesn't also select the row.
+        private(set) static var hoveredCount = 0
+        static var isAnyHovered: Bool { hoveredCount > 0 }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
             layer?.cornerCurve = .continuous
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                                            owner: self, userInfo: nil))
         }
 

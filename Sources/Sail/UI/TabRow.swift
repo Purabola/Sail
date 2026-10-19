@@ -97,7 +97,12 @@ struct TabRow: View {
         .overlay(alignment: .top) { DropIndicator(visible: browser.dropTargetID == tab.id) }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { browser.startRename(tab) }
-        .simultaneousGesture(TapGesture().onEnded { browser.select(tab) })
+        .simultaneousGesture(TapGesture().onEnded {
+            // A click on one of the row's buttons (e.g. − to unload) shouldn't also select the tab,
+            // which would load it straight back.
+            guard !HoverBackground.HoverView.isAnyHovered else { return }
+            browser.select(tab)
+        })
         .onHover { inside in
             if inside { browser.hoveredTabID = tab.id } else if browser.hoveredTabID == tab.id { browser.hoveredTabID = nil }
         }

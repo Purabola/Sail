@@ -197,6 +197,12 @@ final class WebViewContainer: NSView {
         }
     }
 
+    // Keys a page doesn't mark as handled (games often don't) are passed up from the web view to
+    // here. Without these, they'd reach the window and macOS would play its error beep on every key.
+    // Menu shortcuts aren't affected: they're handled separately, before the page sees the key.
+    override func keyDown(with event: NSEvent) {}
+    override func keyUp(with event: NSEvent) {}
+
     @objc private func otherHolderLeft(_ note: Notification) {
         guard window != nil, let released = note.object as? WKWebView, released === webView,
               released.window == nil else { return }

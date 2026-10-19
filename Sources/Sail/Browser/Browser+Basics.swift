@@ -70,6 +70,28 @@ extension Browser {
         findFoundMatch = true
         // Clears the highlighted match.
         selectedTab?.webView?.evaluateJavaScript("window.getSelection().removeAllRanges()")
+        focusPage()
+    }
+
+    // MARK: Keyboard focus
+
+    /// Gives the shown page keyboard focus, so typing, Space and the arrow keys go to it. Called on
+    /// every tab switch and whenever one of Sail's text boxes (⌘T/⌘L, find, rename) closes. A new
+    /// page's web view may not be in the window yet, so this retries for a moment.
+    func focusPage() {
+        Task { @MainActor in
+            for delay in [30, 150, 400] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                // One of Sail's own text boxes is open: leave focus with it.
+                if commandBar != nil || renamingID != nil || isFinding { return }
+                guard let webView = selectedTab?.webView, let window = webView.window else { continue }
+                if window.firstResponder === webView || (window.firstResponder as? NSView)?.isDescendant(of: webView) == true {
+                    return
+                }
+                window.makeFirstResponder(webView)
+                return
+            }
+        }
     }
 
     // MARK: Print

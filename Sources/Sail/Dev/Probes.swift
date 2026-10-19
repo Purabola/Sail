@@ -5,7 +5,9 @@ import WebKit
 // Developer-only hooks, switched on with environment variables. None run in normal use.
 //   SAIL_BENCH_URLS=a,b,c  open these sites one by one (benchmark mode; uses a fresh, unsaved state)
 //   SAIL_BENCH_SLEEP=1     ...then put every background tab to sleep
-//   SAIL_SELFTEST=1        check sleep/wake and saving, print PASS/FAIL, quit
+//   SAIL_SELFTEST=1        run the self-test, print PASS/FAIL, quit. Launch with `open` (not `open -g`):
+//                          focus and picture-in-picture checks need a real window, and a background
+//                          launch can come up without one.
 //   SAIL_PROBE=<seconds>   test which ad/tracker scripts load in the current page
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid; =find: find bar;
@@ -167,6 +169,18 @@ extension Browser {
             check(space.pinnedTabs.contains { $0 === second }, "pin moves tab to Pinned")
             close(second)
             check(space.pinnedTabs.contains { $0 === second } && !second.isAwake, "closing a pinned tab only sleeps it")
+
+            // Keyboard focus: a page opened from the command bar gets the keyboard, and so does
+            // the page you switch to.
+            commandBar = .newTab
+            submit("example.net")
+            try? await Task.sleep(for: .seconds(2))
+            let typed = selectedTab
+            check(typed?.webView?.window?.firstResponder === typed?.webView, "page opened from ⌘T has keyboard focus")
+            select(first)
+            try? await Task.sleep(for: .seconds(2))
+            check(first.webView?.window?.firstResponder === first.webView, "switched-to tab has keyboard focus")
+            if let typed { close(typed) }
 
             // Phase 1: organizing.
             let third = open(URL(string: "https://example.org")!)
