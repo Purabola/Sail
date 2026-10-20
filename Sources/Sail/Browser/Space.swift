@@ -12,11 +12,22 @@ final class Profile: Identifiable {
     init(record: ProfileRecord) {
         id = record.id
         name = record.name
-        // The identifier keeps this profile's logins across launches.
-        dataStore = WKWebsiteDataStore(forIdentifier: record.id)
+        // The identifier keeps this profile's logins across launches. Test runs (SAIL_STATE_DIR) get
+        // throwaway site data, so they never use or change your real cookies and logins.
+        dataStore = ProcessInfo.processInfo.environment["SAIL_STATE_DIR"] != nil
+            ? .nonPersistent() : WKWebsiteDataStore(forIdentifier: record.id)
     }
 
     var record: ProfileRecord { ProfileRecord(id: id, name: name) }
+
+    /// Settings → Prevent cross-site tracking. WebKit has it on by default and no public switch.
+    func setPreventsCrossSiteTracking(_ prevent: Bool) {
+        WebKitInternals.set(dataStore, "_setResourceLoadStatisticsEnabled:", prevent)
+    }
+
+    var preventsCrossSiteTracking: Bool? {
+        WebKitInternals.get(dataStore, "_resourceLoadStatisticsEnabled")
+    }
 }
 
 /// An item in the Pinned section: a tab, or a folder of more items.
@@ -152,13 +163,23 @@ final class Space: Identifiable {
         return false
     }
 
+    /// "Version/<installed Safari> Safari/605.1.15", matching this Mac's WebKit. A fixed, outdated
+    /// version makes sites take workarounds for old Safari: Google Docs drew its text at half
+    /// resolution (blurry on every screen) when Sail said "Version/18.0".
+    static let safariUserAgentSuffix: String = {
+        let plist = URL(fileURLWithPath: "/Applications/Safari.app/Contents/Info.plist")
+        let version = (NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String)
+            .flatMap { $0.allSatisfy { $0.isNumber || $0 == "." } ? $0 : nil } ?? "26.0"
+        return "Version/\(version) Safari/605.1.15"
+    }()
+
     func makeConfiguration(extensions: WKWebExtensionController) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = profile.dataStore
         // Attaching the controller is what lets extensions see and act on this tab.
         config.webExtensionController = extensions
         // Without this, some sites treat WKWebView as an unknown browser and serve a degraded page.
-        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        config.applicationNameForUserAgent = Self.safariUserAgentSuffix
         // Off by default in WKWebView: without it, video fullscreen buttons (e.g. YouTube) do nothing.
         config.preferences.isElementFullscreenEnabled = true
         // Also off by default in WKWebView (Safari turns it on): picture-in-picture for videos.

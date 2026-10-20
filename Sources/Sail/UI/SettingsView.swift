@@ -44,6 +44,13 @@ struct SettingsView: View {
                         browser.blocker.isEnabled = value
                         browser.markDirty()
                     }))
+                Toggle("Prevent cross-site tracking", isOn: Binding(
+                    get: { browser.settings.preventCrossSiteTracking },
+                    set: { value in
+                        browser.settings.preventCrossSiteTracking = value
+                        for profile in browser.profiles { profile.setPreventsCrossSiteTracking(value) }
+                        browser.markDirty()
+                    }))
                 let _ = browser.blockerRevision
                 if browser.blocker.allowedSites.isEmpty {
                     Text("No sites have blocking turned off.").foregroundStyle(.secondary)
@@ -60,7 +67,7 @@ struct SettingsView: View {
             } header: {
                 Text("Ad Blocking")
             } footer: {
-                Text("Sites listed here have blocking turned off (from the shield in the address bar).")
+                Text("Sites listed here have blocking turned off (from the shield in the address bar). Prevent cross-site tracking also stops embedded sites from using their cookies, which breaks embeds that need you signed in, like Google Assignments in Schoology.")
                     .foregroundStyle(.secondary)
             }
 

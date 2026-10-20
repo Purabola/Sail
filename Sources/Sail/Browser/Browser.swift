@@ -238,7 +238,9 @@ final class Browser {
         }
 
         if wasSelected {
-            activate(splitMates.first ?? nextTabAfterClosing(todayIndex: todayIndex))
+            // A closed popup returns you to the page that opened it.
+            let opener = tab.opener.flatMap { opener in space.allTabs.first { $0 === opener } }
+            activate(splitMates.first ?? opener ?? nextTabAfterClosing(todayIndex: todayIndex))
         }
         markDirty()
     }
@@ -350,6 +352,7 @@ final class Browser {
 
     private func restore(_ state: SavedState) {
         profiles = state.profiles.map(Profile.init(record:))
+        for profile in profiles { profile.setPreventsCrossSiteTracking(state.settings.preventCrossSiteTracking) }
         spaces = state.spaces.compactMap { record in
             guard let profile = profiles.first(where: { $0.id == record.profileID }) ?? profiles.first else { return nil }
             let space = Space(id: record.id, name: record.name, icon: record.icon, colorHex: record.colorHex,

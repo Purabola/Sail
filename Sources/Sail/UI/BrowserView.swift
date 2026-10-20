@@ -174,6 +174,7 @@ final class WebViewContainer: NSView {
         subviews.forEach { $0.removeFromSuperview() }
         webView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(webView)
+        WebKitInternals.setOffscreenScale(webView, inWindow: window != nil)
         NSLayoutConstraint.activate([
             webView.leadingAnchor.constraint(equalTo: leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -196,6 +197,7 @@ final class WebViewContainer: NSView {
         super.viewDidMoveToWindow()
         if window != nil {
             claim()
+            if let webView, webView.superview === self { WebKitInternals.setOffscreenScale(webView, inWindow: true) }
             verifySoon()
         } else if let webView, webView.superview === self {
             // Leaving the screen while holding the page: let a holder that's still on screen take it.

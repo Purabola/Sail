@@ -229,6 +229,24 @@ extension Browser {
         markDirty()
     }
 
+    /// A page opened a new window: a tab right after the page's own, using the web view WebKit set up.
+    func openPopup(_ url: URL?, from source: Tab?, configuration: WKWebViewConfiguration,
+                   inBackground: Bool) -> WKWebView? {
+        let space = self.space
+        let tab = makeTab(url: url ?? URL(string: "about:blank")!, in: space)
+        tab.opener = source
+        if let source, let index = space.today.firstIndex(where: { $0 === source }) {
+            space.today.insert(tab, at: index + 1)
+        } else {
+            space.today.append(tab)
+        }
+        let webView = tab.wakeAsPopup(configuration: configuration)
+        extensions.controller.didOpenTab(tab)
+        if !inBackground { activate(tab) }
+        markDirty()
+        return webView
+    }
+
     /// Called when SwiftUI builds a tab's drag preview. SwiftUI may do that ahead of time (e.g. just
     /// from hovering), so a drag only counts once the mouse button is held and has moved a few points;
     /// drop zones for split view then show until the button is released.
@@ -349,6 +367,7 @@ extension Browser {
     func newProfile(named name: String) -> Profile {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let profile = Profile(record: ProfileRecord(id: UUID(), name: trimmed.isEmpty ? "Profile \(profiles.count + 1)" : trimmed))
+        profile.setPreventsCrossSiteTracking(settings.preventCrossSiteTracking)
         profiles.append(profile)
         markDirty()
         return profile

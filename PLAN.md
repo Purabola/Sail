@@ -331,3 +331,16 @@ Verified: self-test 68/68 in one foreground run (adds background link, reopen + 
 - No extra cost: all of this is SwiftUI state shown only during a drag.
 
 Verified: self-test all passed (adds stacked split creation, stacked → side by side, layout cycle rules). Visual checks: SHAKEDOWN.md split view section; demos `SAIL_DEMO=split-columns`, `split-rows`, `split` (grid).
+
+## 17. Site icons and embeds
+
+- **Wrong icons on one host** (a Docs tab showing the Sheets icon): icons were stored per host, so the first Google app opened on docs.google.com set the icon for all of them. Now each page's icon address is compared with its site's; when it differs, the icon is kept for that first path segment too (`docs.google.com@document.png`). Sites with one icon still store one file. Old cached icons are replaced the first time each site is visited.
+- **Popups linked to their page:** window.open / target=_blank now give WebKit the new tab's web view instead of opening an unrelated tab, so `window.opener` and postMessage work (sign-in popups, LTI tools) and window.close() closes the tab and returns to the page that opened it.
+- **Embedded sites get their cookies:** WebKit's cross-site tracking prevention gave embedded sites (Google Assignments inside Schoology) no cookies, so they couldn't see you were signed in. Off by default now, like Arc and Chrome; Settings → Ad Blocking → "Prevent cross-site tracking" turns it back on. Known trackers are still blocked by the content blocker.
+
+- **Pixelated Google Docs:** a web view not yet in a window takes its pixel density from the *main* display. With a 1x external display as main and Sail on the Retina screen, a tab that starts loading before it's attached reports devicePixelRatio 1, and Docs draws its text canvas at 1x for good. Off-screen web views now use the sharpest connected display; once in the window, WebKit follows the window again. `SAIL_DPR_TEST=1` prints the ratio pages see (off-screen: 1 → 2 on this Mac).
+
+- **Blurry Google Docs text (the real cause):** Sail's user agent said "Version/18.0 Safari", and Docs answers that by drawing its text canvas at half resolution (0.5 canvas pixels per CSS pixel; blurry on any screen). With the installed Safari's version (27.2 here) it draws at 2×. The user agent now uses the version of /Applications/Safari.app, so it can't go stale. `SAIL_DOCS_TEST=<doc url>` measures it.
+- Test runs (`SAIL_STATE_DIR`) now use throwaway website data; before, they shared the real profiles' cookies because profile IDs are fixed.
+
+Verified with `SAIL_EMBED_TEST=<port>` against a local two-site test server: framed site gets its cookies (none with `SAIL_EMBED_ITP=1`), popup reaches its opener and closes back to it, per-section icons. Self-test passes except the five window-only checks (background launch had no window).

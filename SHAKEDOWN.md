@@ -73,6 +73,9 @@ Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Ti
 - [ ] ⌘D (pin) on a pane: the split stays together.
 
 ## Other windows and basics
+- [ ] Docs, Sheets, Slides tabs each show their own icon (after visiting each once).
+- [ ] Google Assignments (and other embeds) inside Schoology load and you're signed in.
+- [ ] A "Sign in with Google" popup signs you in and closes back to the page.
 - [ ] In the Archive window, ⌘W closes the Archive window (not a browser tab). Same for the Space editor.
 - [ ] ⌘F, type, ⌘G / ⇧⌘G; switching tabs closes the find bar; ⌘F again refocuses it.
 - [ ] ⌘+ / ⌘− / ⌘0 zoom; the zoom is remembered next time you visit that site.

@@ -18,16 +18,25 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     // MARK: Links and new tabs
 
-    /// Links that open a new window (target=_blank, window.open) become a new tab. With ⌘ held, it
-    /// opens in the background instead.
+    /// Links that open a new window (target=_blank, window.open) become a new tab right after this
+    /// one. With ⌘ held, it opens in the background instead. The new tab's web view is returned to
+    /// WebKit, so the two pages stay linked: sign-in popups (Google, LTI tools in Schoology…) report
+    /// back to the page that opened them, and form posts into a new window keep their data.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard let url = navigationAction.request.url else { return nil }
         MainActor.assumeIsolated {
             let flags = navigationAction.modifierFlags
-            browser?.openLink(url, from: tab, inBackground: flags.contains(.command) && !flags.contains(.shift))
+            return browser?.openPopup(navigationAction.request.url, from: tab, configuration: configuration,
+                                      inBackground: flags.contains(.command) && !flags.contains(.shift))
         }
-        return nil
+    }
+
+    /// The page called window.close() (a sign-in popup that's done, for example).
+    func webViewDidClose(_ webView: WKWebView) {
+        MainActor.assumeIsolated {
+            guard let tab, tab.webView === webView else { return }
+            browser?.close(tab)
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,

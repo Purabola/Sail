@@ -58,6 +58,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored weak var browser: Browser?
     /// Builds the web view configuration (profile's cookies, extensions) when the tab wakes.
     @ObservationIgnored var makeConfiguration: () -> WKWebViewConfiguration
+    /// The tab whose page opened this one with window.open (sign-in popups and the like).
+    @ObservationIgnored weak var opener: Tab?
 
     init(record: TabRecord, browser: Browser, makeConfiguration: @escaping () -> WKWebViewConfiguration) {
         id = record.id
@@ -109,7 +111,30 @@ final class Tab: NSObject, Identifiable {
 
     func wake() {
         guard webView == nil else { return }
-        let webView = WKWebView(frame: .zero, configuration: makeConfiguration())
+        makeWebView(configuration: makeConfiguration())
+        if let savedState {
+            webView?.interactionState = savedState
+        } else if let url {
+            webView?.load(URLRequest(url: url))
+        }
+        savedState = nil
+    }
+
+    /// A page opened this tab with window.open. WebKit supplies the configuration, which links the
+    /// two pages (window.opener, postMessage), and loads the page itself.
+    func wakeAsPopup(configuration: WKWebViewConfiguration) -> WKWebView? {
+        guard webView == nil else { return nil }
+        // The copy shares the opener's script controller, which already has Sail's handlers (adding
+        // them twice throws). Use this tab's own one, with the content blocker rules for the site.
+        configuration.userContentController = makeConfiguration().userContentController
+        makeWebView(configuration: configuration)
+        savedState = nil
+        return webView
+    }
+
+    private func makeWebView(configuration: WKWebViewConfiguration) {
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        WebKitInternals.setOffscreenScale(webView, inWindow: false)
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.uiDelegate = delegate
@@ -118,13 +143,6 @@ final class Tab: NSObject, Identifiable {
         installPasswordWatcher(on: webView)
         self.webView = webView
         observe(webView)
-
-        if let savedState {
-            webView.interactionState = savedState
-        } else if let url {
-            webView.load(URLRequest(url: url))
-        }
-        savedState = nil
     }
 
     /// Frees the page process. Keeps everything needed to come back to the same spot.

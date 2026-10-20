@@ -9,6 +9,10 @@ import WebKit
 //                          focus and picture-in-picture checks need a real window, and a background
 //                          launch can come up without one.
 //   SAIL_PROBE=<seconds>   test which ad/tracker scripts load in the current page
+//   SAIL_EMBED_TEST=<port> third-party iframe cookies + window.open popups against a local test server
+//                          (SAIL_EMBED_ITP=1: with cross-site tracking prevention on)
+//   SAIL_DOCS_TEST=<doc url>  Google Docs text resolution (canvas pixels per CSS pixel; 2 on Retina)
+//   SAIL_DPR_TEST=1        pixel ratio pages see off-screen and on screen
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid, =split-columns / =split-rows: two panes; =find: find bar;
 //                          =<text>: ⌘T with text). Add SAIL_DARK=1 for dark mode.
@@ -43,6 +47,84 @@ extension Browser {
                     try? await Task.sleep(for: .seconds(1))
                     print("[crash] +\(second)s: awake=\(tab.isAwake) loading=\(tab.isLoading) url=\(tab.url?.host() ?? "-")")
                 }
+                fflush(stdout)
+                exit(0)
+            }
+        }
+        if let port = env["SAIL_EMBED_TEST"] {
+            // Third-party iframe cookies and window.open popups, against a local test server on two
+            // sites (localhost frames inside 127.0.0.1).
+            Task { @MainActor in
+                if env["SAIL_EMBED_ITP"] != nil { space.profile.setPreventsCrossSiteTracking(true) }
+                let tab = open(URL(string: "http://localhost:\(port)/set")!)
+                try? await Task.sleep(for: .seconds(2))
+                print("[embed] tracking prevention: \(space.profile.preventsCrossSiteTracking.map(String.init) ?? "?")")
+                tab.load(URL(string: "http://127.0.0.1:\(port)/top.html")!)
+                try? await Task.sleep(for: .seconds(3))
+                let tabsBefore = space.today.count
+                _ = try? await tab.webView?.evaluateJavaScript("window.open('http://localhost:\(port)/popup.html'); 1")
+                try? await Task.sleep(for: .seconds(1))
+                let opened = space.today.count - tabsBefore
+                try? await Task.sleep(for: .seconds(2))
+                print("[embed] popup tabs opened: \(opened), now \(space.today.count - tabsBefore), selected is opener: \(selectedTab === tab)")
+                print("[embed] \(tab.title)")
+                // Icons: two sections of one site with different icons, a third sharing the site's.
+                let base = "http://127.0.0.1:\(port)"
+                for path in ["/sheets/x", "/docs/x", "/other/x"] {
+                    tab.load(URL(string: base + path)!)
+                    try? await Task.sleep(for: .seconds(2))
+                }
+                let icon = { (path: String) in self.favicons.image(for: URL(string: base + path)!)?.tiffRepresentation }
+                print("[embed] icons: sheets \(icon("/sheets/y") != nil), docs differs \(icon("/docs/y") != icon("/sheets/y")), "
+                      + "other shares site icon \(icon("/other/y") == icon("/sheets/y")), unseen section uses site icon \(icon("/new/y") == icon("/sheets/y"))")
+                fflush(stdout)
+                exit(0)
+            }
+        }
+        if env["SAIL_DPR_TEST"] != nil {
+            // Pixel ratio a page sees when it loads in the background vs. on screen (Docs sizes its
+            // text canvas from it once, so a 1 there means blurry text).
+            Task { @MainActor in
+                let shown = open(URL(string: "https://example.com")!)
+                let background = makeTab(url: URL(string: "https://example.org")!, in: space)
+                space.today.append(background)
+                background.wake()
+                try? await Task.sleep(for: .seconds(4))
+                let js = "devicePixelRatio"
+                let a = try? await shown.webView?.evaluateJavaScript(js)
+                let b = try? await background.webView?.evaluateJavaScript(js)
+                print("[dpr] main screen \(NSScreen.main?.backingScaleFactor ?? 0), sharpest \(NSScreen.screens.map(\.backingScaleFactor).max() ?? 0), window \(shown.webView?.window?.backingScaleFactor ?? 0)")
+                print("[dpr] shown tab \(a ?? "-"), background tab \(b ?? "-") (in window: \(background.webView?.window != nil))")
+                select(background)
+                try? await Task.sleep(for: .seconds(2))
+                let c = try? await background.webView?.evaluateJavaScript(js)
+                print("[dpr] background tab after showing it: \(c ?? "-")")
+                fflush(stdout)
+                exit(0)
+            }
+        }
+        if let doc = env["SAIL_DOCS_TEST"].flatMap(URL.init(string:)) {
+            // Google Docs text resolution: canvas pixels per CSS pixel of its page tiles, under a few
+            // conditions, in a real window (launch with plain `open`).
+            Task { @MainActor in
+                let js = """
+                const c = document.querySelector('canvas.kix-canvas-tile-content');
+                const t = document.createElement('canvas'); t.width = 1632; t.height = 2112;
+                const g = t.getContext('2d'); g.fillStyle = '#f00'; g.fillRect(0, 0, 4, 4);
+                const gl = document.createElement('canvas').getContext('webgl2');
+                return JSON.stringify({ratio: c ? c.width / c.getBoundingClientRect().width : null,
+                  tiles: document.querySelectorAll('canvas.kix-canvas-tile-content').length,
+                  dpr: devicePixelRatio, mem: navigator.deviceMemory, cores: navigator.hardwareConcurrency,
+                  bigCanvasWorks: g.getImageData(0, 0, 1, 1).data[0] === 255, webgl2: !!gl,
+                  gpu: gl ? gl.getParameter(gl.RENDERER) : null, ua: navigator.userAgent.slice(-60)})
+                """
+                let tab = open(doc)
+                func measure(_ label: String) async {
+                    try? await Task.sleep(for: .seconds(12))
+                    let result = try? await tab.webView?.callAsyncJavaScript(js, contentWorld: .page)
+                    print("[docs] \(label): \(result ?? "nil")")
+                }
+                await measure("Sail's user agent")
                 fflush(stdout)
                 exit(0)
             }

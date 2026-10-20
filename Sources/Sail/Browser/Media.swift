@@ -10,6 +10,23 @@ enum WebKitInternals {
         unsafeBitCast(method_getImplementation(method), to: Setter.self)(object, selector, value)
     }
 
+    static func set(_ object: NSObject, _ setter: String, _ value: CGFloat) {
+        typealias Setter = @convention(c) (AnyObject, Selector, CGFloat) -> Void
+        let selector = Selector((setter))
+        guard let method = class_getInstanceMethod(type(of: object), selector) else { return }
+        unsafeBitCast(method_getImplementation(method), to: Setter.self)(object, selector, value)
+    }
+
+    /// A web view that isn't in a window yet takes its pixel density from the main display. With a
+    /// 1x external display as main and the window on the Retina screen, a page that starts loading
+    /// before it's attached sees devicePixelRatio 1, and Google Docs draws its text canvas at 1x
+    /// (pixelated) for good. Until it's in a window, use the sharpest connected display instead;
+    /// 0 hands control back to the window.
+    static func setOffscreenScale(_ webView: WKWebView, inWindow: Bool) {
+        let sharpest = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+        set(webView, "_setOverrideDeviceScaleFactor:", inWindow ? 0 : sharpest)
+    }
+
     static func get(_ object: NSObject, _ getter: String) -> Bool? {
         typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
         let selector = Selector((getter))

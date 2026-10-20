@@ -12,6 +12,11 @@ struct Settings: Codable {
     var autoPictureInPicture = true
     /// Built-in ad and tracker blocker on/off (sites can also be allowed one by one).
     var blockerEnabled = true
+    /// WebKit's cross-site tracking prevention (Safari's setting of the same name). Off, like Arc
+    /// and Chrome: with it on, sites embedded in other sites get no cookies, so embeds that need
+    /// you signed in (Google Assignments in Schoology, Docs in an LMS…) don't work. Known trackers
+    /// are still blocked by the ad and tracker blocker.
+    var preventCrossSiteTracking = false
     /// Sites where you chose "Never" when asked to save a password.
     var neverSavePasswordSites: Set<String> = []
     /// Sidebar width in points (drag its right edge to change it).
@@ -33,6 +38,8 @@ struct Settings: Codable {
         zoomLevels = try c.decodeIfPresent([String: Double].self, forKey: .zoomLevels) ?? defaults.zoomLevels
         autoPictureInPicture = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture) ?? defaults.autoPictureInPicture
         blockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .blockerEnabled) ?? defaults.blockerEnabled
+        preventCrossSiteTracking = try c.decodeIfPresent(Bool.self, forKey: .preventCrossSiteTracking)
+            ?? defaults.preventCrossSiteTracking
         neverSavePasswordSites = try c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites) ?? []
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? defaults.sidebarWidth
     }
