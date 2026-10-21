@@ -153,6 +153,12 @@ final class Tab: NSObject, Identifiable {
         removePasswordWatcher(from: webView)
         observers = []
         webView.stopLoading()
+        // WebKit keeps a released page's process running for 10–20 s, so sound would carry on
+        // after the tab is gone. Stop all media now, then close the page (as Safari does).
+        webView.pauseAllMediaPlayback()
+        webView.closeAllMediaPresentations()
+        let close = Selector(("_close"))
+        if webView.responds(to: close) { webView.perform(close) }
         webView.removeFromSuperview()
         self.webView = nil
         isLoading = false

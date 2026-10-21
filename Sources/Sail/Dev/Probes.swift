@@ -646,8 +646,13 @@ extension Browser {
             hibernator.sleepAllBackground(reason: "selftest")
             try? await Task.sleep(for: .seconds(2))
             check(videoTab.isAwake, "tab playing sound isn't put to sleep")
-            _ = try? await videoTab.webView?.callAsyncJavaScript("document.querySelector('video').pause()", contentWorld: .page)
+            // Closing a playing tab stops it at once (the page is closed, not left to wind down).
+            let closedPage = videoTab.webView
             close(videoTab)
+            try? await Task.sleep(for: .milliseconds(300))
+            let stillPlaying = try? await closedPage?.callAsyncJavaScript(
+                "return !document.querySelector('video').paused", contentWorld: .page) as? Bool
+            check(stillPlaying != true, "closing a video tab stops the video right away")
 
             saveNow()
             let reloaded = store.load()

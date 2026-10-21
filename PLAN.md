@@ -344,3 +344,7 @@ Verified: self-test all passed (adds stacked split creation, stacked → side by
 - Test runs (`SAIL_STATE_DIR`) now use throwaway website data; before, they shared the real profiles' cookies because profile IDs are fixed.
 
 Verified with `SAIL_EMBED_TEST=<port>` against a local two-site test server: framed site gets its cookies (none with `SAIL_EMBED_ITP=1`), popup reaches its opener and closes back to it, per-section icons. Self-test passes except the five window-only checks (background launch had no window).
+
+## 18. Closing a playing tab stops it at once
+
+WebKit keeps a released page's process running for 10–20 s, so a closed video tab kept playing. Putting a tab to sleep or closing it now pauses all media, closes picture-in-picture/fullscreen, and closes the page (WebKit's `_close`, as Safari does) before releasing it. Self-test: "closing a video tab stops the video right away".
