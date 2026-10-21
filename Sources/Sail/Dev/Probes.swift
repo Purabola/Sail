@@ -630,6 +630,16 @@ extension Browser {
             settings.siteAppearance = .matchSail
             applyAppearance()
             check(sawDark == true && sawLight == false, "websites follow the dark/light setting")
+            // Esc from a page ("cancel") must stop before the window, which would leave full screen.
+            if let webView = reopened.webView, webView.window != nil {
+                let base = class_getInstanceMethod(NSResponder.self, #selector(NSResponder.cancelOperation(_:)))
+                var responder = webView.nextResponder
+                while let current = responder,
+                      class_getInstanceMethod(type(of: current), #selector(NSResponder.cancelOperation(_:))) == base {
+                    responder = current.nextResponder
+                }
+                check(responder is WebViewContainer, "Esc on a page doesn't reach the window (stops at \(responder.map { "\(type(of: $0))" } ?? "nil"))")
+            }
 
             let original = space
             let created = newSpace()

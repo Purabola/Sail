@@ -64,6 +64,16 @@ extension Browser {
                   window.title != "Passwords", window.title != "Import from Arc", window.attachedSheet == nil,
                   window.sheetParent == nil, window.isMainWindow else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            // Esc twice in a row leaves full screen (like Arc). One Esc stays with the page.
+            if event.keyCode == 53, modifiers.isEmpty, !event.isARepeat, window.styleMask.contains(.fullScreen) {
+                let now = event.timestamp
+                if now - lastEscapeTime < 0.5 {
+                    lastEscapeTime = 0
+                    window.toggleFullScreen(nil)
+                    return nil
+                }
+                lastEscapeTime = now
+            }
             let key = event.charactersIgnoringModifiers ?? ""
             if let number = Int(key), (1...9).contains(number) {
                 if modifiers == .control { switchSpace(number: number); return nil }

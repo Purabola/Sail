@@ -58,6 +58,8 @@ final class Browser {
     var splitOfferTabID: UUID?
     /// Self-test only: catches print requests instead of showing the print sheet.
     @ObservationIgnored var printRequestHook: ((Tab) -> Void)?
+    /// When Esc was last pressed in a full-screen window (two in a row leave full screen).
+    @ObservationIgnored var lastEscapeTime: TimeInterval = 0
     /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.
     @ObservationIgnored let passwords = PasswordStore(
         testKeychainPath: ProcessInfo.processInfo.environment["SAIL_TEST_KEYCHAIN"])

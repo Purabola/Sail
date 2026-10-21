@@ -215,6 +215,11 @@ final class WebViewContainer: NSView {
         if !modifiers.isEmpty, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
     }
     override func keyUp(with event: NSEvent) {}
+    // Esc in a page arrives here as "cancel" when the page doesn't consume the key itself (games
+    // often just listen for it). Passed on, it reaches the window, and a full-screen window leaves
+    // full screen. So one Esc stays with the page; Esc twice in a row leaves full screen (like Arc,
+    // see installShortcutMonitor). Video full screen is WebKit's own and still exits on Esc.
+    override func cancelOperation(_ sender: Any?) {}
 
     @objc private func otherHolderLeft(_ note: Notification) {
         guard window != nil, let released = note.object as? WKWebView, released === webView,
