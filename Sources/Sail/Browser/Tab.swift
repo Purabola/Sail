@@ -134,6 +134,7 @@ final class Tab: NSObject, Identifiable {
 
     private func makeWebView(configuration: WKWebViewConfiguration) {
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.appearance = browser?.siteAppearance
         WebKitInternals.setOffscreenScale(webView, inWindow: false)
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true

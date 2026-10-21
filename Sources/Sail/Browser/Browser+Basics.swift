@@ -97,6 +97,35 @@ extension Browser {
 
     // MARK: Print
 
+    // MARK: Appearance
+
+    /// Applies Settings → Appearance to Sail's windows and to every open page.
+    func applyAppearance() {
+        NSApp.appearance = switch settings.appearance {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+        for tab in allTabs { tab.webView?.appearance = siteAppearance }
+    }
+
+    /// For a page's web view: nil follows Sail's own look.
+    var siteAppearance: NSAppearance? {
+        switch settings.siteAppearance {
+        case .matchSail: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// View → Toggle Dark Mode: flips Sail (and pages that match it) between light and dark.
+    func toggleDarkMode() {
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        settings.appearance = isDark ? .light : .dark
+        applyAppearance()
+        markDirty()
+    }
+
     // MARK: Print and PDF
 
     /// ⌘P: the macOS print sheet for the page you're looking at. Its PDF menu also saves a PDF.

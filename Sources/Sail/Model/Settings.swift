@@ -17,6 +17,9 @@ struct Settings: Codable {
     /// you signed in (Google Assignments in Schoology, Docs in an LMS…) don't work. Known trackers
     /// are still blocked by the ad and tracker blocker.
     var preventCrossSiteTracking = false
+    /// Light or dark for Sail itself, and separately for web pages (sites with a dark theme use it).
+    var appearance = Appearance.system
+    var siteAppearance = SiteAppearance.matchSail
     /// Sites where you chose "Never" when asked to save a password.
     var neverSavePasswordSites: Set<String> = []
     /// Sidebar width in points (drag its right edge to change it).
@@ -40,9 +43,23 @@ struct Settings: Codable {
         blockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .blockerEnabled) ?? defaults.blockerEnabled
         preventCrossSiteTracking = try c.decodeIfPresent(Bool.self, forKey: .preventCrossSiteTracking)
             ?? defaults.preventCrossSiteTracking
+        appearance = try c.decodeIfPresent(Appearance.self, forKey: .appearance) ?? defaults.appearance
+        siteAppearance = try c.decodeIfPresent(SiteAppearance.self, forKey: .siteAppearance) ?? defaults.siteAppearance
         neverSavePasswordSites = try c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites) ?? []
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? defaults.sidebarWidth
     }
+}
+
+enum Appearance: String, Codable, CaseIterable {
+    case system, light, dark
+    var name: String { switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" } }
+}
+
+/// What web pages are told (prefers-color-scheme). Sites without a dark theme stay as they are:
+/// forcing them dark costs CPU on every page and breaks some sites.
+enum SiteAppearance: String, Codable, CaseIterable {
+    case matchSail, light, dark
+    var name: String { switch self { case .matchSail: "Match Sail"; case .light: "Light"; case .dark: "Dark" } }
 }
 
 /// How long an unopened Today tab lives before it moves to the Archive.

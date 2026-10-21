@@ -123,6 +123,7 @@ final class Browser {
         archive = isBenchmark ? [] : store.loadArchive()
         startArchiving()
         commandModel.engine = { [unowned self] in settings.searchEngine }
+        DispatchQueue.main.async { [weak self] in self?.applyAppearance() }  // NSApp exists by then
         blocker.onChange = { [unowned self] in
             blockerRevision += 1
             for tab in allTabs {

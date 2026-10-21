@@ -7,6 +7,15 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Sail", selection: appearanceSetting(\.appearance)) {
+                    ForEach(Appearance.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                Picker("Websites", selection: appearanceSetting(\.siteAppearance)) {
+                    ForEach(SiteAppearance.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+            }
+
             Section("Browsing") {
                 Picker("Search engine", selection: setting(\.searchEngineID)) {
                     ForEach(SearchEngine.all, id: \.id) { engine in Text(engine.name).tag(engine.id) }
@@ -121,6 +130,15 @@ struct SettingsView: View {
     }
 
     /// A binding into `browser.settings` that also saves the change.
+    private func appearanceSetting<Value>(_ keyPath: WritableKeyPath<Settings, Value>) -> Binding<Value> {
+        Binding(get: { browser.settings[keyPath: keyPath] },
+                set: { value in
+                    browser.settings[keyPath: keyPath] = value
+                    browser.applyAppearance()
+                    browser.markDirty()
+                })
+    }
+
     private func setting<Value>(_ keyPath: WritableKeyPath<Settings, Value>) -> Binding<Value> {
         Binding(get: { browser.settings[keyPath: keyPath] },
                 set: { value in

@@ -173,6 +173,7 @@ extension Browser {
             action("Edit Space", "slider.horizontal.3") { [unowned self] in editingSpaceID = space.id },
             action("New Folder", "folder.badge.plus") { [unowned self] in newFolder() },
             action("Toggle Sidebar", "sidebar.left") { [unowned self] in sidebarVisible.toggle() },
+            action("Toggle Dark Mode", "circle.lefthalf.filled") { [unowned self] in toggleDarkMode() },
             action("Add Split View", "rectangle.split.2x1") { [unowned self] in startSplit() },
             action("Reopen Closed Tab", "arrow.uturn.backward") { [unowned self] in reopenClosedTab() },
         ]

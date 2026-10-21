@@ -618,6 +618,18 @@ extension Browser {
             check(settings.zoomLevels["en.wikipedia.org"] == 1.1 && reopened.webView?.pageZoom == 1.1, "zoom remembered per site")
             zoom(step: 0)
             check(settings.zoomLevels["en.wikipedia.org"] == nil, "zoom reset")
+            let darkQuery = "return matchMedia('(prefers-color-scheme: dark)').matches"
+            settings.siteAppearance = .dark
+            applyAppearance()
+            try? await Task.sleep(for: .milliseconds(500))
+            let sawDark = try? await reopened.webView?.callAsyncJavaScript(darkQuery, contentWorld: .page) as? Bool
+            settings.siteAppearance = .light
+            applyAppearance()
+            try? await Task.sleep(for: .milliseconds(500))
+            let sawLight = try? await reopened.webView?.callAsyncJavaScript(darkQuery, contentWorld: .page) as? Bool
+            settings.siteAppearance = .matchSail
+            applyAppearance()
+            check(sawDark == true && sawLight == false, "websites follow the dark/light setting")
 
             let original = space
             let created = newSpace()

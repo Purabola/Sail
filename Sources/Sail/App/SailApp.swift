@@ -83,6 +83,8 @@ struct SailApp: App {
                 Button("Actual Size") { browser.zoom(step: 0) }
                     .keyboardShortcut("0")
                 Divider()
+                Button("Toggle Dark Mode") { browser.toggleDarkMode() }
+                Divider()
             }
             CommandMenu("Tabs") {
                 Button("Pin / Unpin Tab") { if let tab = browser.selectedTab { browser.togglePin(tab) } }

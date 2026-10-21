@@ -363,3 +363,13 @@ school-portal.example signs in with a popup: `school-portal.example/oauth` → `
 - window.print() from a page opens the print sheet (only for a tab on screen).
 - WebKit's own pagination is left alone: setting `.fit` pagination gave blank pages. Printing only runs as a sheet on a web view in a window: outside a window, or with a blocking `run()`, WebKit paginates forever (a test produced a million-page PDF).
 - `SAIL_PRINT_TEST=<dir>` exports several sites and checks window.print() (needs a foreground launch).
+
+## 21. Appearance
+
+Settings → Appearance: Sail (System / Light / Dark) and Websites (Match Sail / Light / Dark), plus View → Toggle Dark Mode and "Toggle Dark Mode" in the command bar. Websites get the choice as `prefers-color-scheme` (per web view `appearance`), so sites with a dark theme switch; sites without one aren't forced dark (that costs CPU on every page and breaks layouts). Self-test: "websites follow the dark/light setting".
+
+## 22. Energy logging (real use, hours)
+
+`scripts/energy-log.swift` (build: `swiftc -O scripts/energy-log.swift -o build/energy-log`; run: `build/energy-log <hours> <seconds> <out.jsonl>`) samples every process each interval and adds it to the browser responsible for it (Sail's WebKit page/network/GPU processes count as Sail; Arc, Chrome, Safari… likewise): kernel energy counter (`ri_energy_nj`, what Activity Monitor's Energy tab is based on), CPU time, memory footprint. Per-process deltas, so processes that exit between samples still count. Also the whole Mac's battery draw (voltage × current), charge and the frontmost app.
+
+`python3 scripts/energy-report.py <log>`: per app overall / in front / background — average W, Wh, battery % per hour, share of the Mac's draw, CPU %, memory; plus a Sail-vs-other-browser line once each has been in front ≥ 10 min. Per-app energy covers the app's own processing; the screen and radios are shared and only in the whole-Mac figure.
