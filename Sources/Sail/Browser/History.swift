@@ -24,8 +24,11 @@ final class History {
         self.enabled = enabled
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        if enabled, let data = try? Data(contentsOf: fileURL),
-           let list = try? decoder.decode([Entry].self, from: data) {
+        if enabled, let data = try? Data(contentsOf: fileURL) {
+            guard let list = try? decoder.decode([Entry].self, from: data) else {
+                Store.setAside(fileURL)  // the next save would otherwise erase it
+                return
+            }
             let cutoff = Date.now.addingTimeInterval(-Self.maxAge)
             for entry in list where entry.lastVisit > cutoff {
                 entries[entry.url.absoluteString] = entry

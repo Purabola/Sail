@@ -60,6 +60,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var makeConfiguration: () -> WKWebViewConfiguration
     /// The tab whose page opened this one with window.open (sign-in popups and the like).
     @ObservationIgnored weak var opener: Tab?
+    /// A domain typed without "https://": if https can't connect, load it over http instead.
+    @ObservationIgnored var httpFallbackHost: String?
 
     init(record: TabRecord, browser: Browser, makeConfiguration: @escaping () -> WKWebViewConfiguration) {
         id = record.id
@@ -115,9 +117,18 @@ final class Tab: NSObject, Identifiable {
         if let savedState {
             webView?.interactionState = savedState
         } else if let url {
-            webView?.load(URLRequest(url: url))
+            Self.load(url, in: webView)
         }
         savedState = nil
+    }
+
+    /// A local file gets read access to its folder (for its images, scripts and styles).
+    private static func load(_ url: URL, in webView: WKWebView?) {
+        if url.isFileURL {
+            webView?.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        } else {
+            webView?.load(URLRequest(url: url))
+        }
     }
 
     /// A page opened this tab with window.open. WebKit supplies the configuration, which links the
@@ -135,6 +146,9 @@ final class Tab: NSObject, Identifiable {
     private func makeWebView(configuration: WKWebViewConfiguration) {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.appearance = browser?.siteAppearance
+        // Right-click → Inspect Element, and Safari's Develop menu. Costs nothing until opened.
+        webView.isInspectable = true
+        WebKitInternals.set(configuration.preferences, "_setDeveloperExtrasEnabled:", true)
         WebKitInternals.setOffscreenScale(webView, inWindow: false)
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
@@ -171,7 +185,7 @@ final class Tab: NSObject, Identifiable {
             savedState = nil
             wake()
         } else {
-            webView?.load(URLRequest(url: url))
+            Self.load(url, in: webView)
         }
     }
 

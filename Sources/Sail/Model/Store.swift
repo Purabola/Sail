@@ -1,14 +1,21 @@
 import Foundation
 
 /// Reads and writes Sail's single save file, `state.json`.
-/// Saves are debounced: many changes in a row produce one write a second later.
+/// Saves are throttled: a change is written at most a second later, however many follow it
+/// (a page whose title ticks every second can't hold saving off). Encoding and writing happen
+/// off the main thread, one at a time. `state.previous.json` is the last file that loaded fine.
 @MainActor
 final class Store {
     /// `~/Library/Application Support/Sail`, or `SAIL_STATE_DIR` (used by the benchmark so it
     /// never touches your real tabs).
     let directory: URL
     private var stateURL: URL { directory.appendingPathComponent("state.json") }
+    private var previousURL: URL { directory.appendingPathComponent("state.previous.json") }
     private var pendingSave: Task<Void, Never>?
+    private let writer = DispatchQueue(label: "sail.store.writer")
+    /// Set when state.json existed but couldn't be read, and neither could the previous copy:
+    /// Sail starts with defaults and says where the unreadable file was kept.
+    private(set) var unreadableBackup: URL?
 
     init() {
         if let custom = ProcessInfo.processInfo.environment["SAIL_STATE_DIR"] {
@@ -21,32 +28,60 @@ final class Store {
     }
 
     func load() -> SavedState? {
-        guard let data = try? Data(contentsOf: stateURL) else { return nil }
+        guard FileManager.default.fileExists(atPath: stateURL.path) else { return nil }  // first launch
         do {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(SavedState.self, from: data)
+            let state = try decode(Data(contentsOf: stateURL))
+            // This one is good: keep it as the fallback for next time.
+            try? FileManager.default.removeItem(at: previousURL)
+            try? FileManager.default.copyItem(at: stateURL, to: previousURL)
+            return state
         } catch {
-            // Keep the unreadable file for inspection instead of silently overwriting it.
-            let backup = directory.appendingPathComponent("state.unreadable-\(Int(Date().timeIntervalSince1970)).json")
-            try? FileManager.default.copyItem(at: stateURL, to: backup)
-            print("[store] could not read state.json (\(error)); saved a copy as \(backup.lastPathComponent)")
+            // Keep the unreadable file for inspection, then fall back to the last good one.
+            let backup = Self.setAside(stateURL)
+            print("[store] could not read state.json (\(error)); kept it as \(backup?.lastPathComponent ?? "-")")
+            if let data = try? Data(contentsOf: previousURL), let state = try? decode(data) {
+                print("[store] using state.previous.json")
+                return state
+            }
+            unreadableBackup = backup
             return nil
         }
     }
 
+    private func decode(_ data: Data) throws -> SavedState {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(SavedState.self, from: data)
+    }
+
+    /// Copies a file that couldn't be read next to it (`name.unreadable-<time>.json`), so it isn't
+    /// lost when the next save overwrites it.
+    @discardableResult
+    nonisolated static func setAside(_ url: URL) -> URL? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let name = url.deletingPathExtension().lastPathComponent
+        let backup = url.deletingLastPathComponent()
+            .appendingPathComponent("\(name).unreadable-\(Int(Date().timeIntervalSince1970)).json")
+        try? FileManager.default.copyItem(at: url, to: backup)
+        return backup
+    }
+
     func scheduleSave(_ snapshot: @escaping @MainActor () -> SavedState) {
-        pendingSave?.cancel()
+        guard pendingSave == nil else { return }  // the pending save takes its snapshot when it runs
         pendingSave = Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
+            pendingSave = nil
             guard !Task.isCancelled else { return }
-            self.write(snapshot())
+            write(snapshot())
         }
     }
 
+    /// On quit: write now and wait for it.
     func saveNow(_ state: SavedState) {
         pendingSave?.cancel()
+        pendingSave = nil
         write(state)
+        writer.sync {}
     }
 
     // The archive lives in its own file so the frequent state.json saves stay small.
@@ -56,7 +91,13 @@ final class Store {
         guard let data = try? Data(contentsOf: archiveURL) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([ArchiveEntry].self, from: data)) ?? []
+        do {
+            return try decoder.decode([ArchiveEntry].self, from: data)
+        } catch {
+            Self.setAside(archiveURL)  // the next archive save would otherwise erase it
+            print("[store] could not read archive.json (\(error)); kept a copy")
+            return []
+        }
     }
 
     func saveArchive(_ entries: [ArchiveEntry]) {
@@ -70,13 +111,16 @@ final class Store {
     }
 
     private func write(_ state: SavedState) {
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoder.dateEncodingStrategy = .iso8601
-            try encoder.encode(state).write(to: stateURL, options: .atomic)
-        } catch {
-            print("[store] save failed: \(error)")
+        let url = stateURL
+        nonisolated(unsafe) let state = state
+        writer.async {
+            do {
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                try encoder.encode(state).write(to: url, options: .atomic)
+            } catch {
+                print("[store] save failed: \(error)")
+            }
         }
     }
 }

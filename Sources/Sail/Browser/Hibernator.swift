@@ -4,7 +4,8 @@ import WebKit
 /// Puts background tabs to sleep so their page processes are freed:
 /// - after `settings.sleepAfterMinutes` off screen (checked once a minute), and
 /// - immediately for every background tab when macOS reports memory pressure.
-/// Tabs on screen or playing audio/video are never put to sleep.
+/// Tabs on screen or playing audio/video are never put to sleep, nor are tabs with text you've
+/// typed and not sent, or a sign-in popup and the page that opened it.
 @MainActor
 final class Hibernator {
     private unowned let browser: Browser
@@ -45,7 +46,7 @@ final class Hibernator {
 
     private func sleepUnlessPlaying(_ tab: Tab) {
         Task { @MainActor in
-            guard let webView = tab.webView, await !Self.isInUse(tab, webView) else { return }
+            guard let webView = tab.webView, await !isInUse(tab, webView) else { return }
             // It may have come on screen while we were checking.
             guard !browser.visibleTabs.contains(where: { $0 === tab }) else { return }
             tab.sleep()
@@ -55,9 +56,15 @@ final class Hibernator {
     /// True for a call (camera/mic on) or sound you can hear. Muted autoplay videos (ads, previews)
     /// don't count, otherwise most news and video sites would never sleep. `tab.isAudible` comes from
     /// the media script in every frame (including embedded players); the check below is a fallback.
-    private static func isInUse(_ tab: Tab, _ webView: WKWebView) async -> Bool {
+    private func isInUse(_ tab: Tab, _ webView: WKWebView) async -> Bool {
         if webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none { return true }
         if tab.isAudible { return true }
+        // A sign-in popup reports back to the page that opened it: closing either breaks it.
+        if browser.allTabs.contains(where: { $0.isAwake && $0.opener === tab }) { return true }
+        if let opener = tab.opener, opener.isAwake { return true }
+        if (try? await webView.callAsyncJavaScript(Self.hasDraft, contentWorld: .defaultClient)) as? Bool == true {
+            return true
+        }
         guard await webView.requestMediaPlaybackState() == .playing else { return false }
         let script = """
         return [...document.querySelectorAll('video, audio')]
@@ -66,4 +73,22 @@ final class Hibernator {
         let audible = try? await webView.callAsyncJavaScript(script, contentWorld: .defaultClient)
         return (audible as? Bool) ?? false
     }
+
+    /// Notes the fields and editable areas you type into (only real typing: a page filling in
+    /// fields itself doesn't count). Runs in Sail's own script world, invisible to the page.
+    static let draftWatcher = WKUserScript(source: """
+        window.__sailTyped = new Set();
+        addEventListener('input', e => {
+          if (!e.isTrusted) return;
+          const el = e.target.closest && (e.target.closest('[contenteditable]') || e.target);
+          if (el && el.type !== 'password' && el.type !== 'search') window.__sailTyped.add(el);
+        }, true);
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient)
+
+    /// True while the page has text you typed and haven't sent (sending usually clears the field
+    /// or removes it from the page).
+    private static let hasDraft = """
+        return [...(window.__sailTyped || [])].some(e =>
+          e.isConnected && ('value' in e ? e.value : e.innerText).trim().length > 0);
+        """
 }

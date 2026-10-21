@@ -35,36 +35,51 @@ struct Settings: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = Settings()
-        sleepAfterMinutes = try c.decodeIfPresent(Int.self, forKey: .sleepAfterMinutes) ?? defaults.sleepAfterMinutes
-        defaultArchive = try c.decodeIfPresent(ArchiveInterval.self, forKey: .defaultArchive) ?? defaults.defaultArchive
-        searchEngineID = try c.decodeIfPresent(String.self, forKey: .searchEngineID) ?? defaults.searchEngineID
-        zoomLevels = try c.decodeIfPresent([String: Double].self, forKey: .zoomLevels) ?? defaults.zoomLevels
-        autoPictureInPicture = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture) ?? defaults.autoPictureInPicture
-        blockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .blockerEnabled) ?? defaults.blockerEnabled
-        preventCrossSiteTracking = try c.decodeIfPresent(Bool.self, forKey: .preventCrossSiteTracking)
+        sleepAfterMinutes = (try? c.decodeIfPresent(Int.self, forKey: .sleepAfterMinutes)) ?? defaults.sleepAfterMinutes
+        defaultArchive = (try? c.decodeIfPresent(ArchiveInterval.self, forKey: .defaultArchive)) ?? defaults.defaultArchive
+        searchEngineID = (try? c.decodeIfPresent(String.self, forKey: .searchEngineID)) ?? defaults.searchEngineID
+        zoomLevels = (try? c.decodeIfPresent([String: Double].self, forKey: .zoomLevels)) ?? defaults.zoomLevels
+        autoPictureInPicture = (try? c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture)) ?? defaults.autoPictureInPicture
+        blockerEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .blockerEnabled)) ?? defaults.blockerEnabled
+        preventCrossSiteTracking = (try? c.decodeIfPresent(Bool.self, forKey: .preventCrossSiteTracking))
             ?? defaults.preventCrossSiteTracking
-        appearance = try c.decodeIfPresent(Appearance.self, forKey: .appearance) ?? defaults.appearance
-        siteAppearance = try c.decodeIfPresent(SiteAppearance.self, forKey: .siteAppearance) ?? defaults.siteAppearance
-        neverSavePasswordSites = try c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites) ?? []
-        sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? defaults.sidebarWidth
+        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? defaults.appearance
+        siteAppearance = (try? c.decodeIfPresent(SiteAppearance.self, forKey: .siteAppearance)) ?? defaults.siteAppearance
+        neverSavePasswordSites = (try? c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites)) ?? []
+        sidebarWidth = (try? c.decodeIfPresent(Double.self, forKey: .sidebarWidth)) ?? defaults.sidebarWidth
     }
 }
 
-enum Appearance: String, Codable, CaseIterable {
+/// Saved enums decode leniently: a value this build doesn't know (written by a newer or older
+/// Sail) becomes the default instead of making the whole save file unreadable.
+protocol LenientEnum: RawRepresentable<String>, Decodable {
+    static var fallback: Self { get }
+}
+
+extension LenientEnum {
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? Self.fallback
+    }
+}
+
+enum Appearance: String, Codable, CaseIterable, LenientEnum {
     case system, light, dark
+    static let fallback = Appearance.system
     var name: String { switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" } }
 }
 
 /// What web pages are told (prefers-color-scheme). Sites without a dark theme stay as they are:
 /// forcing them dark costs CPU on every page and breaks some sites.
-enum SiteAppearance: String, Codable, CaseIterable {
+enum SiteAppearance: String, Codable, CaseIterable, LenientEnum {
     case matchSail, light, dark
+    static let fallback = SiteAppearance.matchSail
     var name: String { switch self { case .matchSail: "Match Sail"; case .light: "Light"; case .dark: "Dark" } }
 }
 
 /// How long an unopened Today tab lives before it moves to the Archive.
-enum ArchiveInterval: String, Codable, CaseIterable {
+enum ArchiveInterval: String, Codable, CaseIterable, LenientEnum {
     case hours12, hours24, days7, days30, never
+    static let fallback = ArchiveInterval.hours12
 
     var seconds: TimeInterval? {
         switch self {

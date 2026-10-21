@@ -82,7 +82,10 @@ enum Passwords {
             guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
             // The sending frame's site, from WebKit itself (pages can't fake this).
             let frame = message.frameInfo
-            guard let site = PasswordStore.site(for: URL(string: "https://\(frame.securityOrigin.host)")) else { return }
+            let origin = frame.securityOrigin
+            guard PasswordStore.allowsPasswords(scheme: origin.protocol, host: origin.host) else { return }
+            let port = origin.port == 0 ? "" : ":\(origin.port)"
+            guard let site = PasswordStore.site(for: URL(string: "\(origin.protocol)://\(origin.host)\(port)")) else { return }
             let username = body["username"] as? String ?? ""
             let password = body["password"] as? String ?? ""
             MainActor.assumeIsolated {

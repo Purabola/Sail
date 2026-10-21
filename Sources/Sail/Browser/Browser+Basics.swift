@@ -126,6 +126,16 @@ extension Browser {
         markDirty()
     }
 
+    // MARK: Web Inspector
+
+    /// ⌥⌘I: WebKit's Web Inspector for the page you're looking at.
+    func showWebInspector() {
+        guard let webView = selectedTab?.webView,
+              let inspector = webView.perform(Selector(("_inspector")))?.takeUnretainedValue() as? NSObject else { return }
+        let show = Selector(("show"))
+        if inspector.responds(to: show) { inspector.perform(show) }
+    }
+
     // MARK: Print and PDF
 
     /// ⌘P: the macOS print sheet for the page you're looking at. Its PDF menu also saves a PDF.

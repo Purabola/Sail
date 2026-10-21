@@ -60,9 +60,8 @@ extension Browser {
     func installShortcutMonitor() {
         guard shortcutMonitor == nil else { return }
         shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let window = event.window, window.title != "Archive", window.title != "History",
-                  window.title != "Passwords", window.title != "Import from Arc", window.attachedSheet == nil,
-                  window.sheetParent == nil, window.isMainWindow else { return event }
+            guard let self, let window = event.window, window.isBrowserWindow, window.attachedSheet == nil,
+                  window.isMainWindow else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
             // Esc twice in a row leaves full screen (like Arc). One Esc stays with the page.
             if event.keyCode == 53, modifiers.isEmpty, !event.isARepeat, window.styleMask.contains(.fullScreen) {

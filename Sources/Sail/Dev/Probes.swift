@@ -787,6 +787,42 @@ extension Browser {
             check(store.loadArchive().count == archive.count && !archive.isEmpty, "archive saved")
             check(savedSpace?.today.first { $0.id == first.id }?.interactionState != nil, "tab history saved")
             check(resolve("sail boats")?.host() == "www.google.com", "search goes to Google")
+            check(resolve("localhost:3000")?.absoluteString == "http://localhost:3000"
+                  && resolve("192.168.1.1")?.absoluteString == "http://192.168.1.1"
+                  && resolve("myserver:8080/x")?.absoluteString == "http://myserver:8080/x"
+                  && resolve("example.com/a")?.absoluteString == "https://example.com/a"
+                  && resolve("3.14")?.host() == "www.google.com" && resolve("note:this")?.host() == "www.google.com"
+                  && resolve("~")?.host() == "www.google.com" && resolve("/tmp")?.isFileURL == true,
+                  "address bar: localhost/IPs over http, domains over https, everything else searches")
+            check(PasswordStore.allowsPasswords(scheme: "https", host: "a.com")
+                  && !PasswordStore.allowsPasswords(scheme: "http", host: "a.com")
+                  && PasswordStore.allowsPasswords(scheme: "http", host: "localhost")
+                  && PasswordStore.site(for: URL(string: "http://localhost:3000")) == "localhost:3000"
+                  && PasswordStore.site(for: URL(string: "https://www.a.com")) == "a.com",
+                  "passwords only on https (or localhost), per port")
+            let oddSettings = try? JSONDecoder().decode(Settings.self, from: Data(#"{"appearance":"purple","sleepAfterMinutes":"x","blockerEnabled":false}"#.utf8))
+            check(oddSettings?.appearance == .system && oddSettings?.sleepAfterMinutes == 30 && oddSettings?.blockerEnabled == false,
+                  "an unknown saved value falls back to its default instead of losing the save file")
+            // Changes every 200 ms for 2.5 s: a save must still land (it used to wait for a quiet second).
+            let stateFile = store.directory.appendingPathComponent("state.json")
+            let savedBefore = (try? FileManager.default.attributesOfItem(atPath: stateFile.path)[.modificationDate] as? Date) ?? .distantPast
+            for _ in 0..<12 {
+                markDirty()
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            let savedAfter = (try? FileManager.default.attributesOfItem(atPath: stateFile.path)[.modificationDate] as? Date) ?? .distantPast
+            check(savedAfter > savedBefore, "saving isn't held off by a stream of changes")
+            // A page with an open sign-in popup isn't put to sleep while the popup is in use.
+            let signInPage = open(URL(string: "https://example.com/signin")!)
+            try? await Task.sleep(for: .seconds(2))
+            let signInPopup = open(URL(string: "https://example.org/popup")!)
+            signInPopup.opener = signInPage
+            try? await Task.sleep(for: .seconds(2))
+            hibernator.sleepAllBackground(reason: "self-test")
+            try? await Task.sleep(for: .seconds(2))
+            check(signInPage.isAwake, "a page with an open sign-in popup isn't put to sleep")
+            close(signInPopup)
+            close(signInPage)
             let site = URL(string: "https://example.com/page")!
             blocker.setAllowed(true, for: site)
             check(blocker.isAllowed(URL(string: "https://www.example.com/other")), "turn blocking off for a site")

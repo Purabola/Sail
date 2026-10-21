@@ -156,6 +156,7 @@ extension Tab {
         let controller = webView.configuration.userContentController
         mediaBridge.tab = self
         controller.addUserScript(Media.script)
+        controller.addUserScript(Hibernator.draftWatcher)
         controller.add(mediaBridge, contentWorld: .defaultClient, name: Media.handlerName)
         linkBridge.tab = self
         controller.addUserScript(Media.linkScript)

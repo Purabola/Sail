@@ -125,7 +125,13 @@ final class Browser {
         archive = isBenchmark ? [] : store.loadArchive()
         startArchiving()
         commandModel.engine = { [unowned self] in settings.searchEngine }
-        DispatchQueue.main.async { [weak self] in self?.applyAppearance() }  // NSApp exists by then
+        DispatchQueue.main.async { [weak self] in
+            self?.applyAppearance()  // NSApp exists by then
+            // One browser window: no "Show Tab Bar" / "+" making a second window that would fight
+            // the first over the same pages.
+            NSWindow.allowsAutomaticWindowTabbing = false
+            if let backup = self?.store.unreadableBackup { Self.reportUnreadableState(backup) }
+        }
         blocker.onChange = { [unowned self] in
             blockerRevision += 1
             for tab in allTabs {
@@ -214,13 +220,18 @@ final class Browser {
 
     func submit(_ input: String) {
         guard let url = resolve(input) else { return }
-        if commandBar == .editCurrent, let tab = selectedTab {
-            tab.load(url)
+        let tab: Tab
+        if commandBar == .editCurrent, let current = selectedTab {
+            current.load(url)
+            tab = current
         } else if commandBar == .split, let base = splitBase {
-            addToSplit(open(url), alongside: base)
+            tab = open(url)
+            addToSplit(tab, alongside: base)
         } else {
-            open(url)
+            tab = open(url)
         }
+        // A typed domain without "https://": retry over http if https can't connect.
+        if url.scheme == "https", !input.contains("://") { tab.httpFallbackHost = url.host() }
         commandBar = nil
     }
 
@@ -309,15 +320,62 @@ final class Browser {
         markDirty()
     }
 
+    /// The save file (and its previous copy) couldn't be read, so Sail started fresh. Say so,
+    /// and where the old file is, instead of quietly showing empty Spaces.
+    private static func reportUnreadableState(_ backup: URL) {
+        let alert = NSAlert()
+        alert.messageText = "Sail couldn't read its saved tabs"
+        alert.informativeText = "Sail started with empty Spaces. The unreadable file was kept as \(backup.lastPathComponent)."
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Show File")
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([backup])
+        }
+    }
+
     // MARK: Search
 
-    /// Turns what the user typed into a URL: a full URL, a bare domain, or a search.
+    /// Turns what the user typed into a URL: an address, or a search.
     func resolve(_ input: String) -> URL? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
-        if text.contains("://"), let url = URL(string: text) { return url }
-        if !text.contains(" "), text.contains("."), let url = URL(string: "https://" + text) { return url }
-        return settings.searchEngine.searchURL(for: text)
+        return Self.address(from: text) ?? settings.searchEngine.searchURL(for: text)
+    }
+
+    /// What the user typed, if it's an address rather than a search:
+    /// - a full URL ("https://…", "about:blank"), or a file path ("/Users/…", "~/…") that exists;
+    /// - local addresses over http, like other browsers: localhost, IP addresses, "name:port";
+    /// - other domains over https ("example.com/page"); if https can't connect, the tab retries
+    ///   with http once (see `Tab.httpFallbackHost`).
+    nonisolated static func address(from text: String) -> URL? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.contains(" ") else { return nil }
+        if text.contains("://") { return URL(string: text) }
+        if text.lowercased().hasPrefix("about:") { return URL(string: text) }
+        if text.hasPrefix("/") || text.hasPrefix("~/") {
+            let path = (text as NSString).expandingTildeInPath
+            return FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
+        }
+        let hostAndPort = String(text.prefix { $0 != "/" && $0 != "?" && $0 != "#" })
+        var host = hostAndPort.lowercased()
+        var hasPort = false
+        if host.hasPrefix("[") {
+            return URL(string: "http://" + text)  // IPv6
+        }
+        if let colon = host.lastIndex(of: ":") {
+            guard Int(host[host.index(after: colon)...]) != nil else { return nil }  // "note:this" is a search
+            host = String(host[..<colon])
+            hasPort = true
+        }
+        let isIPv4 = host.split(separator: ".").count == 4 && host.split(separator: ".").allSatisfy { UInt8($0) != nil }
+        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") || isIPv4
+            || (hasPort && !host.isEmpty && !host.contains(".")) {
+            return URL(string: "http://" + text)
+        }
+        // A domain: a dot, and a top-level part made of letters ("example.com", not "3.14").
+        guard host.contains("."), let tld = host.split(separator: ".").last,
+              tld.count >= 2, tld.allSatisfy(\.isLetter) else { return nil }
+        return URL(string: "https://" + text)
     }
 
     // MARK: Saving

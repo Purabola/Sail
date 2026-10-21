@@ -39,8 +39,9 @@ struct SplitRecord: Codable {
 /// Four panes can be four columns or a 2×2 grid; two or three panes are always columns.
 /// How a split's panes are arranged: side by side, stacked, or (four panes) a 2×2 grid.
 /// The sidebar mirrors it: side by side shows the tabs next to each other in one row.
-enum SplitLayout: String, Codable {
+enum SplitLayout: String, Codable, LenientEnum {
     case columns, rows, grid
+    static let fallback = SplitLayout.columns
 
     /// A grid needs exactly four panes; otherwise it shows as columns.
     func effective(paneCount: Int) -> SplitLayout {

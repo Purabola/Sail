@@ -32,7 +32,16 @@ final class PasswordStore {
     /// domain share passwords.
     static func site(for url: URL?) -> String? {
         guard let host = url?.host()?.lowercased(), !host.isEmpty else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        // A non-standard port is a different site (each localhost dev server has its own logins).
+        if let port = url?.port, port != 443, port != 80 { return "\(site):\(port)" }
+        return site
+    }
+
+    /// Passwords are only filled into and saved from https pages (a plain-http page would send
+    /// them unencrypted), except local dev servers, which never leave this Mac.
+    static func allowsPasswords(scheme: String, host: String) -> Bool {
+        scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host.lowercased()))
     }
 
     private func baseQuery() -> [String: Any] {

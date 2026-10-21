@@ -267,7 +267,7 @@ enum SpaceSwipe {
     private static func isOverSidebar(_ event: NSEvent, _ browser: Browser) -> Bool {
         // Only the browser window (not the Archive window or a sheet).
         guard browser.sidebarVisible || browser.sidebarPeek, let window = event.window,
-              window.title != "Archive", window.attachedSheet == nil, window.sheetParent == nil,
+              window.isBrowserWindow, window.attachedSheet == nil,
               let height = window.contentView?.bounds.height else { return false }
         // AppKit measures from the bottom of the window, SwiftUI from the top.
         let point = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)

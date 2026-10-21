@@ -1,6 +1,13 @@
 import SwiftUI
 import AppKit
 
+extension NSWindow {
+    /// The browser window (not Settings, History, Passwords, Archive, Import or a sheet). Set by
+    /// TitleBarArea, which only exists in the browser window.
+    @MainActor static weak var browser: NSWindow?
+    @MainActor var isBrowserWindow: Bool { self === NSWindow.browser }
+}
+
 /// Stands in for the hidden title bar in empty spots at the top of the window: drag to move the
 /// window, double-click to do what System Settings says ("Double-click a window's title bar to"):
 /// Fill (the default here), Zoom, Minimize, or nothing.
@@ -12,6 +19,11 @@ struct TitleBarArea: NSViewRepresentable {
         /// Window frames from before "Fill", so a second double-click puts the window back.
         private static var framesBeforeFill: [Int: NSRect] = [:]
 
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { NSWindow.browser = window }
+        }
+
         override func mouseDown(with event: NSEvent) {
             guard let window else { return }
             if event.clickCount == 2 {
@@ -22,6 +34,7 @@ struct TitleBarArea: NSViewRepresentable {
         }
 
         static func titleBarDoubleClick(_ window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
             switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
             case "Minimize": window.miniaturize(nil)
             case "None": break

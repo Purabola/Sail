@@ -377,3 +377,16 @@ Settings → Appearance: Sail (System / Light / Dark) and Websites (Match Sail /
 ## 23. Esc on a page doesn't leave full screen
 
 When a page doesn't consume Esc (games often just listen for it), WebKit passes it on as `cancelOperation:`, which reached NSWindow — and a full-screen window leaves full screen on that. WebViewContainer now stops `cancelOperation:`, so one Esc stays with the page; Esc twice within 0.5 s leaves full screen (like Arc; caught in the key monitor before the page, so it works even when the page consumes Esc). ⌃⌘F / the green button still exit; video (element) full screen is WebKit's own and still exits on Esc. Self-test (with a window): "Esc on a page doesn't reach the window".
+
+## 24. Audit batch 1: data safety and daily blockers (from AUDIT.md)
+
+- **⌘W** closes the window it's pressed in (Settings, History, Passwords, Archive, Import), not your tab. The browser window is identified once (`NSWindow.browser`, set by TitleBarArea) instead of title lists; key monitors, the Space swipe and the traffic-light hiding use it too. Window tabbing is off (no second window fighting over pages). Double-clicking the top strip does nothing in full screen.
+- **Saved state can't be wiped**: settings and saved enums decode leniently (unknown value → default); `state.previous.json` is the last file that loaded and is used if `state.json` can't be read; if neither can, Sail says so and where the unreadable copy is. Unreadable archive/history files are set aside before they'd be overwritten.
+- **Saving can't be starved**: throttled (written ≤ 1 s after the first change, however many follow), compact JSON, encoded and written off the main thread; quit waits for it.
+- **Sleep protection**: a page with an open sign-in popup (and the popup) stays awake; so does a tab with text you typed and haven't sent (trusted input events only, tracked in Sail's script world).
+- **Passwords** only on https (or localhost), and a non-standard port is its own site.
+- **Links for other apps** (mailto:, zoommtg:, msteams:, slack:…): "Open this link in Zoom?" for the tab on screen, with "always for this site" until quit; background tabs can't launch apps; target=_blank app links don't leave an empty tab.
+- **Address bar**: localhost, IPs, `*.local` and `name:port` open over http; domains over https with one http retry if https can't connect; file paths open; "3.14" or "note:this" search. Local files load with read access to their folder.
+- **Web Inspector**: right-click → Inspect Element on every page, View → Web Inspector (⌥⌘I).
+
+Self-test adds: address bar rules, password rules, unknown saved value, saving under a stream of changes, sign-in popup keeps its page awake.

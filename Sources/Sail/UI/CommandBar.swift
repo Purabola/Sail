@@ -52,7 +52,7 @@ final class CommandBarModel {
     }
 
     static func looksLikeURL(_ text: String) -> Bool {
-        text.contains("://") || (!text.contains(" ") && text.contains(".") && !text.hasSuffix("."))
+        Browser.address(from: text) != nil
     }
 }
 

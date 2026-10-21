@@ -131,18 +131,19 @@ extension Browser {
     /// Hides the close/minimize/zoom buttons while the sidebar is hidden (they'd sit on the page).
     func updateWindowButtons() {
         let show = sidebarVisible || sidebarPeek
-        for window in NSApp.windows where window.title != "Archive" {
+        for window in NSApp.windows where window.isBrowserWindow {
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 window.standardWindowButton(kind)?.isHidden = !show
             }
         }
     }
 
-    /// ⌘W: the "Close Tab" menu item wins the shortcut in every window, so route it here.
+    /// ⌘W: the "Close Tab" menu item wins the shortcut in every window, so route it here: other
+    /// windows (Settings, History, Passwords, Archive…) close themselves.
     func closeFrontmost() {
         if editingSpaceID != nil {
-            editingSpaceID = nil
-        } else if let key = NSApp.keyWindow, key.title == "Archive" {
+            editingSpaceID = nil  // the Space editor is a sheet on the browser window
+        } else if let key = NSApp.keyWindow, !key.isBrowserWindow, key.sheetParent == nil {
             key.performClose(nil)
         } else {
             closeSelected()

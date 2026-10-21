@@ -36,6 +36,10 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         navigationLog.log("popup from \(logged(webView.url), privacy: .public) to \(logged(navigationAction.request.url), privacy: .public)")
         return MainActor.assumeIsolated {
+            if let url = navigationAction.request.url, !Self.webSchemes.contains(url.scheme?.lowercased() ?? "") {
+                openInApp(url, from: webView)  // a mailto: link with target=_blank: no empty tab
+                return nil
+            }
             let flags = navigationAction.modifierFlags
             return browser?.openPopup(navigationAction.request.url, from: tab, configuration: configuration,
                                       inBackground: flags.contains(.command) && !flags.contains(.shift))
@@ -57,6 +61,12 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             decisionHandler(.download)
             return
         }
+        // mailto:, zoommtg:, msteams:, slack:… belong to other apps: WebKit can't load them.
+        if let url = navigationAction.request.url, !Self.webSchemes.contains(url.scheme?.lowercased() ?? "") {
+            decisionHandler(.cancel)
+            MainActor.assumeIsolated { openInApp(url, from: webView) }
+            return
+        }
         // ⌘-click or middle-click a link: new background tab (⌘⇧-click: new tab, switch to it).
         let flags = navigationAction.modifierFlags
         let middleClick = navigationAction.buttonNumber == 4
@@ -71,6 +81,40 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             willNavigateMainFrame?(navigationAction.request.url, webView)
         }
         decisionHandler(.allow)
+    }
+
+    private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file",
+                                                  "javascript", "webkit-extension", "safari-web-extension"]
+    /// Apps you've said "always open" for, per site and scheme, until Sail quits.
+    private static var alwaysOpen: Set<String> = []
+
+    /// Asks before opening another app ("Open this link in Zoom?"), only for the tab on screen,
+    /// so a background page can't launch apps by itself.
+    @MainActor private func openInApp(_ url: URL, from webView: WKWebView) {
+        guard let window = webView.window, window.attachedSheet == nil,
+              let app = NSWorkspace.shared.urlForApplication(toOpen: url) else {
+            navigationLog.log("no app for \(url.scheme ?? "", privacy: .public): link")
+            return
+        }
+        let key = "\(webView.url?.host() ?? "")|\(url.scheme ?? "")"
+        if Self.alwaysOpen.contains(key) {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
+        let alert = NSAlert()
+        alert.messageText = "Open this link in \(name)?"
+        alert.informativeText = webView.url?.host().map { "\($0) wants to open \(name)." } ?? ""
+        alert.icon = NSWorkspace.shared.icon(forFile: app.path)
+        alert.addButton(withTitle: "Open \(name)")
+        alert.addButton(withTitle: "Cancel")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Always open \(name) links from this site"
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            if alert.suppressionButton?.state == .on { Self.alwaysOpen.insert(key) }
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// Files the page can't display, or that the server marks as attachments, are downloaded.
@@ -94,6 +138,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        MainActor.assumeIsolated { tab?.httpFallbackHost = nil }
         dialogsSuppressed = false
         didCommit?(webView)
     }
@@ -103,6 +148,24 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let nsError = error as NSError
+        // A typed domain whose https doesn't work (no https server, or a bad certificate): try http.
+        let httpsFailures: Set<Int> = [NSURLErrorCannotConnectToHost, NSURLErrorSecureConnectionFailed,
+                                       NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateUntrusted,
+                                       NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
+                                       NSURLErrorClientCertificateRejected]
+        if nsError.domain == NSURLErrorDomain, httpsFailures.contains(nsError.code),
+           let failed = nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL, failed.scheme == "https",
+           MainActor.assumeIsolated({ tab?.httpFallbackHost }) == failed.host(),
+           var parts = URLComponents(url: failed, resolvingAgainstBaseURL: false) {
+            parts.scheme = "http"
+            MainActor.assumeIsolated { tab?.httpFallbackHost = nil }
+            if let http = parts.url {
+                navigationLog.log("https failed for \(logged(failed), privacy: .public); trying http")
+                webView.load(URLRequest(url: http))
+                return
+            }
+        }
         navigationLog.error("load failed \(logged(webView.url), privacy: .public): \(error.localizedDescription, privacy: .public) (\((error as NSError).domain, privacy: .public) \((error as NSError).code))")
     }
 

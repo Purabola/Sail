@@ -84,6 +84,8 @@ struct SailApp: App {
                     .keyboardShortcut("0")
                 Divider()
                 Button("Toggle Dark Mode") { browser.toggleDarkMode() }
+                Button("Web Inspector") { browser.showWebInspector() }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
                 Divider()
             }
             CommandMenu("Tabs") {
