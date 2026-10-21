@@ -160,6 +160,22 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         }
     }
 
+    /// window.print() from the page (WebKit asks through these internal callbacks; older and newer
+    /// WebKit use different ones).
+    @objc(_webView:printFrame:)
+    func webView(_ webView: WKWebView, printFrame frame: Any?) {
+        MainActor.assumeIsolated {
+            guard let tab, tab === browser?.selectedTab || browser?.visibleTabs.contains(where: { $0 === tab }) == true else { return }
+            browser?.printPage(of: tab)
+        }
+    }
+
+    @objc(_webView:printFrame:pdfFirstPageSize:completionHandler:)
+    func webView(_ webView: WKWebView, printFrame frame: Any?, pdfFirstPageSize size: CGSize, completionHandler: @escaping () -> Void) {
+        self.webView(webView, printFrame: frame)
+        completionHandler()
+    }
+
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
         dialog(webView, frame: frame, message: message, buttons: ["OK"]) { _ in completionHandler() }

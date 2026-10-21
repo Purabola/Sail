@@ -56,6 +56,8 @@ final class Browser {
     /// The sidebar tab showing Side by Side / Stacked targets for the dragged tab. Stays set
     /// while the mouse is over those targets (moving onto them un-targets the row itself).
     var splitOfferTabID: UUID?
+    /// Self-test only: catches print requests instead of showing the print sheet.
+    @ObservationIgnored var printRequestHook: ((Tab) -> Void)?
     /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.
     @ObservationIgnored let passwords = PasswordStore(
         testKeychainPath: ProcessInfo.processInfo.environment["SAIL_TEST_KEYCHAIN"])

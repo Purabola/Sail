@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import WebKit
+import PDFKit
 
 // Developer-only hooks, switched on with environment variables. None run in normal use.
 //   SAIL_BENCH_URLS=a,b,c  open these sites one by one (benchmark mode; uses a fresh, unsaved state)
@@ -16,6 +17,7 @@ import WebKit
 //   SAIL_LOGIN_TEST=<port> popup sign-in round trip (other site → callback → BroadcastChannel) on a local server
 //   SAIL_PORTAL_TEST=1       how far school-portal.example's Schoology sign-in popup gets (no credentials entered)
 //   SAIL_HTTP_TEST=<url>   a plain-http page loads (App Transport Security)
+//   SAIL_PRINT_TEST=<dir>  Export as PDF (pages, text) and window.print() reaching Sail
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid, =split-columns / =split-rows: two panes; =find: find bar;
 //                          =<text>: ⌘T with text). Add SAIL_DARK=1 for dark mode.
@@ -196,6 +198,35 @@ extension Browser {
                 try? await Task.sleep(for: .seconds(6))
                 let title = try? await tab.webView?.evaluateJavaScript("document.title")
                 print("[http] \(tab.webView?.url?.absoluteString ?? "-") page title: \(title ?? "none")")
+                fflush(stdout)
+                exit(0)
+            }
+        }
+        if let directory = env["SAIL_PRINT_TEST"] {
+            // Export as PDF on several kinds of site (text count per PDF), and window.print() reaching Sail.
+            Task { @MainActor in
+                let sites = ["https://en.wikipedia.org/wiki/Sailing", "https://example.com", "https://github.com/apple/swift",
+                             "https://www.apple.com/macbook-air/", "https://news.ycombinator.com", "https://developer.mozilla.org/en-US/docs/Web/CSS"]
+                var tab: Tab?
+                for (index, site) in sites.enumerated() {
+                    let current = open(URL(string: site)!)
+                    tab = current
+                    try? await Task.sleep(for: .seconds(6))
+                    let file = URL(fileURLWithPath: directory).appendingPathComponent("site\(index).pdf")
+                    if let webView = current.webView, let window = webView.window {
+                        savePDF(of: webView, to: file, window: window)
+                    } else {
+                        print("[print] no window (launch with plain `open`); export refused")
+                    }
+                    try? await Task.sleep(for: .seconds(4))
+                    let pdf = PDFDocument(url: file)
+                    print("[print] \(site): pages \(pdf?.pageCount ?? 0), text \((pdf?.string ?? "").count) chars, \((try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0) bytes")
+                }
+                var asked = false
+                printRequestHook = { asked = $0 === tab }
+                _ = try? await tab?.webView?.evaluateJavaScript("window.print(); 1")
+                try? await Task.sleep(for: .seconds(1))
+                print("[print] window.print() reached Sail: \(asked)")
                 fflush(stdout)
                 exit(0)
             }

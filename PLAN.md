@@ -356,3 +356,10 @@ school-portal.example signs in with a popup: `school-portal.example/oauth` → `
     /usr/bin/log show --predicate 'subsystem == "com.example.sail"' --last 10m --style compact
 
 **Cause found:** Schoology returns to `http://school-portal.example/callback` (plain http), and macOS App Transport Security blocked it (`NSURLErrorDomain -1022`), so the popup stayed on the login page. Every plain-http page was blocked the same way. Info.plist now sets `NSAllowsArbitraryLoadsInWebContent` (web content only). `SAIL_HTTP_TEST=<url>` checks an http page loads.
+
+## 20. Print and Export as PDF
+
+- ⌘P: the macOS print sheet (its PDF menu also saves a PDF). File → Export as PDF…: pick a file, the page is saved as a paginated PDF through the same print system, no print sheet.
+- window.print() from a page opens the print sheet (only for a tab on screen).
+- WebKit's own pagination is left alone: setting `.fit` pagination gave blank pages. Printing only runs as a sheet on a web view in a window: outside a window, or with a blocking `run()`, WebKit paginates forever (a test produced a million-page PDF).
+- `SAIL_PRINT_TEST=<dir>` exports several sites and checks window.print() (needs a foreground launch).

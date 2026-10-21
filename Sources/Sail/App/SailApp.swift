@@ -70,6 +70,7 @@ struct SailApp: App {
                     .keyboardShortcut("g", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .printItem) {
+                Button("Export as PDF…") { browser.exportPDF() }
                 Button("Print…") { browser.printPage() }
                     .keyboardShortcut("p")
             }

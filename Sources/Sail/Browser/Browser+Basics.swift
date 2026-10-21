@@ -97,10 +97,60 @@ extension Browser {
 
     // MARK: Print
 
+    // MARK: Print and PDF
+
+    /// ⌘P: the macOS print sheet for the page you're looking at. Its PDF menu also saves a PDF.
     func printPage() {
-        guard let webView = selectedTab?.webView, let window = webView.window else { return }
-        let operation = webView.printOperation(with: NSPrintInfo.shared)
-        operation.view?.frame = webView.bounds
+        guard let tab = selectedTab else { return }
+        printPage(of: tab)
+    }
+
+    /// Also used for window.print() from a page.
+    func printPage(of tab: Tab) {
+        if let printRequestHook { return printRequestHook(tab) }
+        guard let webView = tab.webView, let window = webView.window, !webView.bounds.isEmpty else { return }
+        let operation = Self.printOperation(for: webView, info: NSPrintInfo.shared.copy() as! NSPrintInfo)
         operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    /// File → Export as PDF…: the page as a paginated PDF, like the print sheet's "Save as PDF".
+    func exportPDF() {
+        guard let tab = selectedTab, let webView = tab.webView, let window = webView.window else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = Self.fileName(for: tab) + ".pdf"
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = panel.url else { return }
+            self.savePDF(of: webView, to: url, window: window)
+        }
+    }
+
+    /// Writes the page to `url` as a PDF through the print system (so pages break like printing).
+    func savePDF(of webView: WKWebView, to url: URL, window: NSWindow) {
+        guard webView.window != nil, !webView.bounds.isEmpty else { return }
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        info.jobDisposition = .save
+        info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
+        let operation = Self.printOperation(for: webView, info: info)
+        operation.showsPrintPanel = false
+        operation.showsProgressPanel = false
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    /// WebKit lays the page out for paper itself, so the print info's pagination is left alone
+    /// (changing it gave blank pages). Only for a page on screen, run as a sheet: outside a window,
+    /// or with a blocking run(), WebKit paginates forever (a test made a million-page PDF).
+    private static func printOperation(for webView: WKWebView, info: NSPrintInfo) -> NSPrintOperation {
+        let operation = webView.printOperation(with: info)
+        operation.view?.frame = webView.bounds
+        operation.jobTitle = webView.title ?? ""
+        return operation
+    }
+
+    /// The page title, made safe for a file name.
+    private static func fileName(for tab: Tab) -> String {
+        let name = tab.displayTitle.components(separatedBy: CharacterSet(charactersIn: "/:\\?%*|\"<>")).joined(separator: "-")
+            .trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "Page" : String(name.prefix(120))
     }
 }
