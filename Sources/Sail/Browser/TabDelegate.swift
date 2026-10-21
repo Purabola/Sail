@@ -1,5 +1,15 @@
 import AppKit
 import WebKit
+import os
+
+/// Page loads, popups and load errors, in the system log (Console: subsystem com.example.sail).
+/// Only the site and path are logged: never query strings, which can carry sign-in tokens.
+private let navigationLog = Logger(subsystem: "com.example.sail", category: "navigation")
+
+private func logged(_ url: URL?) -> String {
+    guard let url else { return "-" }
+    return "\(url.scheme ?? "")://\(url.host() ?? "")\(url.path())"
+}
 
 /// WebKit's callbacks for one tab: navigation, downloads, and the things a page can ask the browser
 /// for (new tabs, dialogs, files, camera/microphone, logins). Plain AppKit dialogs, shown as sheets on
@@ -24,7 +34,8 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     /// back to the page that opened them, and form posts into a new window keep their data.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        MainActor.assumeIsolated {
+        navigationLog.log("popup from \(logged(webView.url), privacy: .public) to \(logged(navigationAction.request.url), privacy: .public)")
+        return MainActor.assumeIsolated {
             let flags = navigationAction.modifierFlags
             return browser?.openPopup(navigationAction.request.url, from: tab, configuration: configuration,
                                       inBackground: flags.contains(.command) && !flags.contains(.shift))
@@ -33,6 +44,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     /// The page called window.close() (a sign-in popup that's done, for example).
     func webViewDidClose(_ webView: WKWebView) {
+        navigationLog.log("page closed itself: \(logged(webView.url), privacy: .public)")
         MainActor.assumeIsolated {
             guard let tab, tab.webView === webView else { return }
             browser?.close(tab)
@@ -55,6 +67,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             return
         }
         if navigationAction.targetFrame?.isMainFrame == true {
+            navigationLog.log("load \(navigationAction.request.httpMethod ?? "GET", privacy: .public) \(logged(navigationAction.request.url), privacy: .public)")
             willNavigateMainFrame?(navigationAction.request.url, webView)
         }
         decisionHandler(.allow)
@@ -83,6 +96,18 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         dialogsSuppressed = false
         didCommit?(webView)
+    }
+
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        navigationLog.log("redirect to \(logged(webView.url), privacy: .public)")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        navigationLog.error("load failed \(logged(webView.url), privacy: .public): \(error.localizedDescription, privacy: .public) (\((error as NSError).domain, privacy: .public) \((error as NSError).code))")
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationLog.error("page failed \(logged(webView.url), privacy: .public): \(error.localizedDescription, privacy: .public) (\((error as NSError).domain, privacy: .public) \((error as NSError).code))")
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

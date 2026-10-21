@@ -348,3 +348,11 @@ Verified with `SAIL_EMBED_TEST=<port>` against a local two-site test server: fra
 ## 18. Closing a playing tab stops it at once
 
 WebKit keeps a released page's process running for 10–20 s, so a closed video tab kept playing. Putting a tab to sleep or closing it now pauses all media, closes picture-in-picture/fullscreen, and closes the page (WebKit's `_close`, as Safari does) before releasing it. Self-test: "closing a video tab stops the video right away".
+
+## 19. Sign-in popups: tracing (school-portal.example → Schoology → ClassLink)
+
+school-portal.example signs in with a popup: `school-portal.example/oauth` → `district.schoology.com/oauth/authorize` → Schoology's SAML login → ClassLink (`login.classlink.com/my/district`) → back through Schoology to `school-portal.example/callback`, which sets the session and tells the page via BroadcastChannel("auth"). In Sail, everything up to the ClassLink password form works, and the same round trip built locally (`SAIL_LOGIN_TEST`) works end to end. To find the failing step after real credentials, page loads, redirects, popups and load errors are now in the system log (subsystem `com.example.sail`, category `navigation`; site + path only, no query strings):
+
+    /usr/bin/log show --predicate 'subsystem == "com.example.sail"' --last 10m --style compact
+
+**Cause found:** Schoology returns to `http://school-portal.example/callback` (plain http), and macOS App Transport Security blocked it (`NSURLErrorDomain -1022`), so the popup stayed on the login page. Every plain-http page was blocked the same way. Info.plist now sets `NSAllowsArbitraryLoadsInWebContent` (web content only). `SAIL_HTTP_TEST=<url>` checks an http page loads.

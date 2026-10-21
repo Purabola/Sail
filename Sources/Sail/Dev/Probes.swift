@@ -13,6 +13,9 @@ import WebKit
 //                          (SAIL_EMBED_ITP=1: with cross-site tracking prevention on)
 //   SAIL_DOCS_TEST=<doc url>  Google Docs text resolution (canvas pixels per CSS pixel; 2 on Retina)
 //   SAIL_DPR_TEST=1        pixel ratio pages see off-screen and on screen
+//   SAIL_LOGIN_TEST=<port> popup sign-in round trip (other site → callback → BroadcastChannel) on a local server
+//   SAIL_PORTAL_TEST=1       how far school-portal.example's Schoology sign-in popup gets (no credentials entered)
+//   SAIL_HTTP_TEST=<url>   a plain-http page loads (App Transport Security)
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid, =split-columns / =split-rows: two panes; =find: find bar;
 //                          =<text>: ⌘T with text). Add SAIL_DARK=1 for dark mode.
@@ -125,6 +128,74 @@ extension Browser {
                     print("[docs] \(label): \(result ?? "nil")")
                 }
                 await measure("Sail's user agent")
+                fflush(stdout)
+                exit(0)
+            }
+        }
+        if let port = env["SAIL_LOGIN_TEST"] {
+            // A popup sign-in like school-portal.example's Schoology login: the popup visits another site, comes
+            // back to a callback that sets the session cookie and tells the page via BroadcastChannel.
+            Task { @MainActor in
+                let tab = open(URL(string: "http://127.0.0.1:\(port)/login-top.html")!)
+                try? await Task.sleep(for: .seconds(2))
+                _ = try? await tab.webView?.evaluateJavaScript("document.querySelector('button').click(); 1")
+                for second in [1, 3, 6] {
+                    try? await Task.sleep(for: .seconds(second == 1 ? 1 : 3))
+                    let popup = space.today.first { $0.opener === tab }
+                    print("[login] +\(second)s page: \(tab.title) | popup: \(popup.map { "\($0.url?.absoluteString ?? "-") (\($0.title))" } ?? "none") | selected: \(selectedTab === tab ? "page" : selectedTab === popup ? "popup" : "other")")
+                }
+                fflush(stdout)
+                exit(0)
+            }
+        }
+        if env["SAIL_PORTAL_TEST"] != nil {
+            // How far school-portal.example's "Continue with Schoology" popup gets (no sign-in is attempted).
+            Task { @MainActor in
+                let tab = open(URL(string: "https://school-portal.example/grades")!)
+                try? await Task.sleep(for: .seconds(5))
+                _ = try? await tab.webView?.evaluateJavaScript(
+                    "[...document.querySelectorAll('button')].find(b => b.innerText.includes('Continue with Schoology'))?.click(); 1")
+                for step in 0..<5 {
+                    try? await Task.sleep(for: .seconds(4))
+                    let popup = space.today.first { $0.opener === tab }
+                    if step == 0, let popup {
+                        _ = try? await popup.webView?.evaluateJavaScript(
+                            "[...document.querySelectorAll('a,button')].find(b => b.innerText.includes('DISTRICT Login'))?.click(); 1")
+                        var seen: [String] = []
+                        for _ in 0..<40 {
+                            try? await Task.sleep(for: .milliseconds(150))
+                            if let url = popup.webView?.url?.absoluteString, url != seen.last { seen.append(url) }
+                        }
+                        for url in seen { print("[portal] chain: \(url.prefix(160))") }
+                        try? await Task.sleep(for: .seconds(3))
+                        let options = try? await popup.webView?.callAsyncJavaScript(
+                            "return [...document.querySelectorAll('a,button,[role=button]')].map(e => (e.innerText || e.getAttribute('aria-label') || e.title || '').trim().slice(0, 40) + ' -> ' + (e.href || '')).filter(s => s.length > 5).slice(0, 15).join(' ;; ')",
+                            contentWorld: .page) as? String
+                        print("[portal] classlink options: \(options ?? "-")")
+                        _ = try? await popup.webView?.evaluateJavaScript(
+                            "[...document.querySelectorAll('a,button,[role=button]')].find(e => /google/i.test(e.innerText + (e.getAttribute('aria-label') || '') + (e.title || '') + (e.className || '')))?.click(); 1")
+                        try? await Task.sleep(for: .seconds(4))
+                        for candidate in space.today where candidate !== tab {
+                            let text = try? await candidate.webView?.callAsyncJavaScript(
+                                "return document.body.innerText.replace(/\\s+/g, ' ').slice(0, 200)", contentWorld: .page) as? String
+                            print("[portal] after Google: tab \(candidate.url?.absoluteString.prefix(120) ?? "-") | \(text ?? "-")")
+                        }
+                    }
+                    let text = try? await popup?.webView?.callAsyncJavaScript(
+                        "return document.body.innerText.replace(/\\s+/g, ' ').slice(0, 300)", contentWorld: .page) as? String
+                    print("[portal] popup: \(popup?.url?.absoluteString ?? "none") | \(text ?? "-")")
+                }
+                fflush(stdout)
+                exit(0)
+            }
+        }
+        if let address = env["SAIL_HTTP_TEST"].flatMap(URL.init(string:)) {
+            // A plain-http page loads (App Transport Security must allow web content).
+            Task { @MainActor in
+                let tab = open(address)
+                try? await Task.sleep(for: .seconds(6))
+                let title = try? await tab.webView?.evaluateJavaScript("document.title")
+                print("[http] \(tab.webView?.url?.absoluteString ?? "-") page title: \(title ?? "none")")
                 fflush(stdout)
                 exit(0)
             }
