@@ -420,3 +420,11 @@ Self-test adds: keyword search, duplicate, move to Space, error page for an unkn
 ## 28. Auto picture-in-picture for Spaces and apps
 
 A playing video you stop seeing floats in picture-in-picture whether you switch tab, Space or app (Settings toggle, on by default); coming back to the Space puts it back in the page, and returning to Sail puts back the ones Sail floated (not one you floated yourself). A video in full screen is left alone. Self-test (needs a window): "auto picture in picture on Space switch".
+
+## 29. Leftover site data from deleted profiles and old test runs
+
+- `~/Library/WebKit/com.example.sail/WebsiteDataStore/` had ~31 stores for 3 profiles: profiles deleted while their store was still in use (WebKit refuses to remove a store in use, and the error was ignored) and test runs from before they used `.nonPersistent()` stores.
+- **Deleting a profile** now retries removing its site data (1 s, 2 s, 3 s… six tries) until the pages that used it have gone; a final failure is logged.
+- **At launch** (10 s in), Sail removes stores whose identifier isn't a current profile (`WKWebsiteDataStore.allDataStoreIdentifiers`). Only when this launch read `state.json` itself: never in test runs (`SAIL_STATE_DIR`, `SAIL_TEST_STORE_ID`, benchmark), on first launch, from the `state.previous.json` fallback, or when state.json was unreadable, since the profile list could then be incomplete. A store still in use is left for next time.
+
+Self-test adds: a throwaway on-disk store is found as leftover while live profiles are kept, and removing it while a page uses it is refused, then succeeds by retry once the page goes.

@@ -130,6 +130,7 @@ final class Browser {
         hibernator = Hibernator(browser: self)
         archive = isBenchmark ? [] : store.loadArchive()
         startArchiving()
+        removeOrphanedDataStores()
         commandModel.engine = { [unowned self] in settings.searchEngine }
         DispatchQueue.main.async { [weak self] in
             self?.applyAppearance()  // NSApp exists by then

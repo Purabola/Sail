@@ -407,8 +407,57 @@ extension Browser {
         histories[profile.id] = nil
         try? FileManager.default.removeItem(at: store.directory.appendingPathComponent("history-\(profile.id.uuidString).json"))
         let id = profile.id
-        Task { try? await WKWebsiteDataStore.remove(forIdentifier: id) }
+        Task { await Self.removeDataStore(id) }
         markDirty()
+    }
+
+    /// Removes a profile's on-disk site data. WebKit refuses while the store is still in use (a
+    /// page that was using it may take a moment to go away), so it tries again for a while.
+    @discardableResult
+    static func removeDataStore(_ id: UUID, attempts: Int = 6) async -> Bool {
+        for attempt in 1...attempts {
+            do {
+                try await WKWebsiteDataStore.remove(forIdentifier: id)
+                return true
+            } catch {
+                guard attempt < attempts else {
+                    print("[profiles] could not remove site data \(id.uuidString): \(error.localizedDescription)")
+                    return false
+                }
+                try? await Task.sleep(for: .seconds(Double(attempt)))  // 1 s, 2 s, 3 s…
+            }
+        }
+        return false
+    }
+
+    /// Site data on disk that belongs to no profile: profiles deleted before removal retried, and
+    /// old test runs. Only stores WebKit lists are candidates; live profiles are never included.
+    nonisolated static func orphanedDataStores(_ all: [UUID], keeping live: Set<UUID>) -> [UUID] {
+        all.filter { !live.contains($0) }
+    }
+
+    /// At launch, removes site data left by profiles that no longer exist. Only when this launch
+    /// read state.json itself: never in test runs, on first launch, or when state.json couldn't
+    /// be read (its profile list might be missing some). A store in use can't be removed and is
+    /// left for next time.
+    func removeOrphanedDataStores() {
+        let env = ProcessInfo.processInfo.environment
+        guard env["SAIL_STATE_DIR"] == nil, env["SAIL_TEST_STORE_ID"] == nil, env["SAIL_BENCH_URLS"] == nil,
+              store.loadedStateFile, store.unreadableBackup == nil else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(10))  // out of the way of launch
+            let all = await WKWebsiteDataStore.allDataStoreIdentifiers
+            // The current list, so a profile made in the meantime is kept.
+            let orphans = Self.orphanedDataStores(all, keeping: Set(profiles.map(\.id)))
+            for id in orphans {
+                do {
+                    try await WKWebsiteDataStore.remove(forIdentifier: id)
+                    print("[profiles] removed leftover site data \(id.uuidString)")
+                } catch {
+                    print("[profiles] left site data \(id.uuidString): \(error.localizedDescription)")
+                }
+            }
+        }
     }
 
     @discardableResult

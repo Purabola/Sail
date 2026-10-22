@@ -16,6 +16,9 @@ final class Store {
     /// Set when state.json existed but couldn't be read, and neither could the previous copy:
     /// Sail starts with defaults and says where the unreadable file was kept.
     private(set) var unreadableBackup: URL?
+    /// True only when this launch read `state.json` itself (not the fallback copy, not defaults),
+    /// so its profile list can be trusted as the complete one.
+    private(set) var loadedStateFile = false
 
     init() {
         if let custom = ProcessInfo.processInfo.environment["SAIL_STATE_DIR"] {
@@ -34,6 +37,7 @@ final class Store {
             // This one is good: keep it as the fallback for next time.
             try? FileManager.default.removeItem(at: previousURL)
             try? FileManager.default.copyItem(at: stateURL, to: previousURL)
+            loadedStateFile = true
             return state
         } catch {
             // Keep the unreadable file for inspection, then fall back to the last good one.

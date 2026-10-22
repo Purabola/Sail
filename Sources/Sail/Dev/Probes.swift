@@ -905,6 +905,28 @@ extension Browser {
             check(blocker.isAllowed(URL(string: "https://www.example.com/other")), "turn blocking off for a site")
             blocker.setAllowed(false, for: site)
             check(!blocker.isAllowed(site), "turn blocking back on")
+            // Leftover site data: a throwaway on-disk store, never one of your real ones.
+            let leftover = UUID()
+            var holder: WKWebView? = {
+                let config = WKWebViewConfiguration()
+                config.websiteDataStore = WKWebsiteDataStore(forIdentifier: leftover)
+                return WKWebView(frame: .zero, configuration: config)
+            }()
+            holder?.load(URLRequest(url: URL(string: "https://example.com")!))
+            try? await Task.sleep(for: .seconds(3))
+            let listed = await WKWebsiteDataStore.allDataStoreIdentifiers
+            let live = Set(profiles.map(\.id))
+            let orphans = Self.orphanedDataStores(listed + Array(live), keeping: live)
+            check(listed.contains(leftover) && orphans.contains(leftover) && live.isDisjoint(with: orphans),
+                  "leftover site data is found, live profiles are kept")
+            let refusedInUse = (try? await WKWebsiteDataStore.remove(forIdentifier: leftover)) == nil
+            print("[selftest] info: removing a store in use is refused: \(refusedInUse)")
+            let removal = Task { await Self.removeDataStore(leftover) }
+            try? await Task.sleep(for: .seconds(0.5))
+            holder = nil  // the page goes away while removal is retrying
+            let removed = await removal.value
+            let after = await WKWebsiteDataStore.allDataStoreIdentifiers
+            check(removed && !after.contains(leftover), "site data still in use is removed once free (retry)")
 
             print("[selftest] \(failures.isEmpty ? "ALL PASSED" : "\(failures.count) FAILED")")
             fflush(stdout)
