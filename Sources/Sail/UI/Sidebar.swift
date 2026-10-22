@@ -427,6 +427,7 @@ private struct SplitChip: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            HomeSpaceBadge(tab: tab)
         }
         .padding(.horizontal, 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

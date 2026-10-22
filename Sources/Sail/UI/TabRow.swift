@@ -75,6 +75,7 @@ struct TabRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            HomeSpaceBadge(tab: tab)
             Spacer(minLength: 0)
 
             if tab.isPlayingVideo && isHovering {
@@ -382,3 +383,21 @@ private struct SplitOffer: View {
 
 private let offerColumnsID = UUID(uuidString: "00000000-0000-0000-0000-00000000E201")!
 private let offerRowsID = UUID(uuidString: "00000000-0000-0000-0000-00000000E202")!
+
+/// On a split pane borrowed from another Space: that Space's icon. The tab still lives there and
+/// uses that Space's profile (cookies, logins); it's only shown in this split.
+struct HomeSpaceBadge: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+
+    var body: some View {
+        if !browser.space.allTabs.contains(where: { $0 === tab }),
+           let home = browser.spaces.first(where: { $0.allTabs.contains { $0 === tab } }) {
+            Text(home.icon)
+                .font(.system(size: 10))
+                .padding(.horizontal, 3)
+                .background(home.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+                .help("From \(home.name) (\(home.profile.name) profile)")
+        }
+    }
+}

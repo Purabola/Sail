@@ -15,31 +15,70 @@ extension Browser {
 
     /// ⇧⌘D: pick or search a page for a new pane next to the current one.
     func startSplit() {
+        if splitPick != nil {  // ⇧⌘D again cancels
+            splitPick = nil
+            commandBar = nil
+            return
+        }
         guard canAddPane else { return }
         splitBase = selectedTab
+        splitPick = selectedTab
         commandBar = .split
+    }
+
+    /// A tab was clicked while picking a split partner: back to the base tab's Space, both side by side.
+    @discardableResult
+    func finishSplitPick(_ tab: Tab, base: Tab) -> Bool {
+        guard let home = spaces.first(where: { $0.allTabs.contains { $0 === base } }),
+              spaces.contains(where: { $0.allTabs.contains { $0 === tab } }) else { return false }
+        commandBar = nil
+        if space !== home { switchSpace(to: home) }
+        if space.split(containing: base) == nil || (space.split(containing: base)?.tabIDs.count ?? 0) < Self.maxPanes {
+            addToSplit(tab, alongside: base)
+        }
+        return true
+    }
+
+    func cancelSplitPick() {
+        splitPick = nil
+        if commandBar == .split { commandBar = nil }
     }
 
     /// Shows `tab` next to `base`, creating a split or adding a pane to `base`'s split.
     /// A new split uses `layout`; adding to an existing split keeps its layout.
     func addToSplit(_ tab: Tab, alongside base: Tab, first: Bool = false, layout: SplitLayout = .columns) {
         guard tab !== base else { return }
+        splitPick = nil
         let space = self.space
         if let existing = space.split(containing: base) {
             guard existing.tabIDs.count < Self.maxPanes, !existing.tabIDs.contains(tab.id) else { return }
-            space.removeFromSplit(tab)
+            detachFromSplits(tab)
             if first { existing.tabIDs.insert(tab.id, at: 0) } else { existing.tabIDs.append(tab.id) }
         } else {
-            space.removeFromSplit(tab)
+            detachFromSplits(tab)
             space.splits.append(SplitGroup(tabIDs: first ? [tab.id, base.id] : [base.id, tab.id], layout: layout))
         }
         activate(tab)
     }
 
+    /// Takes a tab out of every split in every Space (a tab is in one split at most, but it may be
+    /// another Space's). A Space that was showing it as its selected pane moves to a remaining pane.
+    func detachFromSplits(_ tab: Tab) {
+        for owner in spaces {
+            guard let split = owner.split(containing: tab) else { continue }
+            let mates = owner.tabs(in: split).filter { $0 !== tab }
+            owner.removeFromSplit(tab)
+            if owner.selectedTabID == tab.id, !owner.allTabs.contains(where: { $0 === tab }) {
+                // It was a pane borrowed from another Space: stay on the split's other pane.
+                owner.selectedTabID = mates.first?.id
+            }
+        }
+    }
+
     /// Takes a pane out of its split (the tab stays in the sidebar).
     func removeFromSplit(_ tab: Tab) {
         let mates = space.split(containing: tab).map { space.tabs(in: $0).filter { $0 !== tab } } ?? []
-        space.removeFromSplit(tab)
+        detachFromSplits(tab)
         // If the focused pane left, focus a remaining pane so the rest of the split stays on screen.
         if tab === selectedTab, let next = mates.first { activate(next) }
         markDirty()
@@ -63,6 +102,11 @@ extension Browser {
             guard let self, let window = event.window, window.isBrowserWindow, window.attachedSheet == nil,
                   window.isMainWindow else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            // Esc stops picking a split partner (when the command bar isn't handling it).
+            if event.keyCode == 53, modifiers.isEmpty, splitPick != nil, commandBar == nil {
+                cancelSplitPick()
+                return nil
+            }
             // Esc twice in a row leaves full screen (like Arc). One Esc stays with the page.
             if event.keyCode == 53, modifiers.isEmpty, !event.isARepeat, window.styleMask.contains(.fullScreen) {
                 let now = event.timestamp

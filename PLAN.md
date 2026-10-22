@@ -428,3 +428,9 @@ A playing video you stop seeing floats in picture-in-picture whether you switch 
 - **At launch** (10 s in), Sail removes stores whose identifier isn't a current profile (`WKWebsiteDataStore.allDataStoreIdentifiers`). Only when this launch read `state.json` itself: never in test runs (`SAIL_STATE_DIR`, `SAIL_TEST_STORE_ID`, benchmark), on first launch, from the `state.previous.json` fallback, or when state.json was unreadable, since the profile list could then be incomplete. A store still in use is left for next time.
 
 Self-test adds: a throwaway on-disk store is found as leftover while live profiles are kept, and removing it while a page uses it is refused, then succeeds by retry once the page goes.
+
+## 29. Split view across Spaces and profiles
+
+A split can show tabs from other Spaces, even ones on a different profile. The tab stays in its home Space (still in that sidebar, with that profile's cookies, logins and site data: its web view is untouched) and is only drawn in this split. Add one with ⇧⌘D (Add Split View): the picker now lists tabs from every Space, labelled with their Space. In the sidebar, a borrowed pane shows its home Space's icon. Closing or archiving a tab takes it out of splits in every Space; a Space that was focused on it moves to the split's other pane. Saved splits are checked against all Spaces' tabs on launch. Self-test: "split view with a tab from another Space keeps that Space's profile", "closing the borrowed pane leaves the other pane".
+
+Picking by clicking: ⇧⌘D stays in "pick a tab" mode after the command bar closes (a banner says so, with Cancel; Esc or ⇧⌘D again cancels). Switch Space any way you like and click a tab in the sidebar: Sail goes back to the first tab's Space and shows both. Typing a name in the ⇧⌘D bar still works. Self-test: "⇧⌘D then clicking a tab in another Space splits with it".

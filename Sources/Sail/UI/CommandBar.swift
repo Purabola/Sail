@@ -111,8 +111,9 @@ extension Browser {
 
         let query = text.lowercased()
         let shown = visibleTabs
+        // Split view can show tabs from any Space (each keeps its own profile); only tabs not shown already.
         let candidates = commandBar == .split
-            ? space.allTabs.filter { tab in !shown.contains { $0 === tab } }  // only tabs that can be added
+            ? spaces.flatMap(\.allTabs).filter { tab in !shown.contains { $0 === tab } }
             : spaces.flatMap(\.allTabs)
         let tabs = candidates.filter {
             $0.displayTitle.lowercased().contains(query) || ($0.url?.absoluteString.lowercased().contains(query) ?? false)
@@ -148,8 +149,8 @@ extension Browser {
         let otherSpace = spaces.first { $0.allTabs.contains { $0 === tab } }.flatMap { $0 === space ? nil : $0 }
         if commandBar == .split {
             return CommandResult(id: "tab-\(tab.id)", icon: .site(tab.url), title: tab.displayTitle,
-                                 detail: "Add to Split View") { [unowned self] in
-                if let base = splitBase, otherSpace == nil { addToSplit(tab, alongside: base) }
+                                 detail: otherSpace.map { "Add to Split View · \($0.icon) \($0.name)" } ?? "Add to Split View") { [unowned self] in
+                if let base = splitBase, space.allTabs.contains(where: { $0 === base }) { addToSplit(tab, alongside: base) }
                 commandBar = nil
             }
         }
@@ -294,7 +295,7 @@ struct CommandBar: View {
                         model.mouseAtLastKey = NSEvent.mouseLocation
                         return .handled
                     }
-                    .onExitCommand { browser.commandBar = nil }
+                    .onExitCommand { browser.cancelSplitPick(); browser.commandBar = nil }
             }
             .padding(.horizontal, 16)
             .frame(height: 54)

@@ -124,7 +124,15 @@ final class Space: Identifiable {
         }
         return shown(pinned) + today
     }
-    var selectedTab: Tab? { allTabs.first { $0.id == selectedTabID } }
+    var selectedTab: Tab? {
+        guard let id = selectedTabID else { return nil }
+        if let own = allTabs.first(where: { $0.id == id }) { return own }
+        // A pane of one of this Space's splits that lives in another Space.
+        return splits.contains { $0.tabIDs.contains(id) } ? findTab(id) : nil
+    }
+    /// Finds a tab in any Space (set by Browser). A split can show tabs from other Spaces: they
+    /// stay in their own Space, with that Space's profile (cookies, logins), and are only drawn here.
+    @ObservationIgnored var findTab: (UUID) -> Tab? = { _ in nil }
 
     private static func flatten(_ nodes: [PinnedNode]) -> [Tab] {
         nodes.flatMap { node -> [Tab] in
@@ -161,7 +169,7 @@ final class Space: Identifiable {
     /// The split's tabs in pane order (skipping any that no longer exist).
     func tabs(in split: SplitGroup) -> [Tab] {
         let all = allTabs
-        return split.tabIDs.compactMap { id in all.first { $0.id == id } }
+        return split.tabIDs.compactMap { id in all.first { $0.id == id } ?? findTab(id) }
     }
 
     private static func remove(_ tab: Tab, from nodes: inout [PinnedNode]) -> Bool {

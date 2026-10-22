@@ -36,6 +36,7 @@ extension Browser {
         tab.sleep()
         archive.append(ArchiveEntry(id: tab.id, url: tab.url, title: tab.displayTitle,
                                     spaceID: space.id, archivedAt: .now))
+        detachFromSplits(tab)
         space.remove(tab)
         if space.selectedTabID == tab.id { space.selectedTabID = nil }
         extensions.controller.didCloseTab(tab)

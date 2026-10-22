@@ -25,6 +25,7 @@ struct BrowserView: View {
                 .overlay { SplitDropZones() }
                 .overlay(alignment: .top) { SavePasswordBar() }
                 .overlay(alignment: .bottomLeading) { LinkPreview() }
+                .overlay(alignment: .top) { SplitPickBanner() }
                 .animation(.easeOut(duration: 0.2), value: browser.pendingSave)
                 .padding(EdgeInsets(top: 8, leading: browser.sidebarVisible ? 0 : 8, bottom: 8, trailing: 8))
         }
@@ -611,6 +612,33 @@ struct LoadErrorPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .windowBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous))
+        }
+    }
+}
+
+/// While picking a split partner (⇧⌘D) with the command bar closed: what's happening, and Cancel.
+struct SplitPickBanner: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        if let base = browser.splitPick, browser.commandBar == nil {
+            HStack(spacing: 10) {
+                Image(systemName: "rectangle.split.2x1")
+                Text("Click a tab to show next to “\(base.displayTitle)” — in any Space")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Button("Cancel") { browser.cancelSplitPick() }
+                    .controlSize(.small)
+            }
+            .font(.callout)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().stroke(browser.space.color.opacity(0.6), lineWidth: 1))
+            .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+            .padding(.top, 12)
+            .frame(maxWidth: 520)
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 }

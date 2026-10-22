@@ -12,7 +12,9 @@ enum CommandBarMode {
 @MainActor @Observable
 final class Browser {
     var profiles: [Profile] = []
-    var spaces: [Space] = []
+    var spaces: [Space] = [] {
+        didSet { for space in spaces { space.findTab = { [unowned self] id in allTabs.first { $0.id == id } } } }
+    }
     var currentSpaceID: Space.ID
     var settings: Settings
     var sidebarVisible = true {
@@ -109,6 +111,9 @@ final class Browser {
     @ObservationIgnored var paneFocusMonitor: Any?
     /// The tab a new split pane goes next to (set by ⇧⌘D).
     @ObservationIgnored var splitBase: Tab?
+    /// ⇧⌘D: the tab waiting for a split partner. Lasts after the command bar closes, so you can
+    /// switch Space and click a tab in the sidebar instead of typing its name.
+    var splitPick: Tab?
     @ObservationIgnored let extensions: ExtensionManager
     @ObservationIgnored private(set) var hibernator: Hibernator!
 
@@ -227,6 +232,10 @@ final class Browser {
     }
 
     func select(_ tab: Tab) {
+        if let base = splitPick {
+            splitPick = nil
+            if tab !== base, finishSplitPick(tab, base: base) { return }
+        }
         activate(tab)
     }
 
@@ -258,7 +267,7 @@ final class Browser {
         let splitMates = space.split(containing: tab).map { space.tabs(in: $0).filter { $0 !== tab } } ?? []
 
         tab.sleep()
-        space.removeFromSplit(tab)
+        detachFromSplits(tab)
         if hoveredTabID == tab.id { hoveredTabID = nil }
         if !tab.isPinned {
             if !discard {
@@ -480,12 +489,14 @@ final class Browser {
             space.pinned = record.pinned.map { node(from: $0, in: space) }
             space.today = record.today.map { makeTab(record: $0, in: space) }
             space.selectedTabID = record.selectedTabID
-            let ids = Set(space.allTabs.map(\.id))
-            space.splits = (record.splits ?? []).compactMap { split in
-                let tabIDs = split.tabIDs.filter(ids.contains)
-                return tabIDs.count >= 2 ? SplitGroup(id: split.id, tabIDs: tabIDs, layout: split.layout) : nil
-            }
+            space.splits = (record.splits ?? []).map { SplitGroup(id: $0.id, tabIDs: $0.tabIDs, layout: $0.layout) }
             return space
+        }
+        // Splits can hold tabs from other Spaces, so check them once every Space is back.
+        let ids = Set(allTabs.map(\.id))
+        for space in spaces {
+            for split in space.splits { split.tabIDs = split.tabIDs.filter(ids.contains) }
+            space.splits.removeAll { $0.tabIDs.count < 2 }
         }
         if spaces.isEmpty {
             restore(Self.defaultState())

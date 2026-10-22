@@ -884,6 +884,37 @@ extension Browser {
                 if let moved = target.today.last { target.remove(moved) }
                 close(original)
             }
+            // Split view with a tab from another Space (and profile): drawn here, lives there.
+            if let otherSpace = spaces.first(where: { $0 !== space && $0.profile !== space.profile }) ?? spaces.first(where: { $0 !== space }) {
+                let home = space
+                let base = open(URL(string: "https://example.com/here")!)
+                switchSpace(to: otherSpace)
+                let borrowed = open(URL(string: "https://example.org/there")!)
+                switchSpace(to: home)
+                select(base)
+                addToSplit(borrowed, alongside: base)
+                try? await Task.sleep(for: .seconds(2))
+                let shared = visibleTabs.contains { $0 === base } && visibleTabs.contains { $0 === borrowed }
+                let stayedHome = otherSpace.today.contains { $0 === borrowed } && !home.allTabs.contains { $0 === borrowed }
+                let ownProfile = borrowed.webView?.configuration.websiteDataStore === otherSpace.profile.dataStore
+                check(shared && stayedHome && ownProfile && selectedTab === borrowed,
+                      "split view with a tab from another Space keeps that Space's profile")
+                close(borrowed)
+                check(currentSplit == nil && selectedTab === base, "closing the borrowed pane leaves the other pane")
+                // ⇧⌘D, switch Space, click a tab there: back home, split with it.
+                switchSpace(to: otherSpace)
+                let picked = open(URL(string: "https://example.org/picked")!)
+                switchSpace(to: home)
+                select(base)
+                startSplit()
+                commandBar = nil  // e.g. clicking away to the Space bar
+                switchSpace(to: otherSpace)
+                select(picked)
+                check(space === home && visibleTabs.contains { $0 === picked } && visibleTabs.contains { $0 === base } && splitPick == nil,
+                      "⇧⌘D then clicking a tab in another Space splits with it")
+                close(picked)
+                close(base)
+            }
             // A page that can't load shows an error page instead of staying blank.
             let missing = open(URL(string: "https://sail-test-nonexistent.invalid/")!)
             try? await Task.sleep(for: .seconds(4))
