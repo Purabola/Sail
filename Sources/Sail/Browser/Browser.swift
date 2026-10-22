@@ -63,6 +63,8 @@ final class Browser {
     @ObservationIgnored var printRequestHook: ((Tab) -> Void)?
     /// When Esc was last pressed in a full-screen window (two in a row leave full screen).
     @ObservationIgnored var lastEscapeTime: TimeInterval = 0
+    /// Tabs whose video Sail floated in picture-in-picture (put back when you return).
+    @ObservationIgnored var autoPictureInPictureTabs: Set<UUID> = []
     /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.
     @ObservationIgnored let passwords = PasswordStore(
         testKeychainPath: ProcessInfo.processInfo.environment["SAIL_TEST_KEYCHAIN"])
@@ -146,6 +148,7 @@ final class Browser {
         }
         blocker.start()
 
+        watchAppSwitches()
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -197,9 +200,9 @@ final class Browser {
     func activate(_ tab: Tab?) {
         let previous = selectedTab
         if isFinding && tab !== previous { closeFind() }
-        if settings.autoPictureInPicture, let previous, tab !== previous, previous.isPlayingVideo,
+        if settings.autoPictureInPicture, let previous, tab !== previous,
            !(tab.map { space.split(containing: $0)?.tabIDs.contains(previous.id) ?? false } ?? false) {
-            previous.pictureInPicture(true)
+            floatPlayingVideos([previous])
         }
         if let tab, tab.isPlayingVideo { tab.pictureInPicture(false) }
         // Every pane you were looking at was in use until now, not just the focused one
@@ -320,6 +323,7 @@ final class Browser {
     func switchSpace(to newSpace: Space) {
         let previous = selectedTab
         if isFinding { closeFind() }
+        if settings.autoPictureInPicture { floatPlayingVideos(visibleTabs) }  // leaving them behind
         visibleTabs.forEach { $0.lastActive = .now }
         // Which way the tab list slides: toward the new Space's position in the Space bar.
         let from = spaces.firstIndex { $0.id == currentSpaceID } ?? 0
@@ -328,9 +332,38 @@ final class Browser {
         currentSpaceID = newSpace.id
         if let tab = selectedTab {
             visibleTabs.forEach { $0.wake(); $0.lastActive = .now }
+            visibleTabs.filter(\.isPlayingVideo).forEach { $0.pictureInPicture(false) }
             extensions.controller.didActivateTab(tab, previousActiveTab: previous)
         }
         markDirty()
+    }
+
+    /// Auto picture-in-picture (Settings): playing videos you stop seeing float in a small window,
+    /// whether you switch tab, Space or app. Not for a video that's full screen (it stays put).
+    func floatPlayingVideos(_ tabs: [Tab]) {
+        for tab in tabs where tab.isPlayingVideo && tab.webView?.fullscreenState == .notInFullscreen {
+            tab.pictureInPicture(true)
+            autoPictureInPictureTabs.insert(tab.id)
+        }
+    }
+
+    /// Switching to another app floats the video on screen; coming back puts it back in the page
+    /// (only the ones Sail floated, not one you put in picture-in-picture yourself).
+    private func watchAppSwitches() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.settings.autoPictureInPicture else { return }
+                self.floatPlayingVideos(self.visibleTabs)
+            }
+        }
+        center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for tab in self.visibleTabs where self.autoPictureInPictureTabs.contains(tab.id) { tab.pictureInPicture(false) }
+                self.autoPictureInPictureTabs.removeAll()
+            }
+        }
     }
 
     /// The save file (and its previous copy) couldn't be read, so Sail started fresh. Say so,

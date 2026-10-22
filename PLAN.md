@@ -416,3 +416,7 @@ Self-test adds: keyword search, duplicate, move to Space, error page for an unkn
 - **Cause** (found with a temporary trace of cookie names, never values): typing "youtube.com" went to `https://youtube.com/`, which YouTube redirects to www. With your signed-in session that redirected load sometimes stalled (white page), loaded signed out until YouTube re-checked your account and reloaded itself, or was even saved as `www.youtube.com.html`. `www.youtube.com` typed directly signed in at once. Cookies were fine (checked: a new tab's first load sends them, across an apex → www redirect too).
 - **Fix**: a typed domain goes to the host you've actually been visiting ("youtube.com" → www.youtube.com, from history), like other browsers' address bars, so the redirect is skipped.
 - **Never download a web page** unless the server marks it as an attachment: WebKit sometimes reported it couldn't show YouTube's HTML response, and Sail downloaded it. Main-frame responses that do become downloads are logged (type, whether marked attachment).
+
+## 28. Auto picture-in-picture for Spaces and apps
+
+A playing video you stop seeing floats in picture-in-picture whether you switch tab, Space or app (Settings toggle, on by default); coming back to the Space puts it back in the page, and returning to Sail puts back the ones Sail floated (not one you floated yourself). A video in full screen is left alone. Self-test (needs a window): "auto picture in picture on Space switch".

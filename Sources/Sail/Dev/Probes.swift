@@ -806,6 +806,19 @@ extension Browser {
             try? await Task.sleep(for: .seconds(2))
             let autoMode = try? await videoTab.webView?.callAsyncJavaScript(presentation, contentWorld: .page) as? String
             check(autoMode == "picture-in-picture", "auto picture in picture on tab switch (got \(autoMode ?? "nil"))")
+            // Same for switching Space: back to the video, then to another Space.
+            select(videoTab)
+            try? await Task.sleep(for: .seconds(2))
+            if let otherSpace = spaces.first(where: { $0 !== space }) {
+                let home = space
+                switchSpace(to: otherSpace)
+                try? await Task.sleep(for: .seconds(2))
+                let spaceMode = try? await videoTab.webView?.callAsyncJavaScript(presentation, contentWorld: .page) as? String
+                check(spaceMode == "picture-in-picture", "auto picture in picture on Space switch (got \(spaceMode ?? "nil"))")
+                switchSpace(to: home)
+                try? await Task.sleep(for: .seconds(2))
+            }
+            select(reopened)
             hibernator.sleepAllBackground(reason: "selftest")
             try? await Task.sleep(for: .seconds(2))
             check(videoTab.isAwake, "tab playing sound isn't put to sleep")

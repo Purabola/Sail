@@ -20,7 +20,7 @@ struct SettingsView: View {
                 Picker("Search engine", selection: setting(\.searchEngineID)) {
                     ForEach(SearchEngine.all, id: \.id) { engine in Text(engine.name).tag(engine.id) }
                 }
-                Toggle("Float playing videos in picture-in-picture when you switch tabs", isOn: setting(\.autoPictureInPicture))
+                Toggle("Float playing videos in picture-in-picture when you switch tabs, Spaces or apps", isOn: setting(\.autoPictureInPicture))
             }
 
             Section {
