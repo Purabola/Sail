@@ -51,7 +51,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         navigationLog.log("page closed itself: \(logged(webView.url), privacy: .public)")
         MainActor.assumeIsolated {
             guard let tab, tab.webView === webView else { return }
-            browser?.close(tab)
+            browser?.close(tab, discard: true)
         }
     }
 
@@ -131,14 +131,32 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
         didStartDownload?(download)
+        closeIfOnlyADownload(webView)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         didStartDownload?(download)
+        closeIfOnlyADownload(webView)
+    }
+
+    /// A download link that opened a new tab (target=_blank, common for Drive/Schoology/Canvas
+    /// attachments) would leave an empty tab behind: close it and go back to the page you were on.
+    /// The download carries on without it.
+    private func closeIfOnlyADownload(_ webView: WKWebView) {
+        MainActor.assumeIsolated {
+            guard let tab, tab.opener != nil, tab.webView === webView, webView.backForwardList.currentItem == nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak tab] in
+                guard let tab, tab.webView === webView, webView.backForwardList.currentItem == nil else { return }
+                tab.browser?.close(tab, discard: true)
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        MainActor.assumeIsolated { tab?.httpFallbackHost = nil }
+        MainActor.assumeIsolated {
+            tab?.httpFallbackHost = nil
+            tab?.loadError = nil
+        }
         dialogsSuppressed = false
         didCommit?(webView)
     }
@@ -165,6 +183,10 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 webView.load(URLRequest(url: http))
                 return
             }
+        }
+        MainActor.assumeIsolated {
+            guard let tab, tab.webView === webView else { return }
+            tab.loadError = LoadError(error, url: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? webView.url)
         }
         navigationLog.error("load failed \(logged(webView.url), privacy: .public): \(error.localizedDescription, privacy: .public) (\((error as NSError).domain, privacy: .public) \((error as NSError).code))")
     }

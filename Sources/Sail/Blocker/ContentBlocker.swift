@@ -69,14 +69,29 @@ final class ContentBlocker {
         guard updateTask == nil else { return }
         updateTask = Task { [weak self] in
             await self?.loadCompiled()
+            self?.isReady = true
             // Long-running sessions still pick up the weekly update; each pass is a no-op until due.
             while !Task.isCancelled {
                 await self?.update()
                 // Converting needs ~60 MB of short-lived strings; hand the freed pages back to
                 // the system now rather than whenever malloc gets around to it.
                 malloc_zone_pressure_relief(nil, 0)
-                try? await Task.sleep(for: .seconds(24 * 60 * 60))
+                // A failed download (offline on first launch…) is retried in 15 minutes, not a day.
+                let failed = self?.lastDownloadFailed ?? false
+                try? await Task.sleep(for: .seconds(failed ? 15 * 60 : 24 * 60 * 60))
             }
+        }
+    }
+
+    /// Cached rule lists are loaded (or there are none yet).
+    private(set) var isReady = false
+    private var lastDownloadFailed = false
+
+    /// At launch: lets the first page wait (briefly) for the rules, so it isn't loaded unblocked.
+    func waitUntilReady(timeout: Duration = .seconds(1)) async {
+        let deadline = ContinuousClock.now + timeout
+        while !isReady, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
         }
     }
 
@@ -97,9 +112,14 @@ final class ContentBlocker {
         setAllowed(false, for: URL(string: "https://\(site)"))
     }
 
+    /// Allowing a site covers its subdomains too ("google.com" → docs.google.com, mail.google.com).
     func isAllowed(_ url: URL?) -> Bool {
-        guard let host = Self.siteKey(url) else { return false }
-        return allowedHosts.contains(host)
+        guard var host = Self.siteKey(url) else { return false }
+        while true {
+            if allowedHosts.contains(host) { return true }
+            guard let dot = host.firstIndex(of: ".") else { return false }
+            host = String(host[host.index(after: dot)...])
+        }
     }
 
     func setAllowed(_ allowed: Bool, for url: URL?) {
@@ -155,8 +175,9 @@ final class ContentBlocker {
                     allDownloaded = false
                 }
             }
-            // A failed check is retried on the next pass instead of waiting a week.
+            // A failed check is retried on the next pass (in 15 minutes) instead of waiting a week.
             if allDownloaded { manifest.lastCheck = Date() }
+            lastDownloadFailed = !allDownloaded
             saveManifest()
         }
 

@@ -165,7 +165,19 @@ struct TabRow: View {
             }
         }
         Divider()
+        Button("Duplicate Tab") { browser.duplicate(tab) }
+        if browser.spaces.count > 1 {
+            Menu("Move to Space") {
+                ForEach(browser.spaces.filter { $0 !== browser.space }) { space in
+                    Button("\(space.icon) \(space.name)") { browser.move(tab, toSpace: space) }
+                }
+            }
+        }
+        Divider()
         Button(tab.isPinned ? "Unload Tab" : "Close Tab") { browser.close(tab) }
+        if !tab.isPinned, !browser.tabsBelow(tab).isEmpty {
+            Button("Close Tabs Below") { browser.closeTabs(below: tab) }
+        }
     }
 }
 

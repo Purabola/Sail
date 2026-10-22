@@ -259,8 +259,18 @@ private struct SpaceBar: View {
             IconButton(symbol: "archivebox", help: "Archive (⌥⌘A)") { openWindow(id: "archive") }
             DownloadsButton()
             Spacer(minLength: 0)
-            // Scrolls sideways once there are more Spaces than fit (about 5).
-            ScrollView(.horizontal) {
+            // Scrolls sideways once the Spaces don't fit the sidebar's width.
+            ViewThatFits(in: .horizontal) {
+                spaceButtons
+                ScrollView(.horizontal) { spaceButtons }.scrollIndicators(.never)
+            }
+            Spacer(minLength: 0)
+            IconButton(symbol: "plus", help: "New Space") { browser.newSpace() }
+        }
+        .frame(height: 32)
+    }
+
+    private var spaceButtons: some View {
             HStack(spacing: 4) {
             ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
                 let isCurrent = space === browser.space
@@ -282,13 +292,6 @@ private struct SpaceBar: View {
                 }
             }
             }
-            }
-            .scrollIndicators(.never)
-            .fixedSize(horizontal: browser.spaces.count <= 5, vertical: false)
-            Spacer(minLength: 0)
-            IconButton(symbol: "plus", help: "New Space") { browser.newSpace() }
-        }
-        .frame(height: 32)
     }
 }
 
@@ -322,7 +325,8 @@ private struct SidebarTab: View {
         let space = browser.space
         if let split = space.split(containing: tab) {
             let members = space.tabs(in: split)
-            let firstInSidebar = space.allTabs.first { member in members.contains { $0 === member } }
+            // Drawn where the first member the sidebar shows sits (one in a collapsed folder isn't).
+            let firstInSidebar = space.shownTabs.first { member in members.contains { $0 === member } }
             if firstInSidebar === tab {
                 SplitGroupRow(split: split, members: members)
             }

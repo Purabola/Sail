@@ -106,14 +106,47 @@ struct SearchEngine {
         searchTemplate: "https://www.google.com/search?q=%s",
         suggestTemplate: "https://suggestqueries.google.com/complete/search?client=firefox&q=%s")
 
-    static let all = [google]
+    // Suggestion endpoints all answer ["query", ["suggestion", …]]. Kagi's needs a login, so none.
+    static let all = [
+        google,
+        SearchEngine(id: "duckduckgo", name: "DuckDuckGo", searchTemplate: "https://duckduckgo.com/?q=%s",
+                     suggestTemplate: "https://duckduckgo.com/ac/?q=%s&type=list"),
+        SearchEngine(id: "bing", name: "Bing", searchTemplate: "https://www.bing.com/search?q=%s",
+                     suggestTemplate: "https://api.bing.com/osjson.aspx?query=%s"),
+        SearchEngine(id: "brave", name: "Brave Search", searchTemplate: "https://search.brave.com/search?q=%s",
+                     suggestTemplate: "https://search.brave.com/api/suggest?q=%s"),
+        SearchEngine(id: "ecosia", name: "Ecosia", searchTemplate: "https://www.ecosia.org/search?q=%s",
+                     suggestTemplate: "https://ac.ecosia.org/autocomplete?q=%s&type=list"),
+        SearchEngine(id: "kagi", name: "Kagi", searchTemplate: "https://kagi.com/search?q=%s", suggestTemplate: ""),
+    ]
+
+    /// Type a keyword, a space, then what to search: "yt lofi" searches YouTube.
+    static let keywords: [String: (name: String, template: String)] = [
+        "g": ("Google", "https://www.google.com/search?q=%s"),
+        "ddg": ("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+        "yt": ("YouTube", "https://www.youtube.com/results?search_query=%s"),
+        "w": ("Wikipedia", "https://en.wikipedia.org/w/index.php?search=%s"),
+        "gh": ("GitHub", "https://github.com/search?q=%s"),
+        "maps": ("Google Maps", "https://www.google.com/maps/search/%s"),
+        "amz": ("Amazon", "https://www.amazon.com/s?k=%s"),
+    ]
+
+    /// "yt lofi" → (YouTube, its search URL), or nil if the text doesn't start with a keyword.
+    static func keywordSearch(_ text: String) -> (name: String, url: URL)? {
+        let parts = text.split(separator: " ", maxSplits: 1)
+        guard parts.count == 2, let site = keywords[parts[0].lowercased()] else { return nil }
+        let query = parts[1].trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty, let url = SearchEngine(id: "", name: "", searchTemplate: site.template, suggestTemplate: "")
+            .searchURL(for: query) else { return nil }
+        return (site.name, url)
+    }
 
     func searchURL(for query: String) -> URL? {
         fill(searchTemplate, with: query)
     }
 
     func suggestURL(for query: String) -> URL? {
-        fill(suggestTemplate, with: query)
+        suggestTemplate.isEmpty ? nil : fill(suggestTemplate, with: query)
     }
 
     private func fill(_ template: String, with query: String) -> URL? {

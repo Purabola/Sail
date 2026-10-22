@@ -108,6 +108,18 @@ final class Space: Identifiable {
     /// Every pinned tab, including those inside folders, in sidebar order.
     var pinnedTabs: [Tab] { Self.flatten(pinned) }
     var allTabs: [Tab] { pinnedTabs + today }
+    /// Tabs the sidebar actually shows, in order (not those inside collapsed folders).
+    var shownTabs: [Tab] {
+        func shown(_ nodes: [PinnedNode]) -> [Tab] {
+            nodes.flatMap { node -> [Tab] in
+                switch node {
+                case .tab(let tab): [tab]
+                case .folder(let folder): folder.isExpanded ? shown(folder.items) : []
+                }
+            }
+        }
+        return shown(pinned) + today
+    }
     var selectedTab: Tab? { allTabs.first { $0.id == selectedTabID } }
 
     private static func flatten(_ nodes: [PinnedNode]) -> [Tab] {

@@ -150,6 +150,21 @@ extension Browser {
                 exit(0)
             }
         }
+        if let port = env["SAIL_DOWNLOAD_POPUP_TEST"] {
+            // A target=_blank link that's a download: no empty tab left behind, download completes.
+            Task { @MainActor in
+                let tab = open(URL(string: "http://127.0.0.1:\(port)/dl-top.html")!)
+                try? await Task.sleep(for: .seconds(2))
+                let before = space.today.count
+                _ = try? await tab.webView?.evaluateJavaScript("document.getElementById('l').click(); 1")
+                try? await Task.sleep(for: .seconds(3))
+                let finished = downloads.items.contains { $0.destination?.lastPathComponent.hasPrefix("sail-download-test") == true && $0.state == .finished }
+                print("[dlpopup] tabs before \(before), after \(space.today.count), selected is page: \(selectedTab === tab), download finished: \(finished)")
+                for item in downloads.items { if let file = item.destination { try? FileManager.default.removeItem(at: file) } }
+                fflush(stdout)
+                exit(0)
+            }
+        }
         if env["SAIL_PORTAL_TEST"] != nil {
             // How far school-portal.example's "Continue with Schoology" popup gets (no sign-in is attempted).
             Task { @MainActor in
@@ -794,6 +809,8 @@ extension Browser {
                   && resolve("3.14")?.host() == "www.google.com" && resolve("note:this")?.host() == "www.google.com"
                   && resolve("~")?.host() == "www.google.com" && resolve("/tmp")?.isFileURL == true,
                   "address bar: localhost/IPs over http, domains over https, everything else searches")
+            check(resolve("yt lofi beats")?.host() == "www.youtube.com" && resolve("w")?.host() == "www.google.com"
+                  && SearchEngine.all.count >= 5, "keyword search (\"yt lofi\") and more search engines")
             check(PasswordStore.allowsPasswords(scheme: "https", host: "a.com")
                   && !PasswordStore.allowsPasswords(scheme: "http", host: "a.com")
                   && PasswordStore.allowsPasswords(scheme: "http", host: "localhost")
@@ -812,6 +829,26 @@ extension Browser {
             }
             let savedAfter = (try? FileManager.default.attributesOfItem(atPath: stateFile.path)[.modificationDate] as? Date) ?? .distantPast
             check(savedAfter > savedBefore, "saving isn't held off by a stream of changes")
+            // Duplicate and Move to Space.
+            if spaces.count > 1 {
+                let original = open(URL(string: "https://example.com/dup")!)
+                let countBefore = space.today.count
+                duplicate(original)
+                let copy = selectedTab
+                check(space.today.count == countBefore + 1 && copy !== original && copy?.url == original.url,
+                      "duplicate tab opens a copy next to it")
+                let target = spaces.first { $0 !== space }!
+                if let copy { move(copy, toSpace: target) }
+                check(!space.today.contains { $0 === copy } && target.today.last?.url == original.url
+                      && target.today.last !== copy, "move tab to another Space (rebuilt with that Space's profile)")
+                if let moved = target.today.last { target.remove(moved) }
+                close(original)
+            }
+            // A page that can't load shows an error page instead of staying blank.
+            let missing = open(URL(string: "https://sail-test-nonexistent.invalid/")!)
+            try? await Task.sleep(for: .seconds(4))
+            check(missing.loadError?.title.hasPrefix("Can't find") == true, "unknown site shows an error page (got \(missing.loadError?.title ?? "none"))")
+            close(missing)
             // A page with an open sign-in popup isn't put to sleep while the popup is in use.
             let signInPage = open(URL(string: "https://example.com/signin")!)
             try? await Task.sleep(for: .seconds(2))

@@ -70,6 +70,7 @@ struct BrowserView: View {
             SplitContent(split: split)
         } else if let webView = browser.selectedTab?.webView {
             WebViewHost(webView: webView, takesFocus: browser.pageMayTakeFocus)
+                .overlay { if let tab = browser.selectedTab { LoadErrorPage(tab: tab) } }
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
         } else if browser.selectedTab != nil {
             RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
@@ -376,7 +377,11 @@ struct SplitContent: View {
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
                         if split.dragStart.isEmpty {
-                            split.dragStart = split.columnFractions
+                            // A new split has no saved sizes yet: start from equal panes, or every
+                            // move would add the whole drag distance again (the divider ran ahead).
+                            let count = split.tabIDs.count
+                            split.dragStart = split.columnFractions.count == count ? split.columnFractions
+                                : Array(repeating: 1 / Double(count), count: count)
                             split.dragStart.append(contentsOf: [split.gridColumnFraction, split.rowFraction])
                         }
                         let start = split.dragStart
@@ -402,6 +407,7 @@ struct SplitContent: View {
         return ZStack {
             if let webView = tab.webView {
                 WebViewHost(webView: webView, takesFocus: isFocused && browser.pageMayTakeFocus)
+                    .overlay { LoadErrorPage(tab: tab) }
             } else {
                 RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
             }
@@ -574,3 +580,37 @@ struct SidebarResizeHandle: View {
     }
 }
 
+
+/// Over a tab whose page couldn't load: what went wrong, in plain words, and Try Again.
+struct LoadErrorPage: View {
+    let tab: Tab
+
+    var body: some View {
+        if let error = tab.loadError {
+            VStack(spacing: 10) {
+                Image(systemName: error.symbol)
+                    .font(.system(size: 34, weight: .light))
+                    .foregroundStyle(.secondary)
+                Text(error.title).font(.title3.weight(.semibold))
+                Text(error.detail)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 380)
+                if let url = error.url {
+                    Text(url.absoluteString).font(.caption).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: 380)
+                }
+                Button("Try Again") {
+                    tab.loadError = nil
+                    if let url = error.url { tab.load(url) } else { tab.webView?.reload() }
+                }
+                .controlSize(.large)
+                .padding(.top, 6)
+            }
+            .padding(30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous))
+        }
+    }
+}

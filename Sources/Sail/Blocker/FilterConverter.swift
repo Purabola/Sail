@@ -61,7 +61,7 @@ struct ContentRule {
 /// counted by reason. Skipping under-blocks a little; approximating can break sites.
 struct FilterConverter {
     /// Bump whenever the output for the same input changes, so cached compiled lists are rebuilt.
-    static let version = 1
+    static let version = 2  // 2: type-less rules no longer block whole pages
     /// Rules per compiled list. Safari caps a content blocker at ~150k; smaller lists compile faster.
     static let maxRulesPerList = 50_000
 
@@ -174,6 +174,14 @@ struct FilterConverter {
     /// Types WebKit has no equivalent for. Dropping one narrows a rule (safe); a rule left with none is skipped.
     private static let unsupportedTypes: Set<String> = ["object", "object-subrequest", "webrtc", "webbundle"]
 
+    /// "||example.com^" (or "||example.com^|"): a whole host, nothing after it.
+    private static func isHostOnly(_ pattern: String) -> Bool {
+        guard pattern.hasPrefix("||") else { return false }
+        var host = pattern.dropFirst(2)
+        if host.hasSuffix("^|") { host = host.dropLast(2) } else if host.hasSuffix("^") { host = host.dropLast() } else { return false }
+        return !host.isEmpty && host.allSatisfy { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" }
+    }
+
     private mutating func addNetwork(_ line: String) {
         var text = Substring(line)
         let isException = text.hasPrefix("@@")
@@ -264,8 +272,16 @@ struct FilterConverter {
         } else if !excludedTypes.isEmpty || excludedFrames {
             variants.append((Self.normalTypes.filter { !excludedTypes.contains($0) }, nil))
             if !excludedFrames { variants.append((["document"], ["child-frame"])) }
-        } else {
+        } else if isException || Self.isHostOnly(pattern) {
+            // Exceptions allow everything; a bare "||tracker.com^" blocks whole pages too (like
+            // uBlock Origin's strict blocking of known tracker domains).
             variants.append((nil, nil))
+        } else {
+            // Like uBlock Origin and AdBlock: a rule without types blocks what pages load, not the
+            // page you navigate to ("||google.com/pagead/landing?" mustn't block clicking an ad
+            // link into a "blocked" error page).
+            variants.append((Self.normalTypes, nil))
+            variants.append((["document"], ["child-frame"]))
         }
 
         let action = ContentRule.Action(type: isException ? "ignore-previous-rules" : "block")

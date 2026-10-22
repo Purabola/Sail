@@ -15,7 +15,10 @@ final class Browser {
     var spaces: [Space] = []
     var currentSpaceID: Space.ID
     var settings: Settings
-    var sidebarVisible = true
+    var sidebarVisible = true {
+        // Rows vanish without telling SwiftUI the mouse left them; don't keep a stale hover.
+        didSet { if !sidebarVisible { hoveredTabID = nil } }
+    }
     var commandBar: CommandBarMode? = nil {
         didSet {
             guard commandBar != oldValue else { return }
@@ -148,9 +151,11 @@ final class Browser {
             MainActor.assumeIsolated { self?.saveNow() }
         }
 
-        // Only what you were looking at loads at launch; everything else stays asleep.
-        visibleTabs.forEach { $0.wake() }
+        // Only what you were looking at loads at launch; everything else stays asleep. It waits
+        // (up to a second, usually ~0.1 s) for the ad blocker's rules so it doesn't load unblocked.
         Task {
+            await blocker.waitUntilReady()
+            visibleTabs.forEach { $0.wake() }
             if env["SAIL_NO_EXTENSIONS"] == nil {
                 await extensions.loadInstalled()
             }
@@ -196,7 +201,9 @@ final class Browser {
             previous.pictureInPicture(true)
         }
         if let tab, tab.isPlayingVideo { tab.pictureInPicture(false) }
-        previous?.lastActive = .now
+        // Every pane you were looking at was in use until now, not just the focused one
+        // (otherwise the other panes of a split fall asleep, or archive, as soon as you leave).
+        visibleTabs.forEach { $0.lastActive = .now }
         space.selectedTabID = tab?.id
         if let tab {
             tab.wake()
@@ -236,9 +243,11 @@ final class Browser {
     }
 
     /// Closing a Today tab removes it. Closing a pinned tab only puts it to sleep (Arc behavior).
-    func close(_ tab: Tab) {
-        let space = self.space
-        guard space.allTabs.contains(where: { $0 === tab }) else { return }
+    /// `discard`: the page closed itself (a finished sign-in popup, a link that was only a
+    /// download), so it isn't offered by ⇧⌘T. Works for a tab in any Space.
+    func close(_ tab: Tab, discard: Bool = false) {
+        guard let space = spaces.first(where: { $0.allTabs.contains { $0 === tab } }) else { return }
+        let isCurrentSpace = space === self.space
         let todayIndex = space.today.firstIndex { $0 === tab }
         let wasSelected = space.selectedTabID == tab.id
         let splitMates = space.split(containing: tab).map { space.tabs(in: $0).filter { $0 !== tab } } ?? []
@@ -247,8 +256,10 @@ final class Browser {
         space.removeFromSplit(tab)
         if hoveredTabID == tab.id { hoveredTabID = nil }
         if !tab.isPinned {
-            recentlyClosed.append((tab.record, space.id))
-            if recentlyClosed.count > 20 { recentlyClosed.removeFirst() }
+            if !discard {
+                recentlyClosed.append((tab.record, space.id))
+                if recentlyClosed.count > 20 { recentlyClosed.removeFirst() }
+            }
             space.remove(tab)
             extensions.controller.didCloseTab(tab)
         }
@@ -256,7 +267,8 @@ final class Browser {
         if wasSelected {
             // A closed popup returns you to the page that opened it.
             let opener = tab.opener.flatMap { opener in space.allTabs.first { $0 === opener } }
-            activate(splitMates.first ?? opener ?? nextTabAfterClosing(todayIndex: todayIndex))
+            let next = splitMates.first ?? opener ?? nextTabAfterClosing(in: space, todayIndex: todayIndex)
+            if isCurrentSpace { activate(next) } else { space.selectedTabID = next?.id }
         }
         markDirty()
     }
@@ -264,7 +276,7 @@ final class Browser {
     /// What to show after closing the tab you were looking at. Pinned tabs never open by themselves:
     /// closing a Today tab shows the Today tab below it (else above); unloading a pinned tab shows
     /// the most recently used Today tab. With no Today tabs left, the empty "No tab open" page.
-    private func nextTabAfterClosing(todayIndex: Int?) -> Tab? {
+    private func nextTabAfterClosing(in space: Space, todayIndex: Int?) -> Tab? {
         let today = space.today
         if let todayIndex {
             return today.indices.contains(todayIndex) ? today[todayIndex] : today.last
@@ -307,7 +319,7 @@ final class Browser {
     func switchSpace(to newSpace: Space) {
         let previous = selectedTab
         if isFinding { closeFind() }
-        previous?.lastActive = .now
+        visibleTabs.forEach { $0.lastActive = .now }
         // Which way the tab list slides: toward the new Space's position in the Space bar.
         let from = spaces.firstIndex { $0.id == currentSpaceID } ?? 0
         let to = spaces.firstIndex { $0 === newSpace } ?? 0
@@ -339,7 +351,7 @@ final class Browser {
     func resolve(_ input: String) -> URL? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
-        return Self.address(from: text) ?? settings.searchEngine.searchURL(for: text)
+        return Self.address(from: text) ?? SearchEngine.keywordSearch(text)?.url ?? settings.searchEngine.searchURL(for: text)
     }
 
     /// What the user typed, if it's an address rather than a search:

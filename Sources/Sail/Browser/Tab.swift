@@ -17,6 +17,8 @@ final class Tab: NSObject, Identifiable {
     private(set) var webView: WKWebView?
     var isAwake: Bool { webView != nil }
     var isLoading = false
+    /// The last page load failed (offline, unknown site, bad certificate…): shown over the page.
+    var loadError: LoadError?
     var canGoBack = false
     var canGoForward = false
     /// Media state from the page (see Media.swift). Muted stays on across page loads.
@@ -224,5 +226,40 @@ final class Tab: NSObject, Identifiable {
     private func changed(_ properties: WKWebExtension.TabChangedProperties) {
         browser?.extensions.controller.didChangeTabProperties(properties, for: self)
         if properties != .loading { browser?.markDirty() }
+    }
+}
+
+/// Why a page couldn't be opened, in plain words, for the error page over the tab.
+struct LoadError: Equatable {
+    let url: URL?
+    let title: String
+    let detail: String
+    let symbol: String
+
+    /// nil for failures that aren't worth a page (cancelled loads, downloads, links for other apps).
+    init?(_ error: Error, url: URL?) {
+        let error = error as NSError
+        if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return nil }
+        if error.domain == "WebKitErrorDomain" && [102, 101, 204].contains(error.code) { return nil }  // interrupted, can't show, plug-in
+        self.url = url
+        let host = url?.host() ?? "this site"
+        switch (error.domain, error.code) {
+        case (NSURLErrorDomain, NSURLErrorNotConnectedToInternet):
+            (title, detail, symbol) = ("You're offline", "Check your Wi-Fi or network connection, then try again.", "wifi.slash")
+        case (NSURLErrorDomain, NSURLErrorCannotFindHost), (NSURLErrorDomain, NSURLErrorDNSLookupFailed):
+            (title, detail, symbol) = ("Can't find \(host)", "Check the address for typos. The site may not exist.", "questionmark.circle")
+        case (NSURLErrorDomain, NSURLErrorTimedOut):
+            (title, detail, symbol) = ("\(host) is taking too long", "The site didn't answer in time.", "clock")
+        case (NSURLErrorDomain, NSURLErrorServerCertificateHasBadDate), (NSURLErrorDomain, NSURLErrorServerCertificateUntrusted),
+             (NSURLErrorDomain, NSURLErrorServerCertificateHasUnknownRoot), (NSURLErrorDomain, NSURLErrorServerCertificateNotYetValid),
+             (NSURLErrorDomain, NSURLErrorSecureConnectionFailed):
+            (title, detail, symbol) = ("This connection isn't private",
+                                       "\(host)'s certificate isn't valid, so Sail didn't open it. Someone could be pretending to be the site.",
+                                       "lock.slash")
+        case (NSURLErrorDomain, NSURLErrorCannotConnectToHost), (NSURLErrorDomain, NSURLErrorNetworkConnectionLost):
+            (title, detail, symbol) = ("Can't connect to \(host)", "The site isn't answering right now.", "bolt.horizontal.circle")
+        default:
+            (title, detail, symbol) = ("Can't open this page", error.localizedDescription, "exclamationmark.triangle")
+        }
     }
 }

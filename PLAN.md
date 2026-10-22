@@ -390,3 +390,16 @@ When a page doesn't consume Esc (games often just listen for it), WebKit passes 
 - **Web Inspector**: right-click → Inspect Element on every page, View → Web Inspector (⌥⌘I).
 
 Self-test adds: address bar rules, password rules, unknown saved value, saving under a stream of changes, sign-in popup keeps its page awake.
+
+## 25. Audit batch 2: annoyances (from AUDIT.md)
+
+- **Split**: the divider no longer runs ahead of the mouse on a new split (drag starts from equal sizes); leaving a split marks every pane as just used, so the others don't fall asleep or archive right away.
+- **Ad blocker** (converter v2, rules rebuild once, ~134k rules): rules without a type option block what pages load, not the page itself (only bare `||host^` rules block whole pages, like uBlock Origin's strict blocking); "turn blocking off for this site" covers subdomains; lists that did download are used even if another failed, and a failed download retries in 15 minutes; the first page at launch waits (≤ 1 s) for the rules.
+- **Command bar**: search suggestions come last, so their late arrival can't move the row you arrowed to; stale suggestions only stay while you keep typing the same query.
+- **Sidebar**: a split whose first tab is in a collapsed folder still shows; the backup drag monitor only counts drags that start on a sidebar row (no phantom split zones while selecting text); hover is cleared when the sidebar hides; the Space bar scrolls only when the Spaces don't fit.
+- **Download links in a new tab** close that empty tab and return to the page (download continues). Self-closing popups and these don't go into ⇧⌘T; `close()` works for a tab in any Space (a popup can close itself after you switched Space).
+- **Error page** over a tab that couldn't load (offline, unknown site, timeout, bad certificate, can't connect) with Try Again.
+- **Tab actions**: Duplicate Tab (keeps history), Move to Space ▸ (rebuilt in that Space's profile, history kept), Close Tabs Below; Duplicate and "Move Tab to <Space>" in the command bar.
+- **Search**: Google, DuckDuckGo, Bing, Brave Search, Ecosia, Kagi; keyword searches "yt", "w", "gh", "maps", "amz", "g", "ddg" ("yt lofi").
+
+Self-test adds: keyword search, duplicate, move to Space, error page for an unknown site. Local probe `SAIL_DOWNLOAD_POPUP_TEST=<port>`.

@@ -132,6 +132,7 @@ Next in line: private window/profile, history import from Arc/Chrome, AppleScrip
 ## Done
 
 - **Batch 1 (2026-10-21)**: B1 ⌘W, B2 state reset, B4/B5 sleep protection, B6 save starvation, B7 http passwords, B15 window checks (key monitors, swipe, traffic lights), B21 second window, full-screen double-click, A#1 app links, A#3 address bar, A#4 Inspector. See PLAN.md §24.
+- **Batch 2 (2026-10-21)**: B3 divider, B8 split sleep, B9–B12 blocker, B16 command bar, B17 collapsed-folder split, B18 phantom drag, B19 download links, B20 Space bar, A#2 error pages, A#11 tab actions, A#13 search engines, popup ⇧⌘T/other-Space closing. See PLAN.md §25.
 
 ## Suggested order
 

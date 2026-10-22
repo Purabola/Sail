@@ -248,6 +248,53 @@ extension Browser {
         return webView
     }
 
+    // MARK: Tab actions
+
+    /// Moves a tab to another Space's Today. It's rebuilt there, so it uses that Space's profile
+    /// (cookies, logins); its back/forward history comes along.
+    func move(_ tab: Tab, toSpace target: Space) {
+        guard let source = spaces.first(where: { $0.allTabs.contains { $0 === tab } }), source !== target else { return }
+        var record = tab.record
+        record.lastActive = .now
+        if tab.isPinned { record.pinnedURL = nil }
+        close(tab, discard: true)
+        if tab.isPinned { source.remove(tab) }  // close() only unloads pinned tabs
+        let moved = makeTab(record: record, in: target)
+        target.today.append(moved)
+        extensions.controller.didOpenTab(moved)
+        showToast("Moved to \(target.name)")
+        markDirty()
+    }
+
+    /// A copy of the tab right after it, with the same back/forward history.
+    func duplicate(_ tab: Tab) {
+        let space = self.space
+        var record = tab.record
+        record.id = UUID()
+        record.customTitle = nil
+        record.pinnedURL = nil
+        record.lastActive = .now
+        let copy = makeTab(record: record, in: space)
+        if let index = space.today.firstIndex(where: { $0 === tab }) {
+            space.today.insert(copy, at: index + 1)
+        } else {
+            space.today.insert(copy, at: 0)
+        }
+        extensions.controller.didOpenTab(copy)
+        activate(copy)
+        markDirty()
+    }
+
+    /// Today tabs below this one.
+    func tabsBelow(_ tab: Tab) -> [Tab] {
+        guard let index = space.today.firstIndex(where: { $0 === tab }) else { return [] }
+        return Array(space.today[(index + 1)...])
+    }
+
+    func closeTabs(below tab: Tab) {
+        tabsBelow(tab).forEach { close($0) }
+    }
+
     /// Called when SwiftUI builds a tab's drag preview. SwiftUI may do that ahead of time (e.g. just
     /// from hovering), so a drag only counts once the mouse button is held and has moved a few points;
     /// drop zones for split view then show until the button is released.

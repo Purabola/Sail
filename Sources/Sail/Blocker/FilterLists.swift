@@ -62,14 +62,16 @@ enum FilterLists {
         var texts: [(name: String, text: String)] = []
         var hash = SHA256()
         hash.update(data: Data("converter \(FilterConverter.version) \(FilterConverter.maxRulesPerList)".utf8))
+        // A list that hasn't downloaded yet is left out; the others still block.
         for source in sources {
             guard let data = try? Data(contentsOf: directory.appendingPathComponent("\(source.name).txt")) else {
-                return nil
+                continue
             }
             hash.update(data: Data(source.name.utf8))
             hash.update(data: data)
             texts.append((source.name, String(decoding: data, as: UTF8.self)))
         }
+        guard !texts.isEmpty else { return nil }
         let key = hash.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
         return (texts, key)
     }

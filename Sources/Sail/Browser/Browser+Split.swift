@@ -96,7 +96,12 @@ extension Browser {
     func installTabDragMonitor() {
         guard tabDragMonitor == nil else { return }
         tabDragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
-            if let self, draggingTabID == nil, let id = hoveredTabID, let tab = space.allTabs.first(where: { $0.id == id }) {
+            // Only a drag that starts on a tab row in the sidebar: not selecting text in the rename
+            // field or the page while a stale hover is left over.
+            if let self, draggingTabID == nil, renamingID == nil, sidebarVisible || sidebarPeek,
+               let window = event.window, window.isBrowserWindow, let height = window.contentView?.bounds.height,
+               sidebarFrame.contains(CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)),
+               let id = hoveredTabID, let tab = space.allTabs.first(where: { $0.id == id }) {
                 beginTabDrag(tab)
             }
             return event

@@ -15,6 +15,9 @@ final class CommandBarModel {
     }
     var selection = 0
     private(set) var suggestions: [String] = []
+    /// What was typed when `suggestions` were fetched. They stay up only while you keep typing
+    /// the same thing ("sail b" still shows the suggestions for "sail").
+    private(set) var suggestionsQuery = ""
     /// Mouse position at the last keystroke. Rows shifting under a still pointer mustn't steal the
     /// highlight, so hover only counts once the mouse has actually moved.
     @ObservationIgnored var mouseAtLastKey: CGPoint?
@@ -48,6 +51,7 @@ final class CommandBarModel {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
                   json.count > 1, let list = json[1] as? [String] else { return }
             suggestions = Array(list.filter { $0.lowercased() != query.lowercased() }.prefix(5))
+            suggestionsQuery = query.lowercased()
         }
     }
 
@@ -94,8 +98,10 @@ extension Browser {
                 submit(text)
             })
         } else {
-            results.append(CommandResult(id: "search", icon: .symbol("magnifyingglass"), title: text,
-                                         detail: "Search \(settings.searchEngine.name)") { [unowned self] in
+            let keyword = SearchEngine.keywordSearch(text)
+            results.append(CommandResult(id: "search", icon: .symbol("magnifyingglass"),
+                                         title: keyword.map { _ in String(text.split(separator: " ", maxSplits: 1)[1]) } ?? text,
+                                         detail: "Search \(keyword?.name ?? settings.searchEngine.name)") { [unowned self] in
                 submit(text)
             })
         }
@@ -129,10 +135,12 @@ extension Browser {
                     commandBar = nil
                 }
             }
-        results += suggestionResults()
         if commandBar == .newTab {
             results += actions().filter { $0.title.lowercased().contains(query) }.prefix(4)
         }
+        // Last: suggestions arrive a moment after you type, and must not shift rows you may have
+        // already arrowed to (Enter would run something else).
+        results += suggestionResults()
         return results
     }
 
@@ -154,7 +162,9 @@ extension Browser {
     }
 
     private func suggestionResults() -> [CommandResult] {
-        commandModel.suggestions.map { suggestion in
+        let typed = commandModel.text.trimmingCharacters(in: .whitespaces).lowercased()
+        guard typed.hasPrefix(commandModel.suggestionsQuery) else { return [] }
+        return commandModel.suggestions.map { suggestion in
             CommandResult(id: "suggest-\(suggestion)", icon: .symbol("magnifyingglass"), title: suggestion,
                           detail: "") { [unowned self] in submit(suggestion) }
         }
@@ -185,7 +195,11 @@ extension Browser {
                 action("Reload", "arrow.clockwise") { tab.webView?.reload() },
                 action(tab.isMuted ? "Unmute Tab" : "Mute Tab", "speaker.slash") { tab.setMuted(!tab.isMuted) },
                 action("Picture in Picture", "pip.enter") { tab.pictureInPicture(true) },
+                action("Duplicate Tab", "square.on.square") { [unowned self] in duplicate(tab) },
             ]
+            for other in spaces where other !== space {
+                list.append(action("Move Tab to \(other.name)", "arrow.right.square") { [unowned self] in move(tab, toSpace: other) })
+            }
         }
         return list
     }
