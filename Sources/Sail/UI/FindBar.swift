@@ -39,14 +39,13 @@ struct DownloadsButton: View {
 
     var body: some View {
         let downloads = browser.downloads
-        if !downloads.items.isEmpty {
-            IconButton(symbol: downloads.activeCount > 0 ? "arrow.down.circle.dotted" : "arrow.down.circle",
-                       help: "Downloads") { downloads.isShowingList.toggle() }
-                .popover(isPresented: Bindable(downloads).isShowingList, arrowEdge: .top) {
-                    DownloadsList()
-                        .environment(browser)
-                }
-        }
+        // Always there (like the Archive button), so recent downloads are one click away.
+        IconButton(symbol: downloads.activeCount > 0 ? "arrow.down.circle.dotted" : "arrow.down.circle",
+                   help: "Downloads") { downloads.isShowingList.toggle() }
+            .popover(isPresented: Bindable(downloads).isShowingList, arrowEdge: .top) {
+                DownloadsList()
+                    .environment(browser)
+            }
     }
 }
 
@@ -59,9 +58,16 @@ private struct DownloadsList: View {
             HStack {
                 Text("Downloads").font(.headline)
                 Spacer()
+                Button("Downloads Folder") {
+                    NSWorkspace.shared.open(FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0])
+                }
+                .controlSize(.small)
                 Button("Clear") { downloads.clearFinished() }.controlSize(.small)
             }
-            ForEach(downloads.items) { item in
+            if downloads.items.isEmpty {
+                Text("No recent downloads").foregroundStyle(.secondary).font(.callout)
+            }
+            ForEach(downloads.items.prefix(20)) { item in
                 HStack(spacing: 8) {
                     Image(systemName: item.state == .failed ? "exclamationmark.triangle" : "doc")
                         .foregroundStyle(item.state == .failed ? .red : .secondary)
@@ -70,14 +76,15 @@ private struct DownloadsList: View {
                         if item.state == .running {
                             ProgressView(value: item.progress).controlSize(.small)
                         } else {
-                            Text(item.state == .finished ? "Done" : "Failed or cancelled")
+                            Text(item.isMissing ? "Moved or deleted"
+                                 : item.state == .finished ? item.date.formatted(.relative(presentation: .named)) : "Failed or cancelled")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
                     if item.state == .running {
                         RowButton(symbol: "xmark", help: "Cancel") { downloads.cancel(item) }
-                    } else if item.state == .finished {
+                    } else if item.state == .finished && !item.isMissing {
                         RowButton(symbol: "magnifyingglass", help: "Show in Finder") { downloads.reveal(item) }
                     }
                 }

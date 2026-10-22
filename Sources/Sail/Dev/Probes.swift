@@ -160,6 +160,12 @@ extension Browser {
                 try? await Task.sleep(for: .seconds(3))
                 let finished = downloads.items.contains { $0.destination?.lastPathComponent.hasPrefix("sail-download-test") == true && $0.state == .finished }
                 print("[dlpopup] tabs before \(before), after \(space.today.count), selected is page: \(selectedTab === tab), download finished: \(finished)")
+                // An attachment loaded in a frame downloads too.
+                tab.load(URL(string: "http://127.0.0.1:\(port)/dl-frame.html")!)
+                try? await Task.sleep(for: .seconds(3))
+                let frameDownloads = downloads.items.filter { $0.filename.hasPrefix("sail-download-test") && $0.state == .finished }.count
+                let saved = (try? Data(contentsOf: store.directory.appendingPathComponent("downloads.json"))).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                print("[dlpopup] finished test downloads: \(frameDownloads) (expect 2), history saved: \(saved.contains("sail-download-test"))")
                 for item in downloads.items { if let file = item.destination { try? FileManager.default.removeItem(at: file) } }
                 fflush(stdout)
                 exit(0)

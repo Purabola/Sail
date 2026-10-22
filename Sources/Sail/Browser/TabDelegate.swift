@@ -122,7 +122,8 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                  decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
-        if navigationResponse.isForMainFrame && (!navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment")) {
+        // Attachments download from frames too (Drive and others download through a hidden frame).
+        if disposition.hasPrefix("attachment") || (navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType) {
             decisionHandler(.download)
         } else {
             decisionHandler(.allow)
@@ -137,6 +138,14 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         didStartDownload?(download)
         closeIfOnlyADownload(webView)
+    }
+
+    /// Right-click → Download Image / Download Linked File. WebKit reports these through its own
+    /// callback; without it the download has no one to say where it goes, and silently never saves.
+    @objc(_webView:contextMenuDidCreateDownload:)
+    func webView(_ webView: WKWebView, contextMenuDidCreateDownload download: AnyObject) {
+        guard let download = download as? WKDownload else { return }
+        didStartDownload?(download)
     }
 
     /// A download link that opened a new tab (target=_blank, common for Drive/Schoology/Canvas

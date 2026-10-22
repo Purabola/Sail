@@ -3,25 +3,71 @@ import WebKit
 import Observation
 
 /// Downloads go straight to ~/Downloads (renamed "name 2.ext" etc. if the name is taken).
-/// The list lives in memory for this session; the files are what matter.
+/// The last 50 are remembered across launches in `downloads.json` (names and places only).
 @MainActor @Observable
 final class Downloads: NSObject, WKDownloadDelegate {
     @MainActor @Observable
     final class Item: Identifiable {
-        let id = UUID()
+        let id: UUID
         var filename: String
         var destination: URL?
         var progress: Double = 0
         var state: State = .running
+        var date: Date
         @ObservationIgnored var download: WKDownload?
         @ObservationIgnored var observation: NSKeyValueObservation?
 
-        enum State { case running, finished, failed }
+        enum State: String, Codable { case running, finished, failed }
 
-        init(filename: String) { self.filename = filename }
+        init(filename: String) {
+            id = UUID()
+            self.filename = filename
+            date = .now
+        }
+
+        init(_ record: Record) {
+            id = record.id
+            filename = record.filename
+            destination = record.destination
+            date = record.date
+            let state: State = record.state == .running ? .failed : record.state  // interrupted by quitting
+            self.state = state
+            progress = state == .finished ? 1 : 0
+        }
+
+        var record: Record { Record(id: id, filename: filename, destination: destination, state: state, date: date) }
+
+        /// Finished, but the file has since been moved or deleted.
+        var isMissing: Bool {
+            state == .finished && !(destination.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
+        }
+    }
+
+    struct Record: Codable {
+        var id: UUID
+        var filename: String
+        var destination: URL?
+        var state: Item.State
+        var date: Date
     }
 
     private(set) var items: [Item] = []
+    @ObservationIgnored private let file: URL?
+
+    init(file: URL? = nil) {
+        self.file = file
+        super.init()
+        if let file, let data = try? Data(contentsOf: file),
+           let records = try? JSONDecoder().decode([Record].self, from: data) {
+            items = records.map(Item.init)
+        }
+    }
+
+    private func save() {
+        guard let file else { return }
+        let records = items.prefix(50).map(\.record)
+        if let data = try? JSONEncoder().encode(Array(records)) { try? data.write(to: file, options: .atomic) }
+    }
     var isShowingList = false
 
     var activeCount: Int { items.filter { $0.state == .running }.count }
@@ -36,6 +82,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
         }
         items.insert(item, at: 0)
         isShowingList = true
+        save()
     }
 
     func reveal(_ item: Item) {
@@ -51,10 +98,12 @@ final class Downloads: NSObject, WKDownloadDelegate {
     func cancel(_ item: Item) {
         item.download?.cancel { _ in }
         item.state = .failed
+        save()
     }
 
     func clearFinished() {
         items.removeAll { $0.state != .running }
+        save()
     }
 
     private func item(for download: WKDownload) -> Item? {
@@ -66,10 +115,11 @@ final class Downloads: NSObject, WKDownloadDelegate {
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
         let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-        let destination = Self.uniqueURL(in: folder, for: suggestedFilename)
+        let destination = uniqueURL(in: folder, for: suggestedFilename)
         if let item = item(for: download) {
             item.filename = destination.lastPathComponent
             item.destination = destination
+            save()
         }
         return destination
     }
@@ -79,20 +129,28 @@ final class Downloads: NSObject, WKDownloadDelegate {
         item.state = .finished
         item.progress = 1
         item.observation = nil
+        save()
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         guard let item = item(for: download) else { return }
         item.state = .failed
         item.observation = nil
+        save()
     }
 
-    private static func uniqueURL(in folder: URL, for name: String) -> URL {
+    /// Also skips names a running download already took (its file may not exist on disk yet).
+    private func uniqueURL(in folder: URL, for name: String) -> URL {
+        let taken = Set(items.filter { $0.state == .running }.compactMap { $0.destination?.path })
+        return Self.uniqueURL(in: folder, for: name, taken: taken)
+    }
+
+    private static func uniqueURL(in folder: URL, for name: String, taken: Set<String>) -> URL {
         let base = (name as NSString).deletingPathExtension
         let ext = (name as NSString).pathExtension
         var candidate = folder.appendingPathComponent(name)
         var n = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
+        while FileManager.default.fileExists(atPath: candidate.path) || taken.contains(candidate.path) {
             candidate = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
             n += 1
         }

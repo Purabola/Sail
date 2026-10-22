@@ -403,3 +403,10 @@ Self-test adds: address bar rules, password rules, unknown saved value, saving u
 - **Search**: Google, DuckDuckGo, Bing, Brave Search, Ecosia, Kagi; keyword searches "yt", "w", "gh", "maps", "amz", "g", "ddg" ("yt lofi").
 
 Self-test adds: keyword search, duplicate, move to Space, error page for an unknown site. Local probe `SAIL_DOWNLOAD_POPUP_TEST=<port>`.
+
+## 26. Downloads that work every time
+
+- **Right-click → Download Image / Download Linked File** never saved: WebKit reports those downloads through a separate navigation-delegate callback (`_webView:contextMenuDidCreateDownload:`) that wasn't implemented, so the download had no destination and silently went nowhere. Implemented.
+- **Attachments in frames** (Drive and others download through a hidden frame) now download; only main-frame attachments did before.
+- **Downloads button is always in the sidebar** (it disappeared whenever the session's list was empty, e.g. after relaunch or Clear). The last 50 downloads are remembered in `downloads.json`; the list shows when each finished, "Moved or deleted" for files no longer there, and a Downloads Folder button. Two downloads with the same name at once get different names.
+- Probe `SAIL_DOWNLOAD_POPUP_TEST=<port>` also checks a frame attachment and the saved history.

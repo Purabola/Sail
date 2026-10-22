@@ -89,7 +89,7 @@ final class Browser {
     @ObservationIgnored var dragWatchTabID: UUID?
     @ObservationIgnored var tabDragMonitor: Any?
     @ObservationIgnored var shortcutMonitor: Any?
-    let downloads = Downloads()
+    let downloads: Downloads
     /// Find in page (⌘F).
     var isFinding = false
     var findText = ""
@@ -117,6 +117,7 @@ final class Browser {
         let state = saved ?? Self.defaultState()
 
         settings = state.settings
+        downloads = Downloads(file: isBenchmark ? nil : store.directory.appendingPathComponent("downloads.json"))
         favicons = FaviconStore(directory: store.directory.appendingPathComponent("Favicons", isDirectory: true))
         blocker = ContentBlocker(directory: store.directory.appendingPathComponent("Blocker", isDirectory: true))
         blocker.isEnabled = env["SAIL_NO_BLOCKER"] == nil && state.settings.blockerEnabled
