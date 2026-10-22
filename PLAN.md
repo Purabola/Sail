@@ -410,3 +410,9 @@ Self-test adds: keyword search, duplicate, move to Space, error page for an unkn
 - **Attachments in frames** (Drive and others download through a hidden frame) now download; only main-frame attachments did before.
 - **Downloads button is always in the sidebar** (it disappeared whenever the session's list was empty, e.g. after relaunch or Clear). The last 50 downloads are remembered in `downloads.json`; the list shows when each finished, "Moved or deleted" for files no longer there, and a Downloads Folder button. Two downloads with the same name at once get different names.
 - Probe `SAIL_DOWNLOAD_POPUP_TEST=<port>` also checks a frame attachment and the saved history.
+
+## 27. YouTube signed out in new tabs; pages saved as .html
+
+- **Cause** (found with a temporary trace of cookie names, never values): typing "youtube.com" went to `https://youtube.com/`, which YouTube redirects to www. With your signed-in session that redirected load sometimes stalled (white page), loaded signed out until YouTube re-checked your account and reloaded itself, or was even saved as `www.youtube.com.html`. `www.youtube.com` typed directly signed in at once. Cookies were fine (checked: a new tab's first load sends them, across an apex → www redirect too).
+- **Fix**: a typed domain goes to the host you've actually been visiting ("youtube.com" → www.youtube.com, from history), like other browsers' address bars, so the redirect is skipped.
+- **Never download a web page** unless the server marks it as an attachment: WebKit sometimes reported it couldn't show YouTube's HTML response, and Sail downloaded it. Main-frame responses that do become downloads are logged (type, whether marked attachment).

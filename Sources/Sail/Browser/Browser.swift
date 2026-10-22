@@ -352,7 +352,17 @@ final class Browser {
     func resolve(_ input: String) -> URL? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
-        return Self.address(from: text) ?? SearchEngine.keywordSearch(text)?.url ?? settings.searchEngine.searchURL(for: text)
+        if var address = Self.address(from: text) {
+            // A typed domain goes to the host you actually visit ("youtube.com" → www.youtube.com).
+            if !text.contains("://"), address.scheme == "https", let host = address.host(),
+               case let preferred = history(for: space.profile).preferredHost(for: host), preferred != host,
+               var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) {
+                parts.host = preferred
+                address = parts.url ?? address
+            }
+            return address
+        }
+        return SearchEngine.keywordSearch(text)?.url ?? settings.searchEngine.searchURL(for: text)
     }
 
     /// What the user typed, if it's an address rather than a search:

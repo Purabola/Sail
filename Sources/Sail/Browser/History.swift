@@ -94,6 +94,24 @@ final class History {
         return best?.host
     }
 
+    /// "youtube.com" → "www.youtube.com" when that's the address you've actually been visiting, so
+    /// a typed domain goes straight there instead of through the site's redirect (as other
+    /// browsers' address bars do). YouTube's redirect from youtube.com sometimes stalled the page
+    /// or loaded it signed out.
+    func preferredHost(for host: String) -> String {
+        let host = host.lowercased()
+        guard !host.hasPrefix("www.") else { return host }
+        var plain = 0, www = 0
+        for entry in entries.values {
+            switch entry.url.host()?.lowercased() {
+            case host: plain += entry.visits
+            case "www." + host: www += entry.visits
+            default: break
+            }
+        }
+        return www > plain ? "www." + host : host
+    }
+
     func clear() {
         entries.removeAll()
         saveNow()

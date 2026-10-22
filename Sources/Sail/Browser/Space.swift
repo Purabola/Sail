@@ -14,8 +14,12 @@ final class Profile: Identifiable {
         name = record.name
         // The identifier keeps this profile's logins across launches. Test runs (SAIL_STATE_DIR) get
         // throwaway site data, so they never use or change your real cookies and logins.
-        dataStore = ProcessInfo.processInfo.environment["SAIL_STATE_DIR"] != nil
-            ? .nonPersistent() : WKWebsiteDataStore(forIdentifier: record.id)
+        let env = ProcessInfo.processInfo.environment
+        if let testStore = env["SAIL_TEST_STORE_ID"].flatMap(UUID.init(uuidString:)) {
+            dataStore = WKWebsiteDataStore(forIdentifier: testStore)  // a throwaway on-disk store
+        } else {
+            dataStore = env["SAIL_STATE_DIR"] != nil ? .nonPersistent() : WKWebsiteDataStore(forIdentifier: record.id)
+        }
     }
 
     var record: ProfileRecord { ProfileRecord(id: id, name: name) }

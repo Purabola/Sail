@@ -18,6 +18,8 @@ import PDFKit
 //   SAIL_PORTAL_TEST=1       how far school-portal.example's Schoology sign-in popup gets (no credentials entered)
 //   SAIL_HTTP_TEST=<url>   a plain-http page loads (App Transport Security)
 //   SAIL_PRINT_TEST=<dir>  Export as PDF (pages, text) and window.print() reaching Sail
+//   SAIL_COOKIE_TEST=<port> a cookie set in one tab is sent by a new tab's first load (SAIL_COOKIE_HOST=lvh.me:
+//                          across an apex → www redirect); SAIL_TEST_STORE_ID=<uuid> uses an on-disk store
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid, =split-columns / =split-rows: two panes; =find: find bar;
 //                          =<text>: ⌘T with text). Add SAIL_DARK=1 for dark mode.
@@ -167,6 +169,22 @@ extension Browser {
                 let saved = (try? Data(contentsOf: store.directory.appendingPathComponent("downloads.json"))).map { String(decoding: $0, as: UTF8.self) } ?? ""
                 print("[dlpopup] finished test downloads: \(frameDownloads) (expect 2), history saved: \(saved.contains("sail-download-test"))")
                 for item in downloads.items { if let file = item.destination { try? FileManager.default.removeItem(at: file) } }
+                fflush(stdout)
+                exit(0)
+            }
+        }
+        if let port = env["SAIL_COOKIE_TEST"] {
+            // A cookie set in one tab is sent by the very first load of a new tab.
+            Task { @MainActor in
+                let base = env["SAIL_COOKIE_HOST"] ?? "127.0.0.1"
+                let first = open(URL(string: "http://\(base):\(port)/\(base == "127.0.0.1" ? "setlong" : "setdomain")")!)
+                try? await Task.sleep(for: .seconds(2))
+                for attempt in 1...3 {
+                    let fresh = open(URL(string: base == "127.0.0.1" ? "http://127.0.0.1:\(port)/me" : "http://\(base):\(port)/apex")!)
+                    try? await Task.sleep(for: .seconds(2))
+                    print("[cookie] new tab \(attempt): \(fresh.title)")
+                    if attempt == 2 { first.sleep() }
+                }
                 fflush(stdout)
                 exit(0)
             }
@@ -815,6 +833,9 @@ extension Browser {
                   && resolve("3.14")?.host() == "www.google.com" && resolve("note:this")?.host() == "www.google.com"
                   && resolve("~")?.host() == "www.google.com" && resolve("/tmp")?.isFileURL == true,
                   "address bar: localhost/IPs over http, domains over https, everything else searches")
+            history(for: space.profile).record(URL(string: "https://www.sail-www-test.com/")!, title: "test")
+            check(resolve("sail-www-test.com")?.host() == "www.sail-www-test.com",
+                  "a typed domain goes to the www host you've been visiting (no redirect)")
             check(resolve("yt lofi beats")?.host() == "www.youtube.com" && resolve("w")?.host() == "www.google.com"
                   && SearchEngine.all.count >= 5, "keyword search (\"yt lofi\") and more search engines")
             check(PasswordStore.allowsPasswords(scheme: "https", host: "a.com")

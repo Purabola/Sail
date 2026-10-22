@@ -123,7 +123,13 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
         // Attachments download from frames too (Drive and others download through a hidden frame).
-        if disposition.hasPrefix("attachment") || (navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType) {
+        // A web page is never downloaded unless the server says "attachment": WebKit sometimes
+        // reports it can't show an HTML response (YouTube's page was saved as www.youtube.com.html).
+        let mime = navigationResponse.response.mimeType?.lowercased() ?? ""
+        let isPage = mime.isEmpty || mime.hasPrefix("text/") || mime.contains("html") || mime.contains("xml")
+        if disposition.hasPrefix("attachment")
+            || (navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType && !isPage) {
+            navigationLog.log("download \(logged(navigationResponse.response.url), privacy: .public): \(mime, privacy: .public), disposition \(disposition.isEmpty ? "-" : "set", privacy: .public), main frame \(navigationResponse.isForMainFrame)")
             decisionHandler(.download)
         } else {
             decisionHandler(.allow)
