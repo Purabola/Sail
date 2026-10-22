@@ -56,6 +56,8 @@ final class Browser {
     var renameText = ""
     var dropTargetID: UUID?
     var hoveredPaneID: UUID?
+    /// Split pane widths, for showing a pane's buttons only in its top-right corner.
+    @ObservationIgnored var paneWidths: [UUID: CGFloat] = [:]
     /// The tab being dragged, if any (drop zones for split view show only during a drag).
     var draggingTabID: UUID?
     /// The sidebar tab showing Side by Side / Stacked targets for the dragged tab. Stays set

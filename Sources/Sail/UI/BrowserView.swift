@@ -432,10 +432,23 @@ struct SplitContent: View {
             }
         }
         .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
-        .onHover { inside in
-            if inside { browser.hoveredPaneID = tab.id } else if browser.hoveredPaneID == tab.id { browser.hoveredPaneID = nil }
+        // The pane's buttons (layout, remove from split) stay hidden until the pointer reaches the
+        // pane's top-right corner. Tracked from the pointer's position, so nothing covers the page.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { browser.paneWidths[tab.id] = $0 }
+        .onContinuousHover(coordinateSpace: .local) { phase in
+            switch phase {
+            case .active(let point):
+                let width = browser.paneWidths[tab.id] ?? 0
+                let inCorner = point.x > width - Self.cornerSize.width && point.y < Self.cornerSize.height
+                if inCorner { browser.hoveredPaneID = tab.id } else if browser.hoveredPaneID == tab.id { browser.hoveredPaneID = nil }
+            case .ended:
+                if browser.hoveredPaneID == tab.id { browser.hoveredPaneID = nil }
+            }
         }
     }
+
+    /// The top-right area of a pane that shows its buttons.
+    private static let cornerSize = CGSize(width: 120, height: 60)
 }
 
 /// While a tab is being dragged, zones on the page's edges open it in split view next to what's

@@ -438,3 +438,7 @@ Picking by clicking: ⇧⌘D stays in "pick a tab" mode after the command bar cl
 ## 30. Space icons are symbols
 
 Space icons are SF Symbols (simple line icons) drawn in the Space's color, picked from a grid of ~50 in the Space editor. Emoji icons (older saves, Arc import) convert once to the closest symbol, else a circle. Self-test: "Space icons are symbols (emoji converted)".
+
+## 31. Split pane buttons show in the corner
+
+A pane's layout and "remove from split" buttons stay hidden until the pointer is in that pane's top-right corner (120 × 60 pt), tracked from the pointer position so nothing covers the page.
