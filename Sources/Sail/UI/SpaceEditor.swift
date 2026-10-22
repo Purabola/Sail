@@ -11,14 +11,31 @@ struct SpaceEditor: View {
             Text("Edit Space").font(.headline)
 
             HStack(spacing: 12) {
-                TextField("", text: iconBinding)
-                    .font(.system(size: 22))
-                    .multilineTextAlignment(.center)
-                    .frame(width: 48, height: 40)
-                    .help("Space icon: type or paste an emoji (⌃⌘Space opens the emoji picker)")
+                Image(systemName: space.icon)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(space.color)
+                    .frame(width: 40, height: 40)
+                    .background(space.color.opacity(0.15), in: RoundedRectangle(cornerRadius: 9))
                 TextField("Space name", text: $space.name)
                     .textFieldStyle(.roundedBorder)
                     .font(.title3)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Icon").font(.subheadline).foregroundStyle(.secondary)
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 6), count: 10), spacing: 6) {
+                    ForEach(SpaceSymbol.choices, id: \.self) { symbol in
+                        Image(systemName: symbol)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(space.icon == symbol ? space.color : .secondary)
+                            .frame(width: 28, height: 28)
+                            .background(space.icon == symbol ? space.color.opacity(0.2) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
+                            .onTapGesture { space.icon = symbol }
+                            .help(symbol)
+                    }
+                }
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -88,13 +105,6 @@ struct SpaceEditor: View {
         }
         .padding(22)
         .frame(width: 420)
-    }
-
-    /// Keeps the icon to a single character (one emoji).
-    private var iconBinding: Binding<String> {
-        Binding(get: { space.icon }, set: { value in
-            if let last = value.last { space.icon = String(last) }
-        })
     }
 
     private var profileBinding: Binding<UUID> {

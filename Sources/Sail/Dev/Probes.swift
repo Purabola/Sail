@@ -849,6 +849,9 @@ extension Browser {
             history(for: space.profile).record(URL(string: "https://www.sail-www-test.com/")!, title: "test")
             check(resolve("sail-www-test.com")?.host() == "www.sail-www-test.com",
                   "a typed domain goes to the www host you've been visiting (no redirect)")
+            check(SpaceSymbol.from("🏠") == "house" && SpaceSymbol.from("briefcase") == "briefcase"
+                  && SpaceSymbol.from("🦄") == "circle" && spaces.allSatisfy { NSImage(systemSymbolName: $0.icon, accessibilityDescription: nil) != nil },
+                  "Space icons are symbols (emoji converted)")
             check(resolve("yt lofi beats")?.host() == "www.youtube.com" && resolve("w")?.host() == "www.google.com"
                   && SearchEngine.all.count >= 5, "keyword search (\"yt lofi\") and more search engines")
             check(PasswordStore.allowsPasswords(scheme: "https", host: "a.com")

@@ -544,9 +544,9 @@ final class Browser {
         let work = ProfileRecord(id: UUID(uuidString: "6A1B1C2D-0000-4000-8000-000000000002")!, name: "Work")
         let settings = Settings()
         let spaces = [
-            SpaceRecord(id: UUID(), name: "Personal", icon: "🏠", colorHex: "#5856D6", profileID: personal.id,
+            SpaceRecord(id: UUID(), name: "Personal", icon: "house", colorHex: "#5856D6", profileID: personal.id,
                         archiveAfter: settings.defaultArchive, pinned: [], today: []),
-            SpaceRecord(id: UUID(), name: "Work", icon: "💼", colorHex: "#30B0C7", profileID: work.id,
+            SpaceRecord(id: UUID(), name: "Work", icon: "briefcase", colorHex: "#30B0C7", profileID: work.id,
                         archiveAfter: settings.defaultArchive, pinned: [], today: []),
         ]
         return SavedState(profiles: [personal, work], spaces: spaces, currentSpaceID: spaces[0].id, settings: settings)

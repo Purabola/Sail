@@ -275,8 +275,9 @@ private struct SpaceBar: View {
             ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
                 let isCurrent = space === browser.space
                 Button { browser.switchSpace(to: space) } label: {
-                    Text(space.icon)
-                        .font(.system(size: 14))
+                    Image(systemName: space.icon)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(isCurrent ? space.color : .secondary)
                         .frame(width: 28, height: 28)
                         .background(isCurrent ? space.color.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())

@@ -53,7 +53,7 @@ struct ArchiveView: View {
             }
             Spacer()
             if let space = browser.spaces.first(where: { $0.id == entry.spaceID }) {
-                Text("\(space.icon) \(space.name)").font(.caption).foregroundStyle(.secondary)
+                Label(space.name, systemImage: space.icon).font(.caption).foregroundStyle(.secondary)
             }
             Text(entry.archivedAt, style: .time).font(.caption).foregroundStyle(.tertiary)
         }

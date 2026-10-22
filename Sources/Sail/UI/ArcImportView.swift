@@ -34,7 +34,8 @@ struct ArcImportView: View {
         VStack(spacing: 6) {
             ForEach(Array(plan.spaces.enumerated()), id: \.offset) { _, space in
                 HStack(spacing: 10) {
-                    Text(space.icon)
+                    Image(systemName: SpaceSymbol.from(space.icon))
+                        .foregroundStyle(Color(hex: space.colorHex))
                         .frame(width: 28, height: 28)
                         .background(Color(hex: space.colorHex).opacity(0.3), in: RoundedRectangle(cornerRadius: 7))
                     VStack(alignment: .leading, spacing: 1) {

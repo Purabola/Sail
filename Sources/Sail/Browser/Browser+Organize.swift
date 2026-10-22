@@ -354,7 +354,7 @@ extension Browser {
     func newSpace() -> Space {
         let used = Set(spaces.map(\.colorHex))
         let color = Self.spaceColors.first { !used.contains($0) } ?? Self.spaceColors[spaces.count % Self.spaceColors.count]
-        let space = Space(id: UUID(), name: "New Space", icon: "✦", colorHex: color,
+        let space = Space(id: UUID(), name: "New Space", icon: "sparkle", colorHex: color,
                           profile: self.space.profile, archiveAfter: settings.defaultArchive)
         spaces.append(space)
         switchSpace(to: space)

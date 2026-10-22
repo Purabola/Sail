@@ -149,7 +149,7 @@ extension Browser {
         let otherSpace = spaces.first { $0.allTabs.contains { $0 === tab } }.flatMap { $0 === space ? nil : $0 }
         if commandBar == .split {
             return CommandResult(id: "tab-\(tab.id)", icon: .site(tab.url), title: tab.displayTitle,
-                                 detail: otherSpace.map { "Add to Split View · \($0.icon) \($0.name)" } ?? "Add to Split View") { [unowned self] in
+                                 detail: otherSpace.map { "Add to Split View · \($0.name)" } ?? "Add to Split View") { [unowned self] in
                 if let base = splitBase, space.allTabs.contains(where: { $0 === base }) { addToSplit(tab, alongside: base) }
                 commandBar = nil
             }

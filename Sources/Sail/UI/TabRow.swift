@@ -170,7 +170,7 @@ struct TabRow: View {
         if browser.spaces.count > 1 {
             Menu("Move to Space") {
                 ForEach(browser.spaces.filter { $0 !== browser.space }) { space in
-                    Button("\(space.icon) \(space.name)") { browser.move(tab, toSpace: space) }
+                    Button { browser.move(tab, toSpace: space) } label: { Label(space.name, systemImage: space.icon) }
                 }
             }
         }
@@ -393,8 +393,10 @@ struct HomeSpaceBadge: View {
     var body: some View {
         if !browser.space.allTabs.contains(where: { $0 === tab }),
            let home = browser.spaces.first(where: { $0.allTabs.contains { $0 === tab } }) {
-            Text(home.icon)
-                .font(.system(size: 10))
+            Image(systemName: home.icon)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(home.color)
+                .padding(.vertical, 2)
                 .padding(.horizontal, 3)
                 .background(home.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
                 .help("From \(home.name) (\(home.profile.name) profile)")

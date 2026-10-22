@@ -101,7 +101,7 @@ final class Space: Identifiable {
     init(id: UUID, name: String, icon: String, colorHex: String, profile: Profile, archiveAfter: ArchiveInterval) {
         self.id = id
         self.name = name
-        self.icon = icon
+        self.icon = SpaceSymbol.from(icon)
         self.colorHex = colorHex
         self.profile = profile
         self.archiveAfter = archiveAfter
@@ -223,5 +223,39 @@ extension Color {
         self.init(red: Double((value >> 16) & 0xFF) / 255,
                   green: Double((value >> 8) & 0xFF) / 255,
                   blue: Double(value & 0xFF) / 255)
+    }
+}
+
+/// Space icons are SF Symbols (simple line icons, drawn in the Space's color). Spaces saved with an
+/// emoji (older Sail, or imported from Arc) get the closest symbol once.
+enum SpaceSymbol {
+    static let choices = [
+        "house", "briefcase", "graduationcap", "book", "books.vertical", "pencil", "doc.text", "folder",
+        "hammer", "wrench.and.screwdriver", "cpu", "chevron.left.forwardslash.chevron.right", "terminal",
+        "gamecontroller", "music.note", "film", "camera", "paintbrush", "heart", "star", "sparkle",
+        "leaf", "globe", "airplane", "car", "bicycle", "cart", "creditcard", "dollarsign.circle",
+        "chart.bar", "person", "person.2", "bubble.left", "envelope", "calendar", "flag", "bolt",
+        "flame", "moon", "sun.max", "cloud", "atom", "flask", "testtube.2", "figure.run", "fork.knife",
+        "cup.and.saucer", "tent", "mountain.2", "sailboat", "circle",
+    ]
+
+    private static let fromEmoji: [String: String] = [
+        "🏠": "house", "🏡": "house", "💼": "briefcase", "🎓": "graduationcap", "📚": "books.vertical",
+        "📖": "book", "✏️": "pencil", "📝": "doc.text", "📁": "folder", "🛠": "hammer", "🛠️": "hammer",
+        "🔧": "wrench.and.screwdriver", "💻": "chevron.left.forwardslash.chevron.right", "🖥": "cpu",
+        "🎮": "gamecontroller", "🎵": "music.note", "🎶": "music.note", "🎬": "film", "📷": "camera",
+        "🎨": "paintbrush", "❤️": "heart", "⭐": "star", "⭐️": "star", "✦": "sparkle", "✨": "sparkle",
+        "🌿": "leaf", "🌱": "leaf", "🌐": "globe", "🌍": "globe", "✈️": "airplane", "🚗": "car",
+        "🚲": "bicycle", "🛒": "cart", "💳": "creditcard", "💰": "dollarsign.circle", "📈": "chart.bar",
+        "📊": "chart.bar", "👤": "person", "👥": "person.2", "💬": "bubble.left", "✉️": "envelope",
+        "📅": "calendar", "🚩": "flag", "⚡": "bolt", "⚡️": "bolt", "🔥": "flame", "🌙": "moon",
+        "☀️": "sun.max", "☁️": "cloud", "⚛️": "atom", "🧪": "flask", "🏃": "figure.run", "🍴": "fork.knife",
+        "☕": "cup.and.saucer", "⛺": "tent", "⛰️": "mountain.2", "⛵": "sailboat", "🤖": "cpu", "🏫": "graduationcap",
+    ]
+
+    /// A symbol name as is; an emoji (or anything else) mapped to the closest symbol.
+    static func from(_ icon: String) -> String {
+        if NSImage(systemSymbolName: icon, accessibilityDescription: nil) != nil { return icon }
+        return fromEmoji[icon] ?? "circle"
     }
 }
