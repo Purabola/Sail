@@ -69,6 +69,8 @@ final class Browser {
     @ObservationIgnored var lastEscapeTime: TimeInterval = 0
     /// The icon in the toast pill ("Link copied" ✓, "Auto-filled" 🔑).
     var toastSymbol = "checkmark.circle.fill"
+    /// Bumped after asking to become the default browser, so Settings re-checks.
+    var defaultBrowserRevision = 0
     /// Tabs whose video Sail floated in picture-in-picture (put back when you return).
     @ObservationIgnored var autoPictureInPictureTabs: Set<UUID> = []
     /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.

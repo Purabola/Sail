@@ -466,3 +466,7 @@ Measured first (`SAIL_LOAD_TIMING=<urls>`): Sail's own setup is small (0.4 ms pe
 - **⌘T completion** is cached until history changes (it scanned all history on every keystroke/redraw); **history saves** sort/encode/write off the main thread (flushed on quit).
 - Find bar and split pane buttons fade in/out instead of popping.
 Considered, not done (more risk than gain right now): a pre-warmed spare web view + preconnect while typing (~40 ms + DNS/TLS), sharing one page host between single tab and split (rare blank frame on layout change), scoping root animations, per-row observation for hover.
+
+## 35. Make Sail the default browser
+
+Settings shows whether Sail is the default browser, with a "Make Default…" button (NSWorkspace setDefaultApplication for http and https; macOS asks you to confirm).

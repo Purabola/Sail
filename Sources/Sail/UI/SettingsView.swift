@@ -7,6 +7,25 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                let _ = browser.defaultBrowserRevision
+                if browser.isDefaultBrowser {
+                    Label("Sail is your default browser", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Text("Sail isn't your default browser")
+                        Spacer()
+                        Button("Make Default…") { browser.makeDefaultBrowser() }
+                    }
+                }
+            } footer: {
+                if !browser.isDefaultBrowser {
+                    Text("macOS will ask you to confirm. Links from other apps then open in Sail.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Appearance") {
                 Picker("Sail", selection: appearanceSetting(\.appearance)) {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.name).tag($0) }

@@ -97,6 +97,26 @@ extension Browser {
 
     // MARK: Print
 
+    // MARK: Default browser
+
+    /// Whether web links from other apps open in Sail.
+    var isDefaultBrowser: Bool {
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!) else { return false }
+        return Bundle(url: app)?.bundleIdentifier == Bundle.main.bundleIdentifier
+    }
+
+    /// Asks macOS to make Sail the default for web links. macOS shows its own confirmation; nothing
+    /// changes unless you choose Sail there.
+    func makeDefaultBrowser() {
+        let app = Bundle.main.bundleURL
+        Task { @MainActor in
+            for scheme in ["http", "https"] {
+                try? await NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: scheme)
+            }
+            defaultBrowserRevision += 1
+        }
+    }
+
     // MARK: Appearance
 
     /// Applies Settings → Appearance to Sail's windows and to every open page.
