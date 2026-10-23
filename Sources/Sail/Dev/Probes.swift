@@ -189,6 +189,34 @@ extension Browser {
                 exit(0)
             }
         }
+        if let list = env["SAIL_LOAD_TIMING"] {
+            // How long Sail's own work takes before the network starts, and total load time.
+            Task { @MainActor in
+                await blocker.waitUntilReady()
+                try? await Task.sleep(for: .seconds(2))
+                let clock = ContinuousClock()
+                let configTime = clock.measure { for _ in 0..<20 { _ = space.makeConfiguration(extensions: extensions.controller) } }
+                print("[timing] make configuration: \(configTime / 20)")
+                for site in list.split(separator: ",").compactMap({ URL(string: String($0)) }) {
+                    for pass in 1...2 {  // pass 2: warm caches/connection
+                        let start = clock.now
+                        let tab = open(site)
+                        let opened = clock.now - start
+                        var committed: Duration?
+                        while clock.now - start < .seconds(20) {
+                            if committed == nil, (tab.webView?.estimatedProgress ?? 0) > 0.1 { committed = clock.now - start }
+                            if let webView = tab.webView, !webView.isLoading, webView.estimatedProgress >= 1 { break }
+                            try? await Task.sleep(for: .milliseconds(10))
+                        }
+                        print("[timing] \(site.host() ?? "") pass \(pass): open() \(opened), first progress \(committed.map { "\($0)" } ?? "-"), loaded \(clock.now - start)")
+                        close(tab)
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                }
+                fflush(stdout)
+                exit(0)
+            }
+        }
         if env["SAIL_PORTAL_TEST"] != nil {
             // How far school-portal.example's "Continue with Schoology" popup gets (no sign-in is attempted).
             Task { @MainActor in

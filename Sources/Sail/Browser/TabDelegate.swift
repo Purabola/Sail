@@ -192,6 +192,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        Self.reveal(webView)
         let nsError = error as NSError
         // A typed domain whose https doesn't work (no https server, or a bad certificate): try http.
         let httpsFailures: Set<Int> = [NSURLErrorCannotConnectToHost, NSURLErrorSecureConnectionFailed,
@@ -221,7 +222,22 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         navigationLog.error("page failed \(logged(webView.url), privacy: .public): \(error.localizedDescription, privacy: .public) (\((error as NSError).domain, privacy: .public) \((error as NSError).code))")
     }
 
+    /// WebKit's first-paint signal: show a new web view now (it starts invisible, see Tab.makeWebView).
+    @objc(_webView:renderingProgressDidChange:)
+    func webView(_ webView: WKWebView, renderingProgressDidChange progress: UInt) {
+        Self.reveal(webView)
+    }
+
+    private static func reveal(_ webView: WKWebView) {
+        guard webView.alphaValue < 1 else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.08
+            webView.animator().alphaValue = 1
+        }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Self.reveal(webView)
         didFinish?(webView)
     }
 

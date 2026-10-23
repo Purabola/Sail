@@ -38,6 +38,7 @@ final class History {
 
     func record(_ url: URL, title: String) {
         guard enabled, url.scheme == "https" || url.scheme == "http" else { return }
+        completionCache = [:]
         let key = url.absoluteString
         var entry = entries[key] ?? Entry(url: url, title: title, visits: 0, lastVisit: .now)
         entry.visits += 1
@@ -75,12 +76,23 @@ final class History {
 
     func remove(_ url: URL) {
         entries[url.absoluteString] = nil
+        completionCache = [:]
         scheduleSave()
     }
 
     /// The best visited site starting with what's typed ("yout" → "youtube.com"), for ⌘T.
     func completion(for prefix: String) -> String? {
         let p = prefix.lowercased()
+        // Asked on every keystroke and redraw of ⌘T: remember answers until history changes.
+        if let cached = completionCache[p] { return cached }
+        let answer = computeCompletion(p)
+        completionCache[p] = answer
+        return answer
+    }
+
+    private var completionCache: [String: String?] = [:]
+
+    private func computeCompletion(_ p: String) -> String? {
         guard p.count >= 2 else { return nil }
         var best: (host: String, score: Double)?
         let now = Date.now
@@ -114,6 +126,7 @@ final class History {
 
     func clear() {
         entries.removeAll()
+        completionCache = [:]
         saveNow()
     }
 
@@ -130,10 +143,22 @@ final class History {
         pendingSave?.cancel()
         pendingSave = nil
         guard enabled else { return }
-        var list = entries.values.sorted { $0.lastVisit > $1.lastVisit }
-        if list.count > Self.maxEntries { list = Array(list.prefix(Self.maxEntries)) }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        try? encoder.encode(list).write(to: fileURL, options: .atomic)
+        // Sorting and encoding up to 5,000 entries happens off the main thread (it showed up as
+        // a hitch while typing or loading); writes stay in order.
+        let values = Array(entries.values)
+        let url = fileURL
+        let maxEntries = Self.maxEntries
+        Self.writer.async {
+            var list = values.sorted { $0.lastVisit > $1.lastVisit }
+            if list.count > maxEntries { list = Array(list.prefix(maxEntries)) }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try? encoder.encode(list).write(to: url, options: .atomic)
+        }
     }
+
+    private static let writer = DispatchQueue(label: "sail.history.writer")
+
+    /// Waits for pending history writes (on quit).
+    static func flush() { writer.sync {} }
 }

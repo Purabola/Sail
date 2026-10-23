@@ -97,11 +97,20 @@ final class ContentBlocker {
 
     /// Puts the rule lists on a web view's content controller, or removes them if blocking is off
     /// or `url`'s site is allowed. Safe to call repeatedly (e.g. on every main-frame navigation).
+    /// Only touches the controller when the outcome changes (blocking on or off for this site, or
+    /// new lists): swapping rule lists makes WebKit re-send them to the page process, and doing
+    /// that on every navigation (including mid-redirect) cost time on the load path.
     func apply(to controller: WKUserContentController, for url: URL?) {
+        let wanted = isEnabled && !isAllowed(url) ? "on-\(listsGeneration)" : "off"
+        if (objc_getAssociatedObject(controller, &Self.appliedKey) as? String) == wanted { return }
         controller.removeAllContentRuleLists()
-        guard isEnabled, !isAllowed(url) else { return }
-        ruleLists.forEach(controller.add)
+        if wanted != "off" { ruleLists.forEach(controller.add) }
+        objc_setAssociatedObject(controller, &Self.appliedKey, wanted, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
+
+    /// Bumped whenever new rule lists are published.
+    private var listsGeneration = 0
+    nonisolated(unsafe) private static var appliedKey: UInt8 = 0
 
     /// Whether blocking is turned off for this URL's site (by the user).
     /// Sites with blocking turned off, for the Settings window.
@@ -278,6 +287,7 @@ final class ContentBlocker {
 
     private func publish(_ lists: [WKContentRuleList]) {
         ruleLists = lists
+        listsGeneration += 1
         onChange?()
     }
 

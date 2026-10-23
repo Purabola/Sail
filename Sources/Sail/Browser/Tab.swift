@@ -156,6 +156,13 @@ final class Tab: NSObject, Identifiable {
     private func makeWebView(configuration: WKWebViewConfiguration) {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.appearance = browser?.siteAppearance
+        // Before a page paints (and when scrolling past its edges): the window's color, not white
+        // (a white flash before dark pages, in dark mode).
+        webView.underPageBackgroundColor = .windowBackgroundColor
+        // A new web view paints white before the site's first frame: keep it invisible until
+        // WebKit reports its first paint (TabDelegate), so the window color shows meanwhile.
+        webView.alphaValue = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak webView] in webView?.alphaValue = 1 }
         // Right-click → Inspect Element, and Safari's Develop menu. Costs nothing until opened.
         webView.isInspectable = true
         WebKitInternals.set(configuration.preferences, "_setDeveloperExtrasEnabled:", true)

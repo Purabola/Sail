@@ -476,6 +476,7 @@ final class Browser {
     func saveNow() {
         store.saveNow(snapshot())
         histories.values.forEach { $0.saveNow() }
+        History.flush()
     }
 
     func snapshot() -> SavedState {

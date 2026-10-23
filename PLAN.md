@@ -457,3 +457,12 @@ A pane's layout and "remove from split" buttons stay hidden until the pointer is
 
 - **Full screen broke YouTube**: WebKit moves a full-screen video's page into its own window; any SwiftUI refresh meanwhile (a title change…) made the page holder claim the web view back, yanking it out of full screen. `WebViewContainer.claim()` now leaves a web view alone while `fullscreenState` isn't `.notInFullscreen`; WebKit puts it back itself.
 - **PiP "back to tab"**: WebKit asks the browser to show the page first (`_webViewFullscreenMayReturnToInline:`, a private UI-delegate callback; Safari selects the tab there) and did nothing while it went unanswered. Sail now comes forward on that tab (switching Space if needed), and leaves picture in picture alone for 2 s meanwhile (its own "take the video out of PiP" on selecting the tab opened a second, empty PiP). As a backup, the media script reports a video returning from picture in picture; if Sail didn't do it itself (coming back to the tab or to Sail), Sail comes to the front and shows that tab, switching Space if needed.
+
+## 34. Speed and drawing polish (audit)
+
+Measured first (`SAIL_LOAD_TIMING=<urls>`): Sail's own setup is small (0.4 ms per page configuration; ~40–70 ms from open to the page process starting), and load times with and without the blocker were close. Fixed:
+- **Blocker rules are only re-applied when the outcome changes** (on/off for the site, or new lists), not on every navigation and redirect; swapping them re-sent all lists to the page process on the load path. apple.com warm load: first response 0.31 → 0.14 s, loaded 0.93 → 0.48 s.
+- **No white flash before a page paints**: a new web view starts invisible and appears on WebKit's first-paint signal (`_webView:renderingProgressDidChange:`, private navigation-delegate callback; also on finish/failure, 2 s fallback), over a page holder painted in the window color; `underPageBackgroundColor` is the window color too.
+- **⌘T completion** is cached until history changes (it scanned all history on every keystroke/redraw); **history saves** sort/encode/write off the main thread (flushed on quit).
+- Find bar and split pane buttons fade in/out instead of popping.
+Considered, not done (more risk than gain right now): a pre-warmed spare web view + preconnect while typing (~40 ms + DNS/TLS), sharing one page host between single tab and split (rare blank frame on layout change), scoping root animations, per-row observation for hover.

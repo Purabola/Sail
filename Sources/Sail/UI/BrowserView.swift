@@ -20,8 +20,9 @@ struct BrowserView: View {
             }
             content
                 .overlay(alignment: .topTrailing) {
-                    if browser.isFinding { FindBar() }
+                    if browser.isFinding { FindBar().transition(.opacity.combined(with: .move(edge: .top))) }
                 }
+                .animation(.easeOut(duration: 0.15), value: browser.isFinding)
                 .overlay { SplitDropZones() }
                 .overlay(alignment: .top) { SavePasswordBar() }
                 .overlay(alignment: .bottomLeading) { LinkPreview() }
@@ -157,6 +158,7 @@ final class WebViewContainer: NSView {
         layer?.cornerRadius = Layout.pageCorner
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor  // behind a page that hasn't painted yet
         NotificationCenter.default.addObserver(self, selector: #selector(otherHolderLeft(_:)),
                                                name: Self.released, object: nil)
     }
@@ -195,6 +197,13 @@ final class WebViewContainer: NSView {
                 guard let self, window != nil, let webView, webView.window == nil else { return }
                 claim()
             }
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         }
     }
 
@@ -432,8 +441,10 @@ struct SplitContent: View {
                 }
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 .padding(8)
+                .transition(.opacity)
             }
         }
+        .animation(.easeOut(duration: 0.12), value: browser.hoveredPaneID)
         .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
         // The pane's buttons (layout, remove from split) stay hidden until the pointer reaches the
         // pane's top-right corner. Tracked from the pointer's position, so nothing covers the page.
