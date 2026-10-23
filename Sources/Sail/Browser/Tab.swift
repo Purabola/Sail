@@ -37,6 +37,12 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var loginFrames: [String: WKFrameInfo] = [:]
     /// Sites already filled in automatically on this page.
     @ObservationIgnored var autofilledSites: Set<String> = []
+    /// When Sail itself last took this tab's video out of picture in picture (vs. you pressing the
+    /// PiP window's "back to tab" button).
+    @ObservationIgnored var sailEndedPictureInPictureAt: Date?
+    /// WebKit is bringing this tab's video back from picture in picture (its "back to tab"
+    /// button): Sail mustn't toggle picture in picture meanwhile, or a second, empty one opens.
+    @ObservationIgnored var videoReturningUntil: Date?
     @ObservationIgnored let loginBridge = Passwords.Bridge()
 
     var displayTitle: String { customTitle ?? title }

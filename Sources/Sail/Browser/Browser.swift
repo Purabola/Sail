@@ -361,6 +361,25 @@ final class Browser {
         }
     }
 
+    /// The PiP window's "back to tab" button: show that tab (in its Space), with the video in place.
+    /// Not when Sail put the video back itself (you came back to the tab or to Sail).
+    func pictureInPictureReturned(_ tab: Tab) {
+        autoPictureInPictureTabs.remove(tab.id)
+        if let ended = tab.sailEndedPictureInPictureAt, Date.now.timeIntervalSince(ended) < 2 { return }
+        showTabForReturningVideo(tab)
+    }
+
+    /// Brings Sail forward on the tab whose video is leaving picture in picture.
+    func showTabForReturningVideo(_ tab: Tab) {
+        autoPictureInPictureTabs.remove(tab.id)
+        tab.videoReturningUntil = Date.now.addingTimeInterval(2)
+        guard let home = spaces.first(where: { $0.allTabs.contains { $0 === tab } }) else { return }
+        NSApp.activate()
+        if visibleTabs.contains(where: { $0 === tab }) { return }
+        if home !== space { switchSpace(to: home) }
+        select(tab)
+    }
+
     /// Switching to another app floats the video on screen; coming back puts it back in the page
     /// (only the ones Sail floated, not one you put in picture-in-picture yourself).
     private func watchAppSwitches() {

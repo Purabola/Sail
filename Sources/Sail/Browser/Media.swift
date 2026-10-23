@@ -65,6 +65,17 @@ enum Media {
         report();
       };
 
+      // A video coming back from picture in picture (its window's "back to tab" button or Sail).
+      const modes = new WeakMap();
+      document.addEventListener('webkitpresentationmodechanged', (e) => {
+        const video = e.target;
+        const previous = modes.get(video) || 'inline';
+        modes.set(video, video.webkitPresentationMode);
+        if (previous === 'picture-in-picture' && video.webkitPresentationMode === 'inline') {
+          try { window.webkit.messageHandlers.\(handlerName).postMessage({ frameID, pipReturned: true }); } catch (err) {}
+        }
+      }, true);
+
       // Picture in picture for the biggest playing video in this frame; otherwise ask child frames.
       const pictureInPicture = (enter) => {
         const videos = media().filter(m => m.tagName === 'VIDEO' && (!enter || !m.paused));
@@ -142,6 +153,10 @@ enum Media {
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let frameID = body["frameID"] as? String else { return }
+            if body["pipReturned"] as? Bool == true {
+                MainActor.assumeIsolated { if let tab { tab.browser?.pictureInPictureReturned(tab) } }
+                return
+            }
             let audible = body["audible"] as? Bool ?? false
             let video = body["video"] as? Bool ?? false
             MainActor.assumeIsolated { tab?.mediaChanged(frameID: frameID, audible: audible, video: video) }
@@ -211,6 +226,8 @@ extension Tab {
     /// with the page script as a fallback.
     func pictureInPicture(_ enter: Bool) {
         guard let webView else { return }
+        if let until = videoReturningUntil, until > .now { return }
+        if !enter { sailEndedPictureInPictureAt = .now }
         let toggle = Selector(("_togglePictureInPicture"))
         if webView.responds(to: toggle) {
             if webView.responds(to: Selector(("_updateMediaPlaybackControlsManager"))) {

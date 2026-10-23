@@ -146,6 +146,17 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         closeIfOnlyADownload(webView)
     }
 
+    /// The picture-in-picture window's "back to tab" button: WebKit asks the browser to show the
+    /// page first (Safari selects its tab), then puts the video back in it. Unanswered, the button
+    /// did nothing.
+    @objc(_webViewFullscreenMayReturnToInline:)
+    func webViewFullscreenMayReturnToInline(_ webView: WKWebView) {
+        MainActor.assumeIsolated {
+            guard let tab, tab.webView === webView else { return }
+            tab.browser?.showTabForReturningVideo(tab)
+        }
+    }
+
     /// Right-click → Download Image / Download Linked File. WebKit reports these through its own
     /// callback; without it the download has no one to say where it goes, and silently never saves.
     @objc(_webView:contextMenuDidCreateDownload:)

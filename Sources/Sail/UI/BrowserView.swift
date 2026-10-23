@@ -173,6 +173,9 @@ final class WebViewContainer: NSView {
 
     func claim() {
         guard let webView, webView.superview !== self else { return }
+        // A video in full screen: WebKit has moved the page into its own full-screen window and
+        // puts it back itself afterwards. Taking it back here broke full screen (YouTube).
+        guard webView.fullscreenState == .notInFullscreen else { return }
         subviews.forEach { $0.removeFromSuperview() }
         webView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(webView)
