@@ -67,6 +67,8 @@ final class Browser {
     @ObservationIgnored var printRequestHook: ((Tab) -> Void)?
     /// When Esc was last pressed in a full-screen window (two in a row leave full screen).
     @ObservationIgnored var lastEscapeTime: TimeInterval = 0
+    /// The icon in the toast pill ("Link copied" ✓, "Auto-filled" 🔑).
+    var toastSymbol = "checkmark.circle.fill"
     /// Tabs whose video Sail floated in picture-in-picture (put back when you return).
     @ObservationIgnored var autoPictureInPictureTabs: Set<UUID> = []
     /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.

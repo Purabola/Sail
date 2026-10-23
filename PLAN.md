@@ -442,3 +442,13 @@ Space icons are SF Symbols (simple line icons) drawn in the Space's color, picke
 ## 31. Split pane buttons show in the corner
 
 A pane's layout and "remove from split" buttons stay hidden until the pointer is in that pane's top-right corner (120 × 60 pt), tracked from the pointer position so nothing covers the page.
+
+## 32. Password vault and autofill
+
+- **One Keychain approval, ever**: passwords live in `passwords.vault` (AES-GCM, CryptoKit) in Sail's folder; the 256-bit key is the only Keychain item ("Sail password vault", created on first use with Sail's stable signature). macOS asks once to use it ("Always Allow"), not once per site. The vault is decrypted in memory after first use. An unreadable vault is set aside, never overwritten; a key that can't be read (denied, locked) is never replaced.
+- **Old per-site items** (each asked separately, and those saved by earlier builds asked every time): the Passwords window shows "N passwords still in the old format" with **Move** — macOS may ask once per item while moving; moved items are deleted from the Keychain. Re-importing the Arc CSV also works.
+- **Autofill**: when a login form appears, the most recently used saved account for that exact site fills in (only into empty fields, never over what you typed, once per page, https or localhost only). Others stay in the key button. Settings → "Fill in saved passwords automatically".
+- What a developer account would add is Apple's system features, not filling: passkeys, iCloud Keychain sync to iPhone, Messages codes, Apple Pay.
+- **Matching and timing** (Onshape and others didn't fill): logins saved for another subdomain of the same site match (`onshape.com` ↔ `cad.onshape.com`; exact-host logins first; ports kept apart), and the fill is re-checked over the first ~6 s because React/Angular pages redraw their form right after it appears (only empty fields are ever filled). Each login form logs `login form on <site>: N saved login(s)` (counts only).
+- Password test (throwaway keychain + fake CSV): 17/17, plus subdomain + redrawn form, adds encrypted vault file, old item moved, autofill on form appear.
+- **UI (like Arc)**: clicking into a login field with 2+ saved accounts for the site opens a small account menu right at the field; picking one fills it. Every fill shows an "Auto-filled" pill (key icon in the Space's color, a little bounce) — the same pill as "Link copied", now with a spring animation and per-message icon.

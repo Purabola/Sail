@@ -396,6 +396,23 @@ extension Browser {
             check(again?.unchanged == 3 && again?.added == 0, "re-import changes nothing")
             check(passwords.logins(for: "example.com").count == 2, "two logins for example.com (www merged)")
             check(passwords.password(for: .init(site: "example.org", username: "sam")) == "a,b\"c", "quoted CSV field with comma and quote")
+            let vault = store.directory.appendingPathComponent("passwords.vault")
+            let sealed = (try? Data(contentsOf: vault)) ?? Data()
+            check(!sealed.isEmpty && sealed.range(of: Data("alex@example.com".utf8)) == nil, "vault file is encrypted (no plain usernames)")
+            // An item in the old per-site format moves into the vault.
+            var legacyKeychain: SecKeychain?
+            SecKeychainOpen(ProcessInfo.processInfo.environment["SAIL_TEST_KEYCHAIN"] ?? "", &legacyKeychain)
+            if let legacyKeychain {
+                let old: [String: Any] = [kSecClass as String: kSecClassInternetPassword, kSecUseKeychain as String: legacyKeychain,
+                                          kSecAttrDescription as String: "Sail web login", kSecAttrServer as String: "legacy.example",
+                                          kSecAttrAccount as String: "old-user", kSecValueData as String: Data("old-pass".utf8)]
+                SecItemAdd(old as CFDictionary, nil)
+            }
+            let legacyBefore = passwords.legacyCount()
+            let moved = passwords.moveLegacyIntoVault()
+            check(legacyBefore == 1 && moved.moved == 1 && moved.left == 0
+                  && passwords.password(for: .init(site: "legacy.example", username: "old-user")) == "old-pass",
+                  "old per-site Keychain item moves into the vault")
             passwordsChanged()
 
             let tab = open(URL(string: "https://example.com/")!)
@@ -408,6 +425,26 @@ extension Browser {
             tab.webView?.loadHTMLString(page, baseURL: URL(string: "https://www.example.com/login"))
             try? await Task.sleep(for: .seconds(2))
             check(tab.loginSites.contains("example.com"), "login form noticed, site from WebKit")
+            let autoUser = await value(tab, "#u")
+            let autoPassword = await value(tab, "#p")
+            check(!autoUser.isEmpty && autoUser != "?" && autoPassword == passwords.password(for: .init(site: "example.com", username: autoUser)),
+                  "saved login filled in automatically when the form appears")
+            // A form on another subdomain of a saved site, redrawn by the page right after it appears.
+            let spa = open(URL(string: "https://example.org/")!)
+            try? await Task.sleep(for: .seconds(2))
+            spa.webView?.loadHTMLString("""
+                <div id="root"></div>
+                <script>
+                  const draw = () => document.getElementById('root').innerHTML =
+                    '<form><input id="u" type="text" autocomplete="username"><input id="p" type="password"></form>';
+                  draw(); setTimeout(draw, 600);  // like a framework re-rendering after hydration
+                </script>
+                """, baseURL: URL(string: "https://login.example.org/signin"))
+            try? await Task.sleep(for: .seconds(4))
+            let spaUser = await value(spa, "#u")
+            let spaPassword = await value(spa, "#p")
+            check(spaUser == "sam" && spaPassword == "a,b\"c", "fills on a subdomain of the saved site, and after the page redraws its form")
+            close(spa)
             let logins = savedLogins(for: tab)
             check(logins.count == 2, "key menu offers the 2 saved logins")
 
@@ -430,7 +467,7 @@ extension Browser {
             check(pendingSave?.site == "example.com" && pendingSave?.username == "new@example.com" && pendingSave?.isUpdate == false,
                   "sign-in noticed, asks to save")
             savePending()
-            check(passwords.password(for: .init(site: "example.com", username: "new@example.com")) == "fresh-pass-1", "save stores it in the Keychain")
+            check(passwords.password(for: .init(site: "example.com", username: "new@example.com")) == "fresh-pass-1", "save stores it in the vault")
 
             _ = try? await tab.webView?.callAsyncJavaScript("document.querySelector('#b').click()", contentWorld: .page)
             try? await Task.sleep(for: .seconds(1))

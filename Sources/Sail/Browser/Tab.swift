@@ -35,6 +35,8 @@ final class Tab: NSObject, Identifiable {
     /// Sites with a login form in this page (see Passwords.swift), and the frame each one is in.
     var loginSites: Set<String> = []
     @ObservationIgnored var loginFrames: [String: WKFrameInfo] = [:]
+    /// Sites already filled in automatically on this page.
+    @ObservationIgnored var autofilledSites: Set<String> = []
     @ObservationIgnored let loginBridge = Passwords.Bridge()
 
     var displayTitle: String { customTitle ?? title }

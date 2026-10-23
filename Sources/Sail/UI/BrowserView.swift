@@ -555,17 +555,23 @@ struct Toast: View {
     var body: some View {
         ZStack {
             if let message = browser.toast {
-                Label(message, systemImage: "checkmark.circle.fill")
+                Label {
+                    Text(message)
+                } icon: {
+                    Image(systemName: browser.toastSymbol)
+                        .foregroundStyle(browser.space.color)
+                        .symbolEffect(.bounce, value: message)
+                }
                     .font(.callout.weight(.medium))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(.regularMaterial, in: Capsule())
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
                     .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.85)))
             }
         }
-        .animation(.easeOut(duration: 0.2), value: browser.toast)
+        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: browser.toast)
         .allowsHitTesting(false)
     }
 }

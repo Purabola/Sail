@@ -172,8 +172,9 @@ extension Browser {
         showToast("Link copied")
     }
 
-    func showToast(_ message: String) {
+    func showToast(_ message: String, symbol: String = "checkmark.circle.fill") {
         toastTask?.cancel()
+        toastSymbol = symbol
         toast = message
         toastTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))

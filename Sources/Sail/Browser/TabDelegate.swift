@@ -4,7 +4,7 @@ import os
 
 /// Page loads, popups and load errors, in the system log (Console: subsystem com.example.sail).
 /// Only the site and path are logged: never query strings, which can carry sign-in tokens.
-private let navigationLog = Logger(subsystem: "com.example.sail", category: "navigation")
+let navigationLog = Logger(subsystem: "com.example.sail", category: "navigation")
 
 private func logged(_ url: URL?) -> String {
     guard let url else { return "-" }

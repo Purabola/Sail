@@ -85,6 +85,7 @@ struct SettingsView: View {
                     Button("Show Passwords…") { openWindow(id: "passwords") }
                     Button("Import Passwords…") { browser.importPasswordsFromFile() }
                 }
+                Toggle("Fill in saved passwords automatically", isOn: setting(\.autofillPasswords))
                 ForEach(browser.settings.neverSavePasswordSites.sorted(), id: \.self) { site in
                     HStack {
                         Text("Never save on \(site)")

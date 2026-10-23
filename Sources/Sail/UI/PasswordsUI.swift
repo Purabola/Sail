@@ -88,6 +88,26 @@ struct PasswordsView: View {
             }
             .padding(12)
             Divider()
+            let legacy = browser.passwords.legacyCount()
+            if legacy > 0 {
+                HStack(spacing: 10) {
+                    Image(systemName: "key.horizontal").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(legacy) password\(legacy == 1 ? "" : "s") still in the old format").font(.callout.weight(.medium))
+                        Text("Move them into Sail's vault and macOS stops asking for each site. It may ask once per password while moving — choose Allow.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Move") {
+                        let result = browser.passwords.moveLegacyIntoVault()
+                        browser.passwordsChanged()
+                        browser.showToast(result.left == 0 ? "Moved \(result.moved) passwords" : "Moved \(result.moved), \(result.left) left")
+                    }
+                }
+                .padding(12)
+                .background(.yellow.opacity(0.12))
+                Divider()
+            }
             if logins.isEmpty {
                 VStack(spacing: 6) {
                     Text(query.isEmpty ? "No saved passwords" : "No matches").font(.headline)

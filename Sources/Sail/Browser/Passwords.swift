@@ -8,7 +8,9 @@ import LocalAuthentication
 /// Security rules:
 /// - The site a message came from is taken from WebKit (`frameInfo.securityOrigin`), never from
 ///   anything the page says, and a password is only ever sent into a frame of its own site.
-/// - Nothing is filled automatically: you choose an account from the key button in the URL bar.
+/// - When a login form appears, the most recently used saved account for that exact site is filled
+///   in (only into empty fields, once per page; Settings can turn this off). Others are in the key
+///   button in the URL bar.
 /// - Nothing is saved without asking.
 enum Passwords {
     static let handlerName = "sailLogins"
@@ -47,6 +49,14 @@ enum Passwords {
         field.dispatchEvent(new Event('input', { bubbles: true }));
         field.dispatchEvent(new Event('change', { bubbles: true }));
       };
+      // Automatic fill: only when the password field is still empty (never over what you typed).
+      window.__sailAutoFill = (username, password) => {
+        const passwordField = passwordFields()[0];
+        if (passwordField && passwordField.value) return false;
+        const usernameField = usernameFor(passwordField);
+        if (usernameField && usernameField.value && usernameField.value !== username) return false;
+        return window.__sailFill(username, password);
+      };
       window.__sailFill = (username, password) => {
         const passwordField = passwordFields()[0];
         const usernameField = usernameFor(passwordField);
@@ -54,6 +64,15 @@ enum Passwords {
         if (passwordField) setValue(passwordField, password);
         return !!(usernameField || passwordField);
       };
+
+      // Clicking into a login field asks Sail for the account menu (shown only with 2+ accounts).
+      document.addEventListener('mousedown', (e) => {
+        const field = e.target;
+        if (!(field instanceof HTMLInputElement)) return;
+        const password = passwordFields()[0];
+        if (field.type === 'password' || (password && field === usernameFor(password))
+            || field.getAttribute('autocomplete') === 'username') post({ type: 'pick' });
+      }, true);
 
       // Report a sign-in: form submit, a click on a form's button, or Enter in a password field.
       const report = (form) => {
@@ -94,6 +113,9 @@ enum Passwords {
                 case "form":
                     tab.loginFrames[site] = frame
                     tab.loginSites.insert(site)
+                    tab.browser?.autofill(tab, site: site)
+                case "pick":
+                    tab.browser?.showAccountMenu(in: tab, site: site)
                 case "submit":
                     tab.browser?.loginSubmitted(site: site, username: username, password: password, tab: tab)
                 default:
@@ -131,11 +153,28 @@ extension Tab {
     func resetLogins() {
         loginFrames = [:]
         loginSites = []
+        autofilledSites = []
+    }
+
+    /// Fills automatically (only empty fields), in a frame belonging to the login's site.
+    /// Returns whether the fields took it (a page may still be drawing its form).
+    func autofill(_ login: PasswordStore.Login, password: String) async -> Bool {
+        guard let webView, let frame = loginFrame(for: login) else { return false }
+        let filled = try? await webView.callAsyncJavaScript(
+            "return window.__sailAutoFill ? window.__sailAutoFill(u, p) : false",
+            arguments: ["u": login.username, "p": password], in: frame, contentWorld: .defaultClient)
+        return (filled as? Bool) ?? false
     }
 
     /// Fills a saved login into this tab's form, only in a frame belonging to the login's site.
+    /// The frame with a login form for this login: its own site, else a form on the same site
+    /// under another subdomain.
+    func loginFrame(for login: PasswordStore.Login) -> WKFrameInfo? {
+        loginFrames[login.site] ?? loginFrames.first { PasswordStore.domain(of: $0.key) == PasswordStore.domain(of: login.site) }?.value
+    }
+
     func fill(_ login: PasswordStore.Login, password: String) {
-        guard let webView, let frame = loginFrames[login.site] else { return }
+        guard let webView, let frame = loginFrame(for: login) else { return }
         webView.callAsyncJavaScript("return window.__sailFill && window.__sailFill(u, p)",
                                     arguments: ["u": login.username, "p": password], in: frame, in: .defaultClient)
     }
@@ -147,7 +186,7 @@ extension Browser {
         let _ = passwordsRevision
         return tab.loginSites.sorted().flatMap { site -> [PasswordStore.Login] in
             if let cached = loginsCache[site] { return cached }
-            let logins = passwords.logins(for: site)
+            let logins = passwords.logins(near: site)
             loginsCache[site] = logins
             return logins
         }
@@ -156,6 +195,59 @@ extension Browser {
     func fill(_ login: PasswordStore.Login, in tab: Tab) {
         guard let password = passwords.password(for: login) else { return }
         tab.fill(login, password: password)
+        passwords.markUsed(login)
+    }
+
+    /// Clicked into a login field: with more than one saved account for the site, a menu right
+    /// at the pointer (like Arc's) to pick which one fills in.
+    func showAccountMenu(in tab: Tab, site: String) {
+        guard let webView = tab.webView, webView.window != nil, visibleTabs.contains(where: { $0 === tab }) else { return }
+        let logins = passwords.logins(near: site)
+        guard logins.count > 1 else { return }
+        let menu = NSMenu()
+        let header = NSMenuItem(title: "Fill in a saved account", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        for login in logins {
+            let item = NSMenuItem(title: login.username.isEmpty ? "(no username)" : login.username,
+                                  action: #selector(AccountMenuTarget.pick(_:)), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: "person.crop.circle", accessibilityDescription: nil)
+            if login.site != site { item.toolTip = login.site }
+            item.target = AccountMenuTarget.shared
+            item.representedObject = { [weak self, weak tab] in
+                guard let self, let tab else { return }
+                fill(login, in: tab)
+                showToast("Auto-filled", symbol: "key.fill")
+            } as () -> Void
+            menu.addItem(item)
+        }
+        // At the pointer, just below the click (the field that was clicked).
+        let point = webView.convert(webView.window!.mouseLocationOutsideOfEventStream, from: nil)
+        menu.popUp(positioning: nil, at: NSPoint(x: point.x, y: point.y - 8), in: webView)
+    }
+
+    /// A login form appeared: fill in the saved account for this exact site (the most recently
+    /// used one if there are several), once per page.
+    func autofill(_ tab: Tab, site: String) {
+        guard settings.autofillPasswords, !tab.autofilledSites.contains(site) else { return }
+        let candidates = passwords.logins(near: site)
+        navigationLog.log("login form on \(site, privacy: .public): \(candidates.count) saved login(s) for this site")
+        guard let login = candidates.first, let password = passwords.password(for: login) else { return }
+        tab.autofilledSites.insert(site)
+        // Pages built with React/Angular often redraw their form just after it appears, clearing
+        // an early fill: try a few times over the first seconds, until it sticks.
+        Task { @MainActor in
+            // Only ever fills empty fields, so checking again is harmless.
+            var announced = false
+            for delay in [0.0, 0.4, 0.8, 1.5, 3.0] {
+                try? await Task.sleep(for: .seconds(delay))
+                if await tab.autofill(login, password: password), !announced, visibleTabs.contains(where: { $0 === tab }) {
+                    announced = true
+                    showToast("Auto-filled", symbol: "key.fill")
+                }
+            }
+            passwords.markUsed(login)
+        }
     }
 
     /// Called when a page reports a sign-in. Asks to save (or update) unless it's already saved,
@@ -198,4 +290,10 @@ extension Browser {
         passwordsUnlockedAt = .now
         return true
     }
+}
+
+/// Runs the closure stored on an account menu item.
+final class AccountMenuTarget: NSObject {
+    static let shared = AccountMenuTarget()
+    @objc func pick(_ item: NSMenuItem) { (item.representedObject as? () -> Void)?() }
 }
