@@ -39,6 +39,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var autofilledSites: Set<String> = []
     /// The frame whose verification-code field was last focused.
     @ObservationIgnored var codeFrame: WKFrameInfo?
+    /// When this tab was last on screen (this session), for "back to the tab you were on".
+    @ObservationIgnored var lastShown: Date?
     /// When Sail itself last took this tab's video out of picture in picture (vs. you pressing the
     /// PiP window's "back to tab" button).
     @ObservationIgnored var sailEndedPictureInPictureAt: Date?

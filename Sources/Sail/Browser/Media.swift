@@ -48,10 +48,16 @@ enum Media {
       let muted = false;
       const media = () => [...document.querySelectorAll('video, audio')];
 
+      // A video worth floating in picture in picture: playing with sound (muted autoplay is how
+      // ads and GIF-style clips play) and a real size on the page. Sail's own tab mute doesn't
+      // count as muted.
+      const watchable = (m) => m.tagName === 'VIDEO' && !m.paused && !m.ended
+        && (!m.muted || m.__sailMuted) && m.volume > 0 && m.clientWidth >= 200 && m.clientHeight >= 112;
+
       const report = () => {
         const list = media();
         const audible = list.some(m => !m.paused && !m.ended && !m.muted && m.volume > 0);
-        const video = list.some(m => m.tagName === 'VIDEO' && !m.paused && !m.ended);
+        const video = list.some(watchable);
         try { window.webkit.messageHandlers.\(handlerName).postMessage({ frameID, audible, video }); } catch (e) {}
       };
 
@@ -78,7 +84,7 @@ enum Media {
 
       // Picture in picture for the biggest playing video in this frame; otherwise ask child frames.
       const pictureInPicture = (enter) => {
-        const videos = media().filter(m => m.tagName === 'VIDEO' && (!enter || !m.paused));
+        const videos = media().filter(m => m.tagName === 'VIDEO' && (!enter || watchable(m)));
         videos.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
         const video = videos[0];
         if (video && video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture')) {

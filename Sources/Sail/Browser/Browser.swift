@@ -238,7 +238,7 @@ final class Browser {
         if let tab, tab.isPlayingVideo { tab.pictureInPicture(false) }
         // Every pane you were looking at was in use until now, not just the focused one
         // (otherwise the other panes of a split fall asleep, or archive, as soon as you leave).
-        visibleTabs.forEach { $0.lastActive = .now }
+        visibleTabs.forEach { $0.lastActive = .now; $0.lastShown = .now }
         space.selectedTabID = tab?.id
         if let tab {
             tab.wake()
@@ -287,7 +287,6 @@ final class Browser {
     func close(_ tab: Tab, discard: Bool = false) {
         guard let space = spaces.first(where: { $0.allTabs.contains { $0 === tab } }) else { return }
         let isCurrentSpace = space === self.space
-        let todayIndex = space.today.firstIndex { $0 === tab }
         let wasSelected = space.selectedTabID == tab.id
         let splitMates = space.split(containing: tab).map { space.tabs(in: $0).filter { $0 !== tab } } ?? []
 
@@ -306,21 +305,22 @@ final class Browser {
         if wasSelected {
             // A closed popup returns you to the page that opened it.
             let opener = tab.opener.flatMap { opener in space.allTabs.first { $0 === opener } }
-            let next = splitMates.first ?? opener ?? nextTabAfterClosing(in: space, todayIndex: todayIndex)
+            let next = splitMates.first ?? opener ?? nextTabAfterClosing(in: space, closing: tab)
             if isCurrentSpace { activate(next) } else { space.selectedTabID = next?.id }
         }
         markDirty()
     }
 
-    /// What to show after closing the tab you were looking at. Pinned tabs never open by themselves:
-    /// closing a Today tab shows the Today tab below it (else above); unloading a pinned tab shows
-    /// the most recently used Today tab. With no Today tabs left, the empty "No tab open" page.
-    private func nextTabAfterClosing(in space: Space, todayIndex: Int?) -> Tab? {
-        let today = space.today
-        if let todayIndex {
-            return today.indices.contains(todayIndex) ? today[todayIndex] : today.last
+    /// What to show after closing the tab you were looking at: the tab you were on before it (the
+    /// most recently shown one in this Space). Sleeping pinned tabs never open by themselves; with
+    /// no other tab, the empty "No tab open" page. Tabs opened in the background and never looked
+    /// at don't count as "last on".
+    private func nextTabAfterClosing(in space: Space, closing: Tab) -> Tab? {
+        let candidates = (space.today + space.pinnedTabs.filter(\.isAwake)).filter { $0 !== closing }
+        if let shown = candidates.filter({ $0.lastShown != nil }).max(by: { $0.lastShown! < $1.lastShown! }) {
+            return shown
         }
-        return today.max { $0.lastActive < $1.lastActive }
+        return space.today.filter { $0 !== closing }.max { $0.lastActive < $1.lastActive }
     }
 
     func closeSelected() {
@@ -359,7 +359,7 @@ final class Browser {
         let previous = selectedTab
         if isFinding { closeFind() }
         if settings.autoPictureInPicture { floatPlayingVideos(visibleTabs) }  // leaving them behind
-        visibleTabs.forEach { $0.lastActive = .now }
+        visibleTabs.forEach { $0.lastActive = .now; $0.lastShown = .now }
         // Which way the tab list slides: toward the new Space's position in the Space bar.
         let from = spaces.firstIndex { $0.id == currentSpaceID } ?? 0
         let to = spaces.firstIndex { $0 === newSpace } ?? 0

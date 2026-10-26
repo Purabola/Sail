@@ -672,9 +672,10 @@ extension Browser {
                 check(selectedTab == nil && !pinnedOne.isAwake, "unloading the only open pinned tab shows the empty page")
                 let a = open(URL(string: "https://example.com/a")!)
                 let b = open(URL(string: "https://example.com/b")!)
+                let c = open(URL(string: "https://example.com/c")!)
                 select(a)
                 close(a)
-                check(selectedTab === b, "closing a Today tab shows the next Today tab")
+                check(selectedTab === c && selectedTab !== b, "closing a tab goes back to the tab you were last on (not the next in the list)")
                 switchSpace(to: spaces[0])
                 deleteSpace(scratch)
             }

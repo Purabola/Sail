@@ -485,3 +485,8 @@ Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch s
 - The page shadow is a fixed shape behind the page instead of a shadow modifier on it (redrawn from the page each frame). Earlier step: 41 → 46.3.
 - Local DOM benchmark (`SAIL_DOM_BENCH`): with scripts 24 ms vs none 23 ms (was 26 vs 23). Password test 17/17.
 - Final: Speedometer 3.1 Sail 53.3 vs Safari 55 (was 41). WebKit's macOS 27 `webView:willSubmitForm:` was tried for native sign-in detection but isn't called for third-party apps yet; removed.
+
+## 38. PiP only for real videos; closing returns to the last tab
+
+- **Picture in picture** (auto and the PiP button) only counts a video that's playing **with sound** and is at least 200×112 on the page. Muted autoplay — how ads (e.g. Amazon's) and GIF-style clips play — no longer floats. Sail's own tab mute doesn't count as muted.
+- **Closing a tab** goes back to the tab you were last on in that Space (`Tab.lastShown`, stamped when you leave a tab or Space), not the next one in the list. Background-opened tabs you never looked at don't count; sleeping pinned tabs still never open by themselves; no other tab → the empty page. Self-test: "closing a tab goes back to the tab you were last on".
