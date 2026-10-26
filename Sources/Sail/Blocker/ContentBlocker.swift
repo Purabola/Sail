@@ -133,7 +133,18 @@ final class ContentBlocker {
 
     func setAllowed(_ allowed: Bool, for url: URL?) {
         guard let host = Self.siteKey(url) else { return }
-        if allowed { allowedHosts.insert(host) } else { allowedHosts.remove(host) }
+        if allowed {
+            allowedHosts.insert(host)
+        } else {
+            // Also drop a parent entry that covers this site ("google.com" when on mail.google.com),
+            // or blocking would stay off.
+            var key = host
+            while true {
+                allowedHosts.remove(key)
+                guard let dot = key.firstIndex(of: ".") else { break }
+                key = String(key[key.index(after: dot)...])
+            }
+        }
         if let data = try? JSONEncoder().encode(allowedHosts.sorted()) {
             try? data.write(to: allowlistURL, options: .atomic)
         }
