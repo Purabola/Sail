@@ -27,6 +27,8 @@ struct BrowserView: View {
                 .overlay(alignment: .top) { SavePasswordBar() }
                 .overlay(alignment: .bottomLeading) { LinkPreview() }
                 .overlay(alignment: .top) { SplitPickBanner() }
+                .overlay(alignment: .top) { CodePill() }
+                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: browser.codeOffer)
                 .animation(.easeOut(duration: 0.2), value: browser.pendingSave)
                 .padding(EdgeInsets(top: 8, leading: browser.sidebarVisible ? 0 : 8, bottom: 8, trailing: 8))
         }
@@ -672,6 +674,52 @@ struct SplitPickBanner: View {
             .padding(.top, 12)
             .frame(maxWidth: 520)
             .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}
+
+/// A verification code found in Messages or Mail, with Fill and Copy (or, without Full Disk
+/// Access, how to allow it).
+struct CodePill: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        if let offer = browser.codeOffer, browser.visibleTabs.contains(where: { $0.id == offer.tabID }) {
+            HStack(spacing: 10) {
+                if let found = offer.found {
+                    Image(systemName: found.source == "Mail" ? "envelope.fill" : "message.fill")
+                        .foregroundStyle(browser.space.color)
+                    Text(found.code)
+                        .font(.system(.body, design: .monospaced).weight(.semibold))
+                    Text("from \(found.source)").font(.caption).foregroundStyle(.secondary)
+                        .help(found.from)
+                    Button("Fill") { browser.fillCode() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    Button("Copy") { browser.copyCode() }
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "lock.fill").foregroundStyle(.secondary)
+                    Text("Allow Sail to read verification codes from Messages and Mail")
+                        .font(.callout)
+                    Button("Open Settings") { browser.openFullDiskAccessSettings() }
+                        .controlSize(.small)
+                }
+                Button { browser.dismissCode() } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 15))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Dismiss (Esc)")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().stroke(browser.space.color.opacity(0.5), lineWidth: 1))
+            .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+            .padding(.top, 12)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .help(offer.needsAccess ? "System Settings → Privacy & Security → Full Disk Access → turn on Sail" : "")
         }
     }
 }

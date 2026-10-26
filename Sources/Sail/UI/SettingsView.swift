@@ -105,6 +105,8 @@ struct SettingsView: View {
                     Button("Import Passwords…") { browser.importPasswordsFromFile() }
                 }
                 Toggle("Fill in saved passwords automatically", isOn: setting(\.autofillPasswords))
+                Toggle("Offer verification codes from Messages and Mail", isOn: setting(\.verificationCodes))
+                    .help("Needs Full Disk Access for Sail. Only messages from the last 10 minutes are read; nothing is stored.")
                 ForEach(browser.settings.neverSavePasswordSites.sorted(), id: \.self) { site in
                     HStack {
                         Text("Never save on \(site)")

@@ -470,3 +470,10 @@ Considered, not done (more risk than gain right now): a pre-warmed spare web vie
 ## 35. Make Sail the default browser
 
 Settings shows whether Sail is the default browser, with a "Make Default…" button (NSWorkspace setDefaultApplication for http and https; macOS asks you to confirm).
+
+## 36. Verification codes from Messages and Mail
+
+When a page's code field gets focus (`autocomplete="one-time-code"`, a field named like code/OTP/2FA, or a row of single-character boxes), Sail looks for a code in **Messages** (`~/Library/Messages/chat.db`: texts forwarded from the iPhone and iMessages; works with Messages closed) and **Apple Mail** (`~/Library/Mail/V*/MailData/Envelope Index`: subjects and Mail's short summaries, not bodies), received in the last 10 minutes, checking every 2 s for up to 2 minutes. A pill above the page shows it with **Fill** (also spreads digits over single boxes) and **Copy**. Mail only fetches while running, so Sail starts it hidden when a code is needed; Gmail must be added to Mail (Internet Accounts).
+- Privacy: read-only SQLite, last 10 minutes only, only a code-shaped number next to words like "code"/"verification" is used, nothing stored, nothing leaves the Mac; a code once filled, copied or dismissed isn't offered again. The pill goes away by itself after a minute (sooner if the code is nearly 10 minutes old), when the page changes, or with Esc or its ✕.
+- Needs **Full Disk Access** for Sail (macOS has no narrower permission for these files); without it the pill says so with an Open Settings button. Settings → "Offer verification codes from Messages and Mail".
+- Self-test (sample texts only, never real messages): extraction (Google G-, bank, Microsoft 3-3, 8 digits; not years or phone numbers), decoding a Messages archived body, filling one field and six boxes.

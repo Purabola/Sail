@@ -102,6 +102,11 @@ extension Browser {
             guard let self, let window = event.window, window.isBrowserWindow, window.attachedSheet == nil,
                   window.isMainWindow else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            // Esc dismisses a verification code pill.
+            if event.keyCode == 53, modifiers.isEmpty, codeOffer != nil, commandBar == nil {
+                dismissCode()
+                return nil
+            }
             // Esc stops picking a split partner (when the command bar isn't handling it).
             if event.keyCode == 53, modifiers.isEmpty, splitPick != nil, commandBar == nil {
                 cancelSplitPick()

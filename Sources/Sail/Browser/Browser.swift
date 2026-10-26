@@ -71,6 +71,25 @@ final class Browser {
     var toastSymbol = "checkmark.circle.fill"
     /// Bumped after asking to become the default browser, so Settings re-checks.
     var defaultBrowserRevision = 0
+    /// A verification code found in Messages or Mail, offered above the page.
+    var codeOffer: CodeOffer? {
+        didSet {
+            // A code is only worth showing briefly: gone after a minute (or when it's 10 minutes old).
+            codeExpiry?.cancel()
+            guard let offer = codeOffer else { return }
+            let age = offer.found.map { Date.now.timeIntervalSince($0.date) } ?? 0
+            let shown = max(5, min(60, 600 - age))
+            codeExpiry = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(shown))
+                guard !Task.isCancelled, self?.codeOffer == offer else { return }
+                self?.dismissCode()
+            }
+        }
+    }
+    @ObservationIgnored var codeExpiry: Task<Void, Never>?
+    @ObservationIgnored var codeWatch: Task<Void, Never>?
+    /// Codes already filled, copied or dismissed (not offered again this session).
+    @ObservationIgnored var usedCodes: Set<String> = []
     /// Tabs whose video Sail floated in picture-in-picture (put back when you return).
     @ObservationIgnored var autoPictureInPictureTabs: Set<UUID> = []
     /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.

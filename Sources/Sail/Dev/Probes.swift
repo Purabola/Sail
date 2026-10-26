@@ -914,6 +914,37 @@ extension Browser {
             history(for: space.profile).record(URL(string: "https://www.sail-www-test.com/")!, title: "test")
             check(resolve("sail-www-test.com")?.host() == "www.sail-www-test.com",
                   "a typed domain goes to the www host you've been visiting (no redirect)")
+            // Verification codes: extraction from sample messages (never real ones).
+            let samples: [(String, String?)] = [
+                ("G-482913 is your Google verification code.", "482913"),
+                ("Your Chase security code is 739125. Do not share it.", "739125"),
+                ("Use 120-554 to sign in to Microsoft", "120554"),
+                ("Your code is 58201734", "58201734"),
+                ("Meeting moved to 2026, room 4412", nil),
+                ("Lunch at 12:30? Call 555-1234", nil),
+            ]
+            let wrong = samples.filter { OneTimeCodes.extract($0.0) != $0.1 }.map { "\($0.0) → \(OneTimeCodes.extract($0.0) ?? "nil")" }
+            check(wrong.isEmpty, "verification code extraction (\(wrong.joined(separator: "; ")))")
+            let archived = NSArchiver.archivedData(withRootObject: NSAttributedString(string: "Your Instagram code is 664 021"))
+            check(OneTimeCodes.textInAttributedBody(archived) == "Your Instagram code is 664 021", "reads a text from a Messages-style archived body")
+            // Filling: one field, and six single-digit boxes.
+            let codePage = open(URL(string: "https://example.com/code")!)
+            try? await Task.sleep(for: .seconds(2))
+            codePage.webView?.loadHTMLString("""
+                <input id="one" autocomplete="one-time-code">
+                <form>\((1...6).map { "<input class=d maxlength=1 id=d\($0)>" }.joined())</form>
+                """, baseURL: URL(string: "https://example.com/verify"))
+            try? await Task.sleep(for: .seconds(2))
+            func pageValue(_ js: String) async -> String { (try? await codePage.webView?.callAsyncJavaScript(js, contentWorld: .page) as? String) ?? "?" }
+            _ = try? await codePage.webView?.callAsyncJavaScript("document.getElementById('one').focus(); return 1", contentWorld: .page)
+            _ = try? await codePage.webView?.callAsyncJavaScript("return window.__sailFillCode('482913')", contentWorld: .defaultClient)
+            let single = await pageValue("return document.getElementById('one').value")
+            _ = try? await codePage.webView?.callAsyncJavaScript("document.getElementById('d1').focus(); return 1", contentWorld: .page)
+            _ = try? await codePage.webView?.callAsyncJavaScript("return window.__sailFillCode('120554')", contentWorld: .defaultClient)
+            let boxes = await pageValue("return [...document.querySelectorAll('.d')].map(i => i.value).join('')")
+            check(single == "482913" && boxes == "120554", "fills a code field and a row of single-digit boxes (got \(single), \(boxes))")
+            codeWatch?.cancel(); codeWatch = nil; codeOffer = nil
+            close(codePage)
             check(SpaceSymbol.from("🏠") == "house" && SpaceSymbol.from("briefcase") == "briefcase"
                   && SpaceSymbol.from("🦄") == "circle" && spaces.allSatisfy { NSImage(systemSymbolName: $0.icon, accessibilityDescription: nil) != nil },
                   "Space icons are symbols (emoji converted)")

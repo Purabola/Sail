@@ -65,6 +65,36 @@ enum Passwords {
         return !!(usernameField || passwordField);
       };
 
+      // Verification code fields: one marked for one-time codes, one named like a code, or a row
+      // of single-character boxes. Focusing one asks Sail to look for a code in Messages and Mail.
+      const codeWords = /(one.?time|otp|verif|2fa|mfa|two.?factor|security.?code|auth.*code|passcode|sms.?code|^code$|[-_]code|code[-_])/i;
+      const isCodeField = (el) => {
+        if (!(el instanceof HTMLInputElement) || !['text', 'tel', 'number', ''].includes((el.getAttribute('type') || '').toLowerCase())) return false;
+        if ((el.getAttribute('autocomplete') || '').includes('one-time-code')) return true;
+        const label = [el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ');
+        if (codeWords.test(label)) return true;
+        return el.maxLength === 1 && singleBoxes(el).length >= 4;
+      };
+      const singleBoxes = (el) => {
+        const scope = el.form || el.parentElement?.parentElement || document;
+        return [...scope.querySelectorAll('input')].filter(i => i.maxLength === 1 && visible(i));
+      };
+      document.addEventListener('focusin', (e) => { if (isCodeField(e.target)) { lastCodeField = e.target; post({ type: 'code' }); } }, true);
+      let lastCodeField = null;
+      window.__sailFillCode = (code) => {
+        const field = lastCodeField && lastCodeField.isConnected ? lastCodeField
+          : [...document.querySelectorAll('input')].find(isCodeField);
+        if (!field) return false;
+        const boxes = field.maxLength === 1 ? singleBoxes(field) : [];
+        if (boxes.length >= code.length) {
+          [...code].forEach((digit, i) => setValue(boxes[i], digit));
+          boxes[code.length - 1].focus();
+        } else {
+          setValue(field, code);
+        }
+        return true;
+      };
+
       // Clicking into a login field asks Sail for the account menu (shown only with 2+ accounts).
       document.addEventListener('mousedown', (e) => {
         const field = e.target;
@@ -102,6 +132,11 @@ enum Passwords {
             // The sending frame's site, from WebKit itself (pages can't fake this).
             let frame = message.frameInfo
             let origin = frame.securityOrigin
+            if type == "code" {  // any https page may ask for a code
+                guard origin.protocol == "https" || origin.host == "localhost" else { return }
+                MainActor.assumeIsolated { if let tab { tab.browser?.codeFieldFocused(in: tab, frame: frame) } }
+                return
+            }
             guard PasswordStore.allowsPasswords(scheme: origin.protocol, host: origin.host) else { return }
             let port = origin.port == 0 ? "" : ":\(origin.port)"
             guard let site = PasswordStore.site(for: URL(string: "\(origin.protocol)://\(origin.host)\(port)")) else { return }
@@ -151,6 +186,9 @@ extension Tab {
 
     /// A new page replaces the frames that had login forms.
     func resetLogins() {
+        // A new page: a code offered for the previous one (e.g. just submitted) goes away.
+        if let browser, browser.codeOffer?.tabID == id { browser.dismissCode() }
+        codeFrame = nil
         loginFrames = [:]
         loginSites = []
         autofilledSites = []

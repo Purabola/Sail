@@ -20,6 +20,8 @@ struct Settings: Codable {
     /// Light or dark for Sail itself, and separately for web pages (sites with a dark theme use it).
     var appearance = Appearance.system
     var siteAppearance = SiteAppearance.matchSail
+    /// Offer verification codes from Messages and Mail when a site asks for one.
+    var verificationCodes = true
     /// Fill saved passwords in as soon as a login form appears.
     var autofillPasswords = true
     /// Sites where you chose "Never" when asked to save a password.
@@ -47,6 +49,7 @@ struct Settings: Codable {
             ?? defaults.preventCrossSiteTracking
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? defaults.appearance
         siteAppearance = (try? c.decodeIfPresent(SiteAppearance.self, forKey: .siteAppearance)) ?? defaults.siteAppearance
+        verificationCodes = (try? c.decodeIfPresent(Bool.self, forKey: .verificationCodes)) ?? defaults.verificationCodes
         autofillPasswords = (try? c.decodeIfPresent(Bool.self, forKey: .autofillPasswords)) ?? defaults.autofillPasswords
         neverSavePasswordSites = (try? c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites)) ?? []
         sidebarWidth = (try? c.decodeIfPresent(Double.self, forKey: .sidebarWidth)) ?? defaults.sidebarWidth
