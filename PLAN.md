@@ -503,3 +503,47 @@ Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch s
 **Still open** (details in AUDIT.md "Remaining"): website notifications, screen sharing in Meet/Zoom web (untested), right-click menu additions, per-site permissions panel, local files / drops from other apps, Save As / resumable downloads, location access, private window, history import, AppleScript, translation, multiple windows (deliberately out), YouTube ad scriptlets (deliberately out). Untested on real sites: DRM video (Netflix, Spotify), Meet screen share, Gmail notifications, Maps location.
 
 **How to test.** `SAIL_SELFTEST=1` with a throwaway `SAIL_STATE_DIR` (see Dev/Probes.swift header for every hook): foreground launches pass everything; background launches fail only the window-only checks (focus, PiP). Password test: throwaway keychain + fake CSV (`SAIL_TEST_KEYCHAIN`, `SAIL_PASSWORD_TEST`). Hand checks: SHAKEDOWN.md. Performance switches: `SAIL_NO_PAGE_SCRIPTS`, `SAIL_NO_BLOCKER`, `SAIL_NO_MASK`, `SAIL_NO_INSPECT`; timings `SAIL_LOAD_TIMING`, `SAIL_DOM_BENCH`; energy `scripts/energy-log.swift` + `scripts/energy-report.py`.
+
+## 41. Plan: YouTube ads (researched 2026-10-26, not built)
+
+**Why the current blocker can't do it.** WebKit content rules block requests by URL. YouTube
+serves ads from the same hosts as the video (`youtube.com`, `googlevideo.com`), and is rolling out
+server-side ad insertion (SSAI), where the ad is stitched into the same video stream. No URL rule
+can separate them, and Safari-style rule lists have no scriptlets (uBlock's `json-prune`).
+
+**What works today, cheapest first.** Each layer is a small page script that runs only on
+`*.youtube.com`, so other sites pay nothing (keeping the Speedometer lesson of section 38: no
+page-wide listeners anywhere else).
+
+1. **Strip the ad schedule from the player data (main layer).** At document start, in the page's
+   own world (`.page`, the player reads it there), wrap `JSON.parse` and `Response.prototype.json`
+   / `fetch` for `/youtubei/v1/player` and `/next`. Delete `adPlacements`, `adSlots`,
+   `playerAds` and `adBreakHeartbeatParams` from the result, and from `ytInitialPlayerResponse`
+   on first load. This is what uBlock and AdGuard do. Cost: a key check per parse on YouTube only.
+   With no schedule, the player shows no pre-roll or mid-roll.
+2. **Skip what still gets through (SSAI fallback).** Watch the player element only (a
+   MutationObserver on `#movie_player`'s class list, not the document) for `ad-showing`. While it's
+   there: mute, set `playbackRate` to 16, seek to the end of the ad when the duration is known,
+   and click the skip button as soon as it exists. Unmute and restore the rate when the class
+   goes away. This shows at most a fraction of a second of ad and works against stitched ads.
+3. **Hide leftover ad boxes.** One CSS rule list on `youtube.com` (`ytd-ad-slot-renderer`,
+   `#player-ads`, `ytd-in-feed-ad-layout-renderer`, masthead ads), as a `css-display-none`
+   content rule, which WebKit applies natively with no script.
+4. **Anti-adblock dialog.** If the "ad blockers are not allowed" popup appears, remove it and
+   resume playback. Keep the selectors in one place.
+
+**Making it maintainable.** YouTube changes the key names every few months. Keep the key list,
+selectors and endpoint paths in one JSON file next to the filter lists, refreshed on the same
+weekly schedule from a small file we host (or from AdGuard's YouTube list, mapped to these
+fields). Updating it then needs no new build. Add a Settings switch, "Block YouTube ads", on by
+default, and make the per-site "Turn off blocking" switch apply to it too.
+
+**Testing.** A probe (`SAIL_YT_TEST`) that feeds a recorded `/player` response with ad fields
+through the wrapper and checks they're gone, plus a fake `#movie_player` that gains and loses
+`ad-showing` to check mute, rate and restore. Then hand checks in SHAKEDOWN: pre-roll, mid-roll,
+Shorts, embedded video on another site, and a signed-in Premium account (should be untouched).
+
+**Verdict.** Layers 1 and 3 are reliable and nearly free today. Layer 2 holds when SSAI makes
+layer 1 stop working, at the cost of a short muted flash. Nobody has a lasting answer to fully
+stitched ads, so expect upkeep: an update to the JSON file every month or two. Roughly two
+sessions of work.
