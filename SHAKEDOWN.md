@@ -2,7 +2,21 @@
 
 Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Tick what works; note anything odd next to it (what you did, what you saw). Everything here was fixed or built but **can only be confirmed by hand**.
 
-## Round 4: basics after the Arc audit (new)
+## Round 5: since the audit (new)
+- [ ] Passwords: Settings → Passwords shows no "old format" bar (all moved). A login page fills by itself (pill "Auto-filled"); with two accounts, clicking the field shows the account menu.
+- [ ] Verification codes: with Full Disk Access on, focusing a code field shows a pill with the code from Messages/Mail; Fill and Copy work; it disappears after a minute, on a new page, or with Esc.
+- [ ] Downloads: right-click an image → Download Image saves it; the Downloads button is always in the sidebar and remembers recent files after relaunch.
+- [ ] Split view: ⇧⌘D, switch Space, click a tab there → both side by side (the borrowed tab shows its Space icon). Pane buttons appear only in a pane's top-right corner.
+- [ ] Picture in picture: switching tab, Space or app floats a video with sound; Amazon's muted ads don't. PiP's "back to tab" returns to the tab with no empty second window.
+- [ ] Full-screen YouTube stays full screen; Esc once stays with the page, twice leaves Sail's full screen.
+- [ ] Closing a tab goes back to the tab you were last on.
+- [ ] Offline or a mistyped site shows an error page with Try Again. "localhost:3000" and "192.168.1.1" open; "yt lofi" searches YouTube.
+- [ ] mailto: / Zoom links ask "Open in …?"; right-click → Inspect Element works.
+- [ ] ⌘P prints; File → Export as PDF saves a readable PDF.
+- [ ] View → Toggle Dark Mode; Settings → Appearance for Sail and websites. No white flash when opening pages.
+- [ ] Settings shows "Sail is your default browser".
+
+## Round 4: basics after the Arc audit
 - [ ] Upload a file on a site (Gmail attachment, Classroom, a form): a file picker opens.
 - [ ] A site's "Are you sure?" / alert pop-ups appear as sheets, and OK/Cancel work.
 - [ ] A video call site (Meet, Zoom web): Sail asks "Allow … to use your camera/microphone?", then macOS asks once.
@@ -88,5 +102,5 @@ Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Ti
 - [ ] Dark and light mode both look right (System Settings → Appearance).
 
 ## Not built yet (known)
-- Dragging a tab onto the page edge to start a split, and dropping a tab into a split from the sidebar.
 - Reordering folders.
+- See AUDIT.md "Remaining" for everything else.

@@ -134,6 +134,26 @@ Next in line: private window/profile, history import from Arc/Chrome, AppleScrip
 - **Batch 1 (2026-10-21)**: B1 ⌘W, B2 state reset, B4/B5 sleep protection, B6 save starvation, B7 http passwords, B15 window checks (key monitors, swipe, traffic lights), B21 second window, full-screen double-click, A#1 app links, A#3 address bar, A#4 Inspector. See PLAN.md §24.
 - **Batch 2 (2026-10-21)**: B3 divider, B8 split sleep, B9–B12 blocker, B16 command bar, B17 collapsed-folder split, B18 phantom drag, B19 download links, B20 Space bar, A#2 error pages, A#11 tab actions, A#13 search engines, popup ⇧⌘T/other-Space closing. See PLAN.md §25.
 
+- **After batch 2 (2026-10-21 → 26)**: A#14 downloads (right-click Download Image, frame attachments, persistent list; Save As/resume still open), A#5 passwords made workable without Apple's entitlement (encrypted vault, one Keychain approval, autofill, account menu; passkeys still impossible), verification codes from Messages/Mail, B6/B13 data safety follow-ups, PiP fixes, YouTube redirect sign-in, pages saved as .html, Speedometer 41 → 53 (page scripts listen only on login/code fields), white flash, blocker re-apply, "Make Default" button (A: default browser), cross-Space split view, closing returns to the last tab. See PLAN.md §26–39.
+
+## Remaining (2026-10-26)
+
+| From | Item | Impact |
+|---|---|---|
+| A#5 | Passkeys / security keys, Apple Pay, Passwords-app AutoFill — need Apple's entitlement; keep Safari for these | High (not fixable here) |
+| A#6 | Website notifications (private WebKit hooks; no Web Push) | Med–High |
+| A#7 | Screen sharing in Meet/Zoom web — untested | Med–High |
+| A#9 | Right-click menu: Open in Split View / Space, Save Image As… | Medium |
+| A#10 | Per-site panel: remembered permissions, clear site data | Medium |
+| A#12 | Local files: Open With Sail, drops from Finder/other apps | Medium |
+| A#14 | Downloads: Save As / ask where, resume failed downloads | Medium |
+| A#15 | Location access | Medium |
+| — | Private window, history import, AppleScript, translation | Low–Med |
+| B | Low items still open: ⇧⌘T duplicate after Archive restore, history keeps sign-in tokens in URLs, favicon cache pruning, Arc import twice duplicates, sidebar re-render on hover (perf) | Low |
+| Test | DRM video (Netflix/Spotify), Meet "Present", Gmail notifications, Maps location — check before deleting Chrome/Arc | — |
+
+Measured notes: Speedometer 3.1 Sail 53.3 vs Safari 55 (blocker ≈ 2 points; corner clipping and inspector 0). Load times match Safari within network noise. WebKit's macOS 27 `webView:willSubmitForm:` isn't called for third-party apps yet.
+
 ## Suggested order
 
 1. **Data safety + daily blockers (small):** B1 ⌘W, B2 state reset, B6 save starvation, B4/B5 sleep protection, B7 http passwords, A#1 external apps, A#3 address bar, A#4 inspector.

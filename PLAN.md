@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status: **v1 done** (Phases 0–4, sections 8–13) and in daily use; feedback fixes since then are on `main`. Passwords (section 14) and the post-audit basics (section 15) are on `main`.
+Status (2026-10-26): **v1 done and the daily browser.** Everything through section 39 is on `main`. See "Current status" at the end for what works, what's left, and how to test.
 
 ---
 
@@ -429,21 +429,21 @@ A playing video you stop seeing floats in picture-in-picture whether you switch 
 
 Self-test adds: a throwaway on-disk store is found as leftover while live profiles are kept, and removing it while a page uses it is refused, then succeeds by retry once the page goes.
 
-## 29. Split view across Spaces and profiles
+## 30. Split view across Spaces and profiles
 
 A split can show tabs from other Spaces, even ones on a different profile. The tab stays in its home Space (still in that sidebar, with that profile's cookies, logins and site data: its web view is untouched) and is only drawn in this split. Add one with ⇧⌘D (Add Split View): the picker now lists tabs from every Space, labelled with their Space. In the sidebar, a borrowed pane shows its home Space's icon. Closing or archiving a tab takes it out of splits in every Space; a Space that was focused on it moves to the split's other pane. Saved splits are checked against all Spaces' tabs on launch. Self-test: "split view with a tab from another Space keeps that Space's profile", "closing the borrowed pane leaves the other pane".
 
 Picking by clicking: ⇧⌘D stays in "pick a tab" mode after the command bar closes (a banner says so, with Cancel; Esc or ⇧⌘D again cancels). Switch Space any way you like and click a tab in the sidebar: Sail goes back to the first tab's Space and shows both. Typing a name in the ⇧⌘D bar still works. Self-test: "⇧⌘D then clicking a tab in another Space splits with it".
 
-## 30. Space icons are symbols
+## 31. Space icons are symbols
 
 Space icons are SF Symbols (simple line icons) drawn in the Space's color, picked from a grid of ~50 in the Space editor. Emoji icons (older saves, Arc import) convert once to the closest symbol, else a circle. Self-test: "Space icons are symbols (emoji converted)".
 
-## 31. Split pane buttons show in the corner
+## 32. Split pane buttons show in the corner
 
 A pane's layout and "remove from split" buttons stay hidden until the pointer is in that pane's top-right corner (120 × 60 pt), tracked from the pointer position so nothing covers the page.
 
-## 32. Password vault and autofill
+## 33. Password vault and autofill
 
 - **One Keychain approval, ever**: passwords live in `passwords.vault` (AES-GCM, CryptoKit) in Sail's folder; the 256-bit key is the only Keychain item ("Sail password vault", created on first use with Sail's stable signature). macOS asks once to use it ("Always Allow"), not once per site. The vault is decrypted in memory after first use. An unreadable vault is set aside, never overwritten; a key that can't be read (denied, locked) is never replaced.
 - **Old per-site items** (each asked separately, and those saved by earlier builds asked every time): the Passwords window shows "N passwords still in the old format" with **Move** — macOS may ask once per item while moving; moved items are deleted from the Keychain. Re-importing the Arc CSV also works.
@@ -453,12 +453,12 @@ A pane's layout and "remove from split" buttons stay hidden until the pointer is
 - Password test (throwaway keychain + fake CSV): 17/17, plus subdomain + redrawn form, adds encrypted vault file, old item moved, autofill on form appear.
 - **UI (like Arc)**: clicking into a login field with 2+ saved accounts for the site opens a small account menu right at the field; picking one fills it. Every fill shows an "Auto-filled" pill (key icon in the Space's color, a little bounce) — the same pill as "Link copied", now with a spring animation and per-message icon.
 
-## 33. Video full screen and PiP's "back to tab"
+## 34. Video full screen and PiP's "back to tab"
 
 - **Full screen broke YouTube**: WebKit moves a full-screen video's page into its own window; any SwiftUI refresh meanwhile (a title change…) made the page holder claim the web view back, yanking it out of full screen. `WebViewContainer.claim()` now leaves a web view alone while `fullscreenState` isn't `.notInFullscreen`; WebKit puts it back itself.
 - **PiP "back to tab"**: WebKit asks the browser to show the page first (`_webViewFullscreenMayReturnToInline:`, a private UI-delegate callback; Safari selects the tab there) and did nothing while it went unanswered. Sail now comes forward on that tab (switching Space if needed), and leaves picture in picture alone for 2 s meanwhile (its own "take the video out of PiP" on selecting the tab opened a second, empty PiP). As a backup, the media script reports a video returning from picture in picture; if Sail didn't do it itself (coming back to the tab or to Sail), Sail comes to the front and shows that tab, switching Space if needed.
 
-## 34. Speed and drawing polish (audit)
+## 35. Speed and drawing polish (audit)
 
 Measured first (`SAIL_LOAD_TIMING=<urls>`): Sail's own setup is small (0.4 ms per page configuration; ~40–70 ms from open to the page process starting), and load times with and without the blocker were close. Fixed:
 - **Blocker rules are only re-applied when the outcome changes** (on/off for the site, or new lists), not on every navigation and redirect; swapping them re-sent all lists to the page process on the load path. apple.com warm load: first response 0.31 → 0.14 s, loaded 0.93 → 0.48 s.
@@ -467,18 +467,18 @@ Measured first (`SAIL_LOAD_TIMING=<urls>`): Sail's own setup is small (0.4 ms pe
 - Find bar and split pane buttons fade in/out instead of popping.
 Considered, not done (more risk than gain right now): a pre-warmed spare web view + preconnect while typing (~40 ms + DNS/TLS), sharing one page host between single tab and split (rare blank frame on layout change), scoping root animations, per-row observation for hover.
 
-## 35. Make Sail the default browser
+## 36. Make Sail the default browser
 
 Settings shows whether Sail is the default browser, with a "Make Default…" button (NSWorkspace setDefaultApplication for http and https; macOS asks you to confirm).
 
-## 36. Verification codes from Messages and Mail
+## 37. Verification codes from Messages and Mail
 
 When a page's code field gets focus (`autocomplete="one-time-code"`, a field named like code/OTP/2FA, or a row of single-character boxes), Sail looks for a code in **Messages** (`~/Library/Messages/chat.db`: texts forwarded from the iPhone and iMessages; works with Messages closed) and **Apple Mail** (`~/Library/Mail/V*/MailData/Envelope Index`: subjects and Mail's short summaries, not bodies), received in the last 10 minutes, checking every 2 s for up to 2 minutes. A pill above the page shows it with **Fill** (also spreads digits over single boxes) and **Copy**. Mail only fetches while running, so Sail starts it hidden when a code is needed; Gmail must be added to Mail (Internet Accounts).
 - Privacy: read-only SQLite, last 10 minutes only, only a code-shaped number next to words like "code"/"verification" is used, nothing stored, nothing leaves the Mac; a code once filled, copied or dismissed isn't offered again. The pill goes away by itself after a minute (sooner if the code is nearly 10 minutes old), when the page changes, or with Esc or its ✕.
 - Needs **Full Disk Access** for Sail (macOS has no narrower permission for these files); without it the pill says so with an Open Settings button. Settings → "Offer verification codes from Messages and Mail".
 - Self-test (sample texts only, never real messages): extraction (Google G-, bank, Microsoft 3-3, 8 digits; not years or phone numbers), decoding a Messages archived body, filling one field and six boxes.
 
-## 37. Speedometer: Sail's page scripts no longer listen page-wide
+## 38. Speedometer: Sail's page scripts no longer listen page-wide
 
 Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch switches (`SAIL_NO_MASK`, `SAIL_NO_PAGE_SCRIPTS`, `SAIL_NO_BLOCKER`, `SAIL_NO_INSPECT`): corner clipping and Web Inspector cost nothing, the blocker ~2 points, **Sail's page scripts ~7 points**. Cause: the password/code script listened page-wide (capture) to every click, key, focus and mouse press in every frame, and watched every DOM change; Speedometer fires thousands of these inside frames.
 - The script now checks the page every 1.5 s (then 4 s) with a plain query (no layout) and attaches listeners only to login fields, code fields and their forms; a page-wide click listener only on a formless login page. Pages without login or code fields have no Sail listeners.
@@ -486,7 +486,20 @@ Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch s
 - Local DOM benchmark (`SAIL_DOM_BENCH`): with scripts 24 ms vs none 23 ms (was 26 vs 23). Password test 17/17.
 - Final: Speedometer 3.1 Sail 53.3 vs Safari 55 (was 41). WebKit's macOS 27 `webView:willSubmitForm:` was tried for native sign-in detection but isn't called for third-party apps yet; removed.
 
-## 38. PiP only for real videos; closing returns to the last tab
+## 39. PiP only for real videos; closing returns to the last tab
 
 - **Picture in picture** (auto and the PiP button) only counts a video that's playing **with sound** and is at least 200×112 on the page. Muted autoplay — how ads (e.g. Amazon's) and GIF-style clips play — no longer floats. Sail's own tab mute doesn't count as muted.
 - **Closing a tab** goes back to the tab you were last on in that Space (`Tab.lastShown`, stamped when you leave a tab or Space), not the next one in the list. Background-opened tabs you never looked at don't count; sleeping pinned tabs still never open by themselves; no other tab → the empty page. Self-test: "closing a tab goes back to the tab you were last on".
+
+
+## 40. Current status (2026-10-26)
+
+**Where it stands.** Sail is the daily browser (set as default). Release app ≈ 5.7 MB (system WebKit); Speedometer 3.1 ≈ 53 vs Safari 55 on this Mac; Sail's own process ~40 MB. Everything below is on `main`.
+
+**Built since v1** (sections 14–39): passwords in an encrypted vault with one Keychain approval and Arc-style autofill (account menu, "Auto-filled" pill); verification codes from Messages and Mail; split view (side by side / stacked / grid, drag onto tabs or page edges, across Spaces and profiles, corner buttons); print and Export as PDF; light/dark for Sail and sites; Esc ×2 leaves full screen; downloads that always save, with history; error pages; tab actions (duplicate, move to Space, close below); search engines and keywords; app links (Zoom, Mail…); Web Inspector; data-safety work (state can't be wiped, throttled background saves); PiP only for videos with sound, PiP "back to tab", auto-PiP on Space/app switch; closing returns to the last tab; symbol Space icons; Make Default button; speed and flash fixes; leftover site data cleanup.
+
+**Known limits (need Apple entitlements; Safari stays the fallback):** passkeys/security keys, Apple Pay, iCloud Keychain / Passwords-app sync and its AutoFill.
+
+**Still open** (details in AUDIT.md "Remaining"): website notifications, screen sharing in Meet/Zoom web (untested), right-click menu additions, per-site permissions panel, local files / drops from other apps, Save As / resumable downloads, location access, private window, history import, AppleScript, translation, multiple windows (deliberately out), YouTube ad scriptlets (deliberately out). Untested on real sites: DRM video (Netflix, Spotify), Meet screen share, Gmail notifications, Maps location.
+
+**How to test.** `SAIL_SELFTEST=1` with a throwaway `SAIL_STATE_DIR` (see Dev/Probes.swift header for every hook): foreground launches pass everything; background launches fail only the window-only checks (focus, PiP). Password test: throwaway keychain + fake CSV (`SAIL_TEST_KEYCHAIN`, `SAIL_PASSWORD_TEST`). Hand checks: SHAKEDOWN.md. Performance switches: `SAIL_NO_PAGE_SCRIPTS`, `SAIL_NO_BLOCKER`, `SAIL_NO_MASK`, `SAIL_NO_INSPECT`; timings `SAIL_LOAD_TIMING`, `SAIL_DOM_BENCH`; energy `scripts/energy-log.swift` + `scripts/energy-report.py`.
