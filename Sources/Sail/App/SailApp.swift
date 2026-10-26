@@ -134,6 +134,11 @@ struct SailApp: App {
                     Button("Space \(number)") { browser.switchSpace(number: number) }
                         .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .control)
                 }
+                Divider()
+                ForEach(1...9, id: \.self) { number in
+                    Button("Move Tab to Space \(number)") { browser.moveSelectedTab(toSpaceNumber: number) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: [.control, .shift])
+                }
             }
         }
 

@@ -267,6 +267,21 @@ extension Browser {
         markDirty()
     }
 
+    /// Opens a link in another Space's Today (with that Space's profile), without leaving this one.
+    func open(_ url: URL, inSpace target: Space) {
+        let tab = makeTab(url: url, in: target)
+        target.today.append(tab)
+        extensions.controller.didOpenTab(tab)
+        showToast("Opened in \(target.name)")
+        markDirty()
+    }
+
+    /// Moves the selected tab to Space `number` (⌃⇧1–9).
+    func moveSelectedTab(toSpaceNumber number: Int) {
+        guard let tab = selectedTab, spaces.indices.contains(number - 1) else { return }
+        move(tab, toSpace: spaces[number - 1])
+    }
+
     /// A copy of the tab right after it, with the same back/forward history.
     func duplicate(_ tab: Tab) {
         let space = self.space

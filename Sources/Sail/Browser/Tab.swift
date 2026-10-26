@@ -158,7 +158,8 @@ final class Tab: NSObject, Identifiable {
     }
 
     private func makeWebView(configuration: WKWebViewConfiguration) {
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = SailWebView(frame: .zero, configuration: configuration)
+        webView.tab = self
         webView.appearance = browser?.siteAppearance
         // Before a page paints (and when scrolling past its edges): the window's color, not white
         // (a white flash before dark pages, in dark mode).
@@ -284,5 +285,31 @@ struct LoadError: Equatable {
         default:
             (title, detail, symbol) = ("Can't open this page", error.localizedDescription, "exclamationmark.triangle")
         }
+    }
+}
+
+/// Adds "Open Link in <Space>" to a link's right-click menu, for every other Space (any profile).
+final class SailWebView: WKWebView {
+    weak var tab: Tab?
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        guard let tab, let browser = tab.browser, let link = tab.hoveredLink.flatMap(URL.init(string:)),
+              let index = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierOpenLinkInNewWindow" })
+        else { return }
+        let others = browser.spaces.filter { space in !space.allTabs.contains { $0 === tab } }
+        for (offset, space) in others.enumerated() {
+            let item = NSMenuItem(title: "Open Link in \(space.name)", action: #selector(openLinkInSpace(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = (link, space.id)
+            item.image = NSImage(systemSymbolName: space.icon, accessibilityDescription: nil)
+            menu.insertItem(item, at: index + 1 + offset)
+        }
+    }
+
+    @objc private func openLinkInSpace(_ item: NSMenuItem) {
+        guard let (link, spaceID) = item.representedObject as? (URL, UUID),
+              let browser = tab?.browser, let space = browser.spaces.first(where: { $0.id == spaceID }) else { return }
+        browser.open(link, inSpace: space)
     }
 }

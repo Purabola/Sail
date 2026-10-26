@@ -1021,7 +1021,19 @@ extension Browser {
                 check(!space.today.contains { $0 === copy } && target.today.last?.url == original.url
                       && target.today.last !== copy, "move tab to another Space (rebuilt with that Space's profile)")
                 if let moved = target.today.last { target.remove(moved) }
-                close(original)
+                let here = space, shown = selectedTab
+                open(URL(string: "https://example.com/elsewhere")!, inSpace: target)
+                check(target.today.last?.url?.path == "/elsewhere" && space === here && selectedTab === shown,
+                      "open link in another Space (stays in this one)")
+                if let opened = target.today.last { target.remove(opened) }
+                let before = target.today.count
+                if let number = spaces.firstIndex(where: { $0 === target }).map({ $0 + 1 }) {
+                    select(original)
+                    moveSelectedTab(toSpaceNumber: number)
+                }
+                check(target.today.count == before + 1 && !space.today.contains { $0 === original },
+                      "⌃⇧number moves the tab to that Space")
+                if let moved = target.today.last { target.remove(moved) }
             }
             // Split view with a tab from another Space (and profile): drawn here, lives there.
             if let otherSpace = spaces.first(where: { $0 !== space && $0.profile !== space.profile }) ?? spaces.first(where: { $0 !== space }) {
