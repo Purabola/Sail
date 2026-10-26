@@ -75,7 +75,7 @@ struct BrowserView: View {
         } else if let webView = browser.selectedTab?.webView {
             WebViewHost(webView: webView, takesFocus: browser.pageMayTakeFocus)
                 .overlay { if let tab = browser.selectedTab { LoadErrorPage(tab: tab) } }
-                .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                .background { PageShadow(opacity: 0.15, radius: 3) }
         } else if browser.selectedTab != nil {
             RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
         } else {
@@ -159,7 +159,8 @@ final class WebViewContainer: NSView {
         wantsLayer = true
         layer?.cornerRadius = Layout.pageCorner
         layer?.cornerCurve = .continuous
-        layer?.masksToBounds = true
+        // SAIL_NO_MASK: square page corners (performance experiment: does clipping cost frames?)
+        layer?.masksToBounds = ProcessInfo.processInfo.environment["SAIL_NO_MASK"] == nil
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor  // behind a page that hasn't painted yet
         NotificationCenter.default.addObserver(self, selector: #selector(otherHolderLeft(_:)),
                                                name: Self.released, object: nil)
@@ -447,7 +448,7 @@ struct SplitContent: View {
             }
         }
         .animation(.easeOut(duration: 0.12), value: browser.hoveredPaneID)
-        .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+        .background { PageShadow(opacity: 0.12, radius: 2) }
         // The pane's buttons (layout, remove from split) stay hidden until the pointer reaches the
         // pane's top-right corner. Tracked from the pointer's position, so nothing covers the page.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { browser.paneWidths[tab.id] = $0 }
@@ -721,5 +722,19 @@ struct CodePill: View {
             .transition(.move(edge: .top).combined(with: .opacity))
             .help(offer.needsAccess ? "System Settings → Privacy & Security → Full Disk Access → turn on Sail" : "")
         }
+    }
+}
+
+/// The page's drop shadow, drawn by a plain rounded shape behind it. A shadow modifier on the page
+/// itself made macOS redraw the shadow from the page's pixels on every frame the page changed
+/// (costly on busy pages and benchmarks); this one is a fixed shape that never changes.
+struct PageShadow: View {
+    let opacity: Double
+    let radius: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
+            .fill(Color(nsColor: .windowBackgroundColor))
+            .shadow(color: .black.opacity(opacity), radius: radius, y: 1)
     }
 }

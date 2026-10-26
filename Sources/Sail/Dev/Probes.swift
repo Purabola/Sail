@@ -217,6 +217,43 @@ extension Browser {
                 exit(0)
             }
         }
+        if env["SAIL_DOM_BENCH"] != nil {
+            // A Speedometer-like DOM workload in an iframe (todo items added, toggled, removed).
+            Task { @MainActor in
+                let tab = open(URL(string: "https://example.com/")!)
+                try? await Task.sleep(for: .seconds(2))
+                tab.webView?.loadHTMLString("<iframe id=f style='width:800px;height:600px'></iframe>", baseURL: URL(string: "https://example.com/bench"))
+                try? await Task.sleep(for: .seconds(1))
+                let js = """
+                const doc = document.getElementById('f').contentDocument;
+                doc.body.innerHTML = '<ul id=list></ul>';
+                const list = doc.getElementById('list');
+                const frame = () => Promise.resolve();
+                const start = performance.now();
+                for (let round = 0; round < 20; round++) {
+                  for (let i = 0; i < 100; i++) {
+                    const li = doc.createElement('li');
+                    li.innerHTML = '<input type=checkbox><label>Item ' + i + '</label><button>x</button>';
+                    list.appendChild(li);
+                    if (i % 10 === 0) await frame();
+                  }
+                  for (const li of list.children) li.querySelector('input').checked = !li.querySelector('input').checked;
+                  list.getBoundingClientRect();
+                  await frame();
+                  list.innerHTML = '';
+                  await frame();
+                }
+                return performance.now() - start;
+                """
+                var times: [Double] = []
+                for _ in 0..<5 {
+                    if let ms = try? await tab.webView?.callAsyncJavaScript(js, contentWorld: .page) as? Double { times.append(ms) }
+                }
+                print("[dombench] ms per run: \(times.map { Int($0) }), median \(Int(times.sorted()[times.count / 2]))")
+                fflush(stdout)
+                exit(0)
+            }
+        }
         if env["SAIL_PORTAL_TEST"] != nil {
             // How far school-portal.example's "Continue with Schoology" popup gets (no sign-in is attempted).
             Task { @MainActor in

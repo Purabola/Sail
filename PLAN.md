@@ -477,3 +477,11 @@ When a page's code field gets focus (`autocomplete="one-time-code"`, a field nam
 - Privacy: read-only SQLite, last 10 minutes only, only a code-shaped number next to words like "code"/"verification" is used, nothing stored, nothing leaves the Mac; a code once filled, copied or dismissed isn't offered again. The pill goes away by itself after a minute (sooner if the code is nearly 10 minutes old), when the page changes, or with Esc or its ✕.
 - Needs **Full Disk Access** for Sail (macOS has no narrower permission for these files); without it the pill says so with an Open Settings button. Settings → "Offer verification codes from Messages and Mail".
 - Self-test (sample texts only, never real messages): extraction (Google G-, bank, Microsoft 3-3, 8 digits; not years or phone numbers), decoding a Messages archived body, filling one field and six boxes.
+
+## 37. Speedometer: Sail's page scripts no longer listen page-wide
+
+Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch switches (`SAIL_NO_MASK`, `SAIL_NO_PAGE_SCRIPTS`, `SAIL_NO_BLOCKER`, `SAIL_NO_INSPECT`): corner clipping and Web Inspector cost nothing, the blocker ~2 points, **Sail's page scripts ~7 points**. Cause: the password/code script listened page-wide (capture) to every click, key, focus and mouse press in every frame, and watched every DOM change; Speedometer fires thousands of these inside frames.
+- The script now checks the page every 1.5 s (then 4 s) with a plain query (no layout) and attaches listeners only to login fields, code fields and their forms; a page-wide click listener only on a formless login page. Pages without login or code fields have no Sail listeners.
+- The page shadow is a fixed shape behind the page instead of a shadow modifier on it (redrawn from the page each frame). Earlier step: 41 → 46.3.
+- Local DOM benchmark (`SAIL_DOM_BENCH`): with scripts 24 ms vs none 23 ms (was 26 vs 23). Password test 17/17.
+- Final: Speedometer 3.1 Sail 53.3 vs Safari 55 (was 41). WebKit's macOS 27 `webView:willSubmitForm:` was tried for native sign-in detection but isn't called for third-party apps yet; removed.

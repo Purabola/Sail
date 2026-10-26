@@ -166,15 +166,19 @@ final class Tab: NSObject, Identifiable {
         webView.alphaValue = 0
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak webView] in webView?.alphaValue = 1 }
         // Right-click → Inspect Element, and Safari's Develop menu. Costs nothing until opened.
-        webView.isInspectable = true
-        WebKitInternals.set(configuration.preferences, "_setDeveloperExtrasEnabled:", true)
+        if ProcessInfo.processInfo.environment["SAIL_NO_INSPECT"] == nil {  // performance experiment switch
+            webView.isInspectable = true
+            WebKitInternals.set(configuration.preferences, "_setDeveloperExtrasEnabled:", true)
+        }
         WebKitInternals.setOffscreenScale(webView, inWindow: false)
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.uiDelegate = delegate
         webView.navigationDelegate = delegate
-        installMediaWatcher(on: webView)
-        installPasswordWatcher(on: webView)
+        if ProcessInfo.processInfo.environment["SAIL_NO_PAGE_SCRIPTS"] == nil {  // benchmark baseline
+            installMediaWatcher(on: webView)
+            installPasswordWatcher(on: webView)
+        }
         self.webView = webView
         observe(webView)
     }

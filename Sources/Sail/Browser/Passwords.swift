@@ -31,17 +31,12 @@ enum Passwords {
           || document.querySelector('input[autocomplete~="username"], input[type=email]');
       };
 
-      // Tell Sail once that this frame has a login form (also for forms added later by the page).
+      // No page-wide listeners: on busy pages (web apps, Speedometer) every click and key went
+      // through them. Instead the page is checked every couple of seconds (a plain query, no
+      // layout) and listeners go only on login and code fields and their forms.
       let announced = false;
-      const announce = () => {
-        if (announced) return;
-        if (passwordFields().length || document.querySelector('input[autocomplete~="username"]')) {
-          announced = true;
-          post({ type: 'form' });
-        }
-      };
-      announce();
-      new MutationObserver(announce).observe(document.documentElement, { childList: true, subtree: true });
+      const seen = new WeakSet();
+      const once = (el) => { if (!el || seen.has(el)) return false; seen.add(el); return true; };
 
       // Set a value the way typing would, so the page's own scripts notice it.
       const setValue = (field, value) => {
@@ -68,6 +63,9 @@ enum Passwords {
       // Verification code fields: one marked for one-time codes, one named like a code, or a row
       // of single-character boxes. Focusing one asks Sail to look for a code in Messages and Mail.
       const codeWords = /(one.?time|otp|verif|2fa|mfa|two.?factor|security.?code|auth.*code|passcode|sms.?code|^code$|[-_]code|code[-_])/i;
+      const codeHints = 'input[autocomplete*="one-time-code"], input[maxlength="1"], input[name*="code" i], input[id*="code" i], ' +
+        'input[name*="otp" i], input[id*="otp" i], input[name*="verif" i], input[id*="verif" i], input[placeholder*="code" i], ' +
+        'input[aria-label*="code" i], input[name*="2fa" i], input[id*="2fa" i], input[name*="mfa" i], input[id*="mfa" i]';
       const isCodeField = (el) => {
         if (!(el instanceof HTMLInputElement) || !['text', 'tel', 'number', ''].includes((el.getAttribute('type') || '').toLowerCase())) return false;
         if ((el.getAttribute('autocomplete') || '').includes('one-time-code')) return true;
@@ -79,11 +77,12 @@ enum Passwords {
         const scope = el.form || el.parentElement?.parentElement || document;
         return [...scope.querySelectorAll('input')].filter(i => i.maxLength === 1 && visible(i));
       };
-      document.addEventListener('focusin', (e) => { if (isCodeField(e.target)) { lastCodeField = e.target; post({ type: 'code' }); } }, true);
       let lastCodeField = null;
       window.__sailFillCode = (code) => {
-        const field = lastCodeField && lastCodeField.isConnected ? lastCodeField
-          : [...document.querySelectorAll('input')].find(isCodeField);
+        const active = document.activeElement;
+        const field = (active && isCodeField(active)) ? active
+          : lastCodeField && lastCodeField.isConnected ? lastCodeField
+          : [...document.querySelectorAll(codeHints)].find(isCodeField);
         if (!field) return false;
         const boxes = field.maxLength === 1 ? singleBoxes(field) : [];
         if (boxes.length >= code.length) {
@@ -95,15 +94,6 @@ enum Passwords {
         return true;
       };
 
-      // Clicking into a login field asks Sail for the account menu (shown only with 2+ accounts).
-      document.addEventListener('mousedown', (e) => {
-        const field = e.target;
-        if (!(field instanceof HTMLInputElement)) return;
-        const password = passwordFields()[0];
-        if (field.type === 'password' || (password && field === usernameFor(password))
-            || field.getAttribute('autocomplete') === 'username') post({ type: 'pick' });
-      }, true);
-
       // Report a sign-in: form submit, a click on a form's button, or Enter in a password field.
       const report = (form) => {
         const candidates = form ? [...form.querySelectorAll('input[type=password]')] : passwordFields();
@@ -112,14 +102,59 @@ enum Passwords {
         const username = usernameFor(password);
         post({ type: 'submit', username: username ? username.value : '', password: password.value });
       };
-      document.addEventListener('submit', (e) => report(e.target), true);
-      document.addEventListener('click', (e) => {
-        const button = e.target.closest && e.target.closest('button, input[type=submit]');
-        if (button) report(button.form || button.closest('form'));
-      }, true);
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && e.target && e.target.type === 'password') report(e.target.form);
-      }, true);
+      const pick = () => post({ type: 'pick' });
+      let documentClicks = false;
+      const watchLoginField = (field) => {
+        if (!once(field)) return;
+        // Clicking into a login field asks Sail for the account menu (shown only with 2+ accounts).
+        field.addEventListener('mousedown', pick);
+        if (field.type === 'password') {
+          field.addEventListener('keydown', (e) => { if (e.key === 'Enter') report(field.form); });
+        }
+        const form = field.form;
+        if (form && once(form)) {
+          form.addEventListener('submit', () => report(form), true);
+          form.addEventListener('click', (e) => {
+            const button = e.target.closest && e.target.closest('button, input[type=submit]');
+            if (button) report(form);
+          }, true);
+        } else if (!form && !documentClicks) {
+          // A login without a <form> (some single-page apps): only then watch buttons page-wide.
+          documentClicks = true;
+          document.addEventListener('click', (e) => {
+            const button = e.target.closest && e.target.closest('button, input[type=submit], [role=button]');
+            if (button) report(button.closest('form'));
+          }, true);
+        }
+      };
+
+      const scan = () => {
+        const passwords = document.querySelectorAll('input[type=password]');
+        const named = document.querySelector('input[autocomplete~="username"]');
+        if (passwords.length || named) {
+          const shown = [...passwords].filter(visible);
+          if (!announced && (shown.length || named)) {
+            announced = true;
+            post({ type: 'form' });
+          }
+          for (const field of shown) { watchLoginField(field); watchLoginField(usernameFor(field)); }
+          watchLoginField(named);
+        }
+        for (const field of document.querySelectorAll(codeHints)) {
+          if (seen.has(field) || !isCodeField(field)) continue;
+          once(field);
+          field.addEventListener('focus', () => { lastCodeField = field; post({ type: 'code' }); });
+          if (document.activeElement === field) { lastCodeField = field; post({ type: 'code' }); }
+        }
+      };
+      // Often at first (pages draw their forms late), then every few seconds.
+      let checks = 0;
+      const tick = () => {
+        scan();
+        checks += 1;
+        setTimeout(tick, checks < 20 ? 1500 : 4000);
+      };
+      tick();
     })();
     """, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient)
 
