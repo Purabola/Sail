@@ -105,6 +105,8 @@ final class ContentBlocker {
         if (objc_getAssociatedObject(controller, &Self.appliedKey) as? String) == wanted { return }
         controller.removeAllContentRuleLists()
         if wanted != "off" { ruleLists.forEach(controller.add) }
+        let hadYouTube = (objc_getAssociatedObject(controller, &Self.appliedKey) as? String).map { $0 != "off" } ?? false
+        if wanted == "off" { YouTubeAds.remove(from: controller) } else if !hadYouTube { YouTubeAds.install(on: controller) }
         objc_setAssociatedObject(controller, &Self.appliedKey, wanted, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 

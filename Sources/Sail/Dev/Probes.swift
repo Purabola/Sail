@@ -21,6 +21,7 @@ import PDFKit
 //   SAIL_COOKIE_TEST=<port> a cookie set in one tab is sent by a new tab's first load (SAIL_COOKIE_HOST=lvh.me:
 //                          across an apex → www redirect); SAIL_TEST_STORE_ID=<uuid> uses an on-disk store
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
+//                          (SAIL_EVAL_URL=<url> opens that page first)
 //   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid, =split-columns / =split-rows: two panes; =find: find bar;
 //                          =<text>: ⌘T with text). Add SAIL_DARK=1 for dark mode.
 
@@ -361,6 +362,7 @@ extension Browser {
             runAdBlockProbe()
         }
         if let script = env["SAIL_EVAL"] {
+            if let url = env["SAIL_EVAL_URL"].flatMap(URL.init(string:)) { open(url) }
             runEvalProbe(script)
         }
     }
