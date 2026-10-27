@@ -97,6 +97,8 @@ struct TabRecord: Codable {
     var lastActive: Date
     /// WebKit's saved back/forward history and scroll position, so a sleeping tab wakes where it was.
     var interactionState: Data?
+    /// Muted by the user; stays muted after closing and reopening, and after relaunch.
+    var muted: Bool?
 }
 
 /// A tab that was archived (auto-archive or "Clear"). Kept 30 days in `archive.json`.

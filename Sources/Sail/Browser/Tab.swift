@@ -85,6 +85,7 @@ final class Tab: NSObject, Identifiable {
         pinnedURL = record.pinnedURL
         lastActive = record.lastActive
         savedState = record.interactionState
+        isMuted = record.muted ?? false
         self.browser = browser
         self.makeConfiguration = makeConfiguration
         super.init()
@@ -115,7 +116,7 @@ final class Tab: NSObject, Identifiable {
 
     var record: TabRecord {
         TabRecord(id: id, url: url, title: title, customTitle: customTitle, pinnedURL: pinnedURL,
-                  lastActive: lastActive, interactionState: currentState)
+                  lastActive: lastActive, interactionState: currentState, muted: isMuted ? true : nil)
     }
 
     /// The live page's history/scroll if awake, otherwise what was saved when it fell asleep.
@@ -160,6 +161,7 @@ final class Tab: NSObject, Identifiable {
     private func makeWebView(configuration: WKWebViewConfiguration) {
         let webView = SailWebView(frame: .zero, configuration: configuration)
         webView.tab = self
+        if isMuted { WebKitInternals.set(webView, "_setPageMuted:", UInt(1)) }
         webView.appearance = browser?.siteAppearance
         // Before a page paints (and when scrolling past its edges): the window's color, not white
         // (a white flash before dark pages, in dark mode).

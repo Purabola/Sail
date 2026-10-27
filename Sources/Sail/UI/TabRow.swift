@@ -81,9 +81,10 @@ struct TabRow: View {
             if tab.isPlayingVideo && isHovering {
                 RowButton(symbol: "pip.enter", help: "Picture in Picture") { tab.pictureInPicture(true) }
             }
-            // Speaker on tabs that make sound (always visible, like Arc); click to mute.
-            if tab.isAudible || tab.isMuted {
-                RowButton(symbol: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+            // Speaker on tabs that make sound or are muted (always visible, like Arc), and on hover
+            // for any other tab, so a game can be muted before it makes a sound; click to mute.
+            if tab.isAudible || tab.isMuted || isHovering {
+                RowButton(symbol: tab.isMuted ? "speaker.slash.fill" : tab.isAudible ? "speaker.wave.2.fill" : "speaker.wave.2",
                           help: tab.isMuted ? "Unmute tab" : "Mute tab") { tab.setMuted(!tab.isMuted) }
             }
             if tab.isAwayFromPinnedURL && (isHovering || isSelected) {
@@ -153,9 +154,7 @@ struct TabRow: View {
                   (browser.currentSplit?.tabIDs.count ?? 1) < Browser.maxPanes {
             Button("Add to Split View") { browser.addToSplit(tab, alongside: current) }
         }
-        if tab.isAudible || tab.isMuted {
-            Button(tab.isMuted ? "Unmute Tab" : "Mute Tab") { tab.setMuted(!tab.isMuted) }
-        }
+        Button(tab.isMuted ? "Unmute Tab" : "Mute Tab") { tab.setMuted(!tab.isMuted) }
         if tab.isPlayingVideo {
             Button("Picture in Picture") { tab.pictureInPicture(true) }
         }

@@ -888,6 +888,10 @@ extension Browser {
             videoTab.setMuted(true)
             try? await Task.sleep(for: .seconds(1))
             check(videoTab.isMuted && !videoTab.isAudible, "mute tab")
+            check(videoTab.webView.flatMap { WebKitInternals.get($0, "_mediaMutedState") } == true,
+                  "mute covers the whole page (Web Audio too)")
+            let unmuteCheck = makeTab(record: videoTab.record, in: space)
+            check(videoTab.record.muted == true && unmuteCheck.isMuted, "a muted tab is still muted when reopened")
             videoTab.setMuted(false)
             try? await Task.sleep(for: .seconds(1))
             check(!videoTab.isMuted && videoTab.isAudible, "unmute tab")

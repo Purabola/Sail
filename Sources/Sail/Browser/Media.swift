@@ -27,6 +27,13 @@ enum WebKitInternals {
         set(webView, "_setOverrideDeviceScaleFactor:", inWindow ? 0 : sharpest)
     }
 
+    static func set(_ object: NSObject, _ setter: String, _ value: UInt) {
+        typealias Setter = @convention(c) (AnyObject, Selector, UInt) -> Void
+        let selector = Selector((setter))
+        guard let method = class_getInstanceMethod(type(of: object), selector) else { return }
+        unsafeBitCast(method_getImplementation(method), to: Setter.self)(object, selector, value)
+    }
+
     static func get(_ object: NSObject, _ getter: String) -> Bool? {
         typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
         let selector = Selector((getter))
@@ -218,8 +225,13 @@ extension Tab {
                                      in: nil, in: .defaultClient)
     }
 
+    /// Mutes everything the page plays, Web Audio too (games), with WebKit's page mute as in
+    /// Safari (_WKMediaAudioMuted = 1). The script also mutes media elements, so the speaker icon
+    /// knows the tab is quiet.
     func setMuted(_ muted: Bool) {
+        if isMuted != muted { browser?.markDirty() }
         isMuted = muted
+        if let webView { WebKitInternals.set(webView, "_setPageMuted:", UInt(muted ? 1 : 0)) }
         webView?.callAsyncJavaScript("window.__sailSetMuted && window.__sailSetMuted(m)", arguments: ["m": muted],
                                      in: nil, in: .defaultClient)
     }
