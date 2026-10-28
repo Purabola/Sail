@@ -20,6 +20,7 @@ import PDFKit
 //   SAIL_PRINT_TEST=<dir>  Export as PDF (pages, text) and window.print() reaching Sail
 //   SAIL_COOKIE_TEST=<port> a cookie set in one tab is sent by a new tab's first load (SAIL_COOKIE_HOST=lvh.me:
 //                          across an apex → www redirect); SAIL_TEST_STORE_ID=<uuid> uses an on-disk store
+//   SAIL_MAIL_CHECK=1      counts only: recent Mail messages, summaries, message files found, codes found
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //                          (SAIL_EVAL_URL=<url> opens that page first)
 //   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid, =split-columns / =split-rows: two panes; =find: find bar;
@@ -360,6 +361,10 @@ extension Browser {
         }
         if env["SAIL_PROBE"] != nil {
             runAdBlockProbe()
+        }
+        if env["SAIL_MAIL_CHECK"] != nil {
+            // Counts only, never subjects, senders or codes: whether Sail can see recent mail.
+            Task.detached { print("[mailcheck] \(OneTimeCodes.mailCounts())"); fflush(stdout) }
         }
         if let script = env["SAIL_EVAL"] {
             if let url = env["SAIL_EVAL_URL"].flatMap(URL.init(string:)) { open(url) }
@@ -971,6 +976,17 @@ extension Browser {
             check(wrong.isEmpty, "verification code extraction (\(wrong.joined(separator: "; ")))")
             let archived = NSArchiver.archivedData(withRootObject: NSAttributedString(string: "Your Instagram code is 664 021"))
             check(OneTimeCodes.textInAttributedBody(archived) == "Your Instagram code is 664 021", "reads a text from a Messages-style archived body")
+            // A made-up Mail message file: multipart, the code only in quoted-printable HTML.
+            let emlx = FileManager.default.temporaryDirectory.appendingPathComponent("sail-test-\(UUID()).emlx")
+            let message = """
+                Subject: Your account\r\nContent-Type: multipart/alternative; boundary="b1"\r\n\r\n--b1\r\n\
+                Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n\
+                <html><style>.x{color:red}</style><p>Your verification code is</p><p style=3D"font-size:2=\r\n4px">482913</p></html>\r\n--b1--\r\n
+                """
+            try? "\(message.utf8.count)\n\(message)".write(to: emlx, atomically: true, encoding: .utf8)
+            let body = OneTimeCodes.bodyText(ofMessageAt: emlx.path)
+            check(body.flatMap { OneTimeCodes.extract($0, near: 60) } == "482913", "finds a code in an email's body (got \(body.flatMap { OneTimeCodes.extract($0, near: 60) } ?? "nil"))")
+            try? FileManager.default.removeItem(at: emlx)
             // Filling: one field, and six single-digit boxes.
             let codePage = open(URL(string: "https://example.com/code")!)
             try? await Task.sleep(for: .seconds(2))

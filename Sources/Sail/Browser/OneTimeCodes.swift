@@ -29,7 +29,8 @@ enum OneTimeCodes {
         pattern: #"(?<![\w/.:-])(?:G-)?(\d{3}[- ]\d{3}|\d{4,8})(?![\w/:-]|\.\d)"#)
 
     /// The verification code in a message, or nil when there isn't one.
-    static func extract(_ text: String) -> String? {
+    /// `near`: how many characters from a keyword the code may be (email bodies are long).
+    static func extract(_ text: String, near: Int = .max) -> String? {
         let range = NSRange(text.startIndex..., in: text)
         let keywordMatches = keywords.matches(in: text, range: range)
         guard !keywordMatches.isEmpty else { return nil }
@@ -39,6 +40,7 @@ enum OneTimeCodes {
             // Skip years and the like next to a date.
             if digits.count == 4, let year = Int(digits), (1900...2100).contains(year) { return nil }
             let distance = keywordMatches.map { abs($0.range.location - match.range.location) }.min() ?? .max
+            if distance > near { return nil }
             return (String(digits), distance)
         }
         // Six digits is by far the most common; otherwise the one closest to a keyword.
@@ -85,27 +87,146 @@ enum OneTimeCodes {
         }
     }
 
-    /// Apple Mail's index (~/Library/Mail/V*/MailData/Envelope Index): subjects and the short
-    /// summaries Mail keeps, so mail bodies aren't read.
+    /// Apple Mail's index (~/Library/Mail/V*/MailData/Envelope Index): subject and Mail's short
+    /// summary first; most code emails only have the code in the body (and Mail often hasn't
+    /// written a summary yet), so then the message file itself, for these few recent messages.
     private static func mail(since: Date) -> Result<[Found], ProblemError> {
         let base = NSHomeDirectory() + "/Library/Mail"
         guard let versions = try? FileManager.default.contentsOfDirectory(atPath: base) else { return .failure(ProblemError()) }
         guard let version = versions.filter({ $0.hasPrefix("V") }).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }).last
         else { return .success([]) }  // Mail never set up
-        let path = "\(base)/\(version)/MailData/Envelope Index"
+        let root = "\(base)/\(version)"
         let sql = """
-            SELECT s.subject, su.summary, m.date_received, a.address FROM messages m
+            SELECT s.subject, su.summary, m.date_received, a.address, m.ROWID, mb.url FROM messages m
             LEFT JOIN subjects s ON m.subject = s.ROWID
             LEFT JOIN summaries su ON m.summary = su.ROWID
             LEFT JOIN addresses a ON m.sender = a.ROWID
+            LEFT JOIN mailboxes mb ON m.mailbox = mb.ROWID
             WHERE m.date_received > ? ORDER BY m.date_received DESC LIMIT 30
             """
-        return query(path, sql, bind: Int64(since.timeIntervalSince1970)) { row in
+        return query("\(root)/MailData/Envelope Index", sql, bind: Int64(since.timeIntervalSince1970)) { row in
             let subject = row.text(0) ?? ""
-            guard let code = extract(subject) ?? extract(subject + "\n" + (row.text(1) ?? "")) else { return nil }
+            let code = extract(subject) ?? extract(subject + "\n" + (row.text(1) ?? ""))
+                ?? row.text(5).flatMap { messageFile(root: root, mailbox: $0, id: row.int(4)) }
+                    .flatMap { bodyText(ofMessageAt: $0) }.flatMap { extract(subject + "\n" + $0, near: 60) }
+            guard let code else { return nil }
             return Found(code: code, source: "Mail", from: row.text(3) ?? subject,
                          date: Date(timeIntervalSince1970: Double(row.int(2))))
         }
+    }
+
+    /// For SAIL_MAIL_CHECK: how much of the last day's mail Sail can read, as counts only.
+    static func mailCounts() -> String {
+        let base = NSHomeDirectory() + "/Library/Mail"
+        guard let versions = try? FileManager.default.contentsOfDirectory(atPath: base) else { return "no access to ~/Library/Mail" }
+        guard let version = versions.filter({ $0.hasPrefix("V") }).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }).last
+        else { return "Mail not set up" }
+        let root = "\(base)/\(version)"
+        var rows = 0, summaries = 0, files = 0, bodies = 0, codes = 0
+        var schemes: [String: Int] = [:]
+        let sql = """
+            SELECT su.summary, m.ROWID, mb.url, s.subject FROM messages m
+            LEFT JOIN summaries su ON m.summary = su.ROWID LEFT JOIN mailboxes mb ON m.mailbox = mb.ROWID
+            LEFT JOIN subjects s ON m.subject = s.ROWID
+            WHERE m.date_received > ? ORDER BY m.date_received DESC LIMIT 200
+            """
+        let result = query("\(root)/MailData/Envelope Index", sql, bind: Int64(Date.now.timeIntervalSince1970 - 86_400)) { row in
+            rows += 1
+            if row.text(0)?.isEmpty == false { summaries += 1 }
+            let box = row.text(2) ?? ""
+            schemes[URL(string: box)?.scheme ?? "none", default: 0] += 1
+            if let path = messageFile(root: root, mailbox: box, id: row.int(1)) {
+                files += 1
+                if let text = bodyText(ofMessageAt: path) {
+                    bodies += 1
+                    if extract((row.text(3) ?? "") + "\n" + text, near: 60) != nil { codes += 1 }
+                }
+            }
+            return nil
+        }
+        if case .failure = result { return "\(version): Envelope Index not readable" }
+        return "\(version): \(rows) messages in the last day, \(summaries) with a summary, \(files) message files found, \(bodies) bodies read, \(codes) with a code; mailboxes \(schemes)"
+    }
+
+    /// Where Mail keeps a message: <account>/<mailbox>.mbox/<id>/Data/<thousands digits, reversed>/
+    /// Messages/<rowid>.emlx (".partial.emlx" when attachments weren't downloaded).
+    static func messageFile(root: String, mailbox: String, id: Int64) -> String? {
+        guard let url = URL(string: mailbox), let account = url.host() else { return nil }
+        let boxes = url.path().split(separator: "/").map { ($0.removingPercentEncoding ?? String($0)) + ".mbox" }
+        guard !boxes.isEmpty else { return nil }
+        let mbox = "\(root)/\(account)/" + boxes.joined(separator: "/")
+        let digits = String(id / 1000).reversed().map(String.init)
+        let folder = (["Data"] + (id >= 1000 ? digits : []) + ["Messages"]).joined(separator: "/")
+        let inner = (try? FileManager.default.contentsOfDirectory(atPath: mbox)) ?? []
+        for store in inner where !store.hasPrefix(".") {
+            for name in ["\(id).emlx", "\(id).partial.emlx"] {
+                let path = "\(mbox)/\(store)/\(folder)/\(name)"
+                if FileManager.default.isReadableFile(atPath: path) { return path }
+            }
+        }
+        return nil
+    }
+
+    /// The readable text of a message file: the plain-text part (or the HTML one with tags
+    /// removed), decoded. Good enough to find a code; not a full MIME parser.
+    static func bodyText(ofMessageAt path: String) -> String? {
+        guard let data = FileManager.default.contents(atPath: path), data.count < 2_000_000 else { return nil }
+        var raw = String(decoding: data, as: UTF8.self)
+        if let newline = raw.firstIndex(of: "\n"), Int(raw[..<newline].trimmingCharacters(in: .whitespaces)) != nil {
+            raw = String(raw[raw.index(after: newline)...])  // the .emlx byte-count line
+        }
+        return text(ofPart: raw.replacingOccurrences(of: "\r\n", with: "\n"))
+    }
+
+    private static func text(ofPart part: String) -> String? {
+        guard let split = part.range(of: "\n\n") else { return nil }
+        let headers = part[..<split.lowerBound].replacingOccurrences(of: "\n[ \t]+", with: " ", options: .regularExpression)
+        let body = String(part[split.upperBound...])
+        func header(_ name: String) -> String {
+            headers.split(separator: "\n").first { $0.lowercased().hasPrefix(name + ":") }
+                .map { String($0.dropFirst(name.count + 1)).trimmingCharacters(in: .whitespaces) } ?? ""
+        }
+        let type = header("content-type").lowercased()
+        if type.hasPrefix("multipart/"),
+           let match = header("content-type").range(of: #"boundary="?([^";]+)"?"#, options: .regularExpression) {
+            let boundary = header("content-type")[match].replacingOccurrences(of: #"^boundary="?|"$"#, with: "", options: .regularExpression)
+            let parts = body.components(separatedBy: "--" + boundary).dropFirst()
+            let texts = parts.compactMap { text(ofPart: $0.trimmingCharacters(in: .init(charactersIn: "\n"))) }
+            return texts.first { !$0.isEmpty }
+        }
+        guard type.isEmpty || type.hasPrefix("text/") else { return nil }
+        var decoded = body
+        switch header("content-transfer-encoding").lowercased() {
+        case "base64":
+            decoded = Data(base64Encoded: body.filter { !$0.isWhitespace }).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        case "quoted-printable":
+            decoded = quotedPrintable(body)
+        default: break
+        }
+        if type.hasPrefix("text/html") {
+            decoded = decoded
+                .replacingOccurrences(of: #"(?is)<(style|script)[^>]*>.*?</\1>"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "&nbsp;", with: " ")
+        }
+        return decoded.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    }
+
+    private static func quotedPrintable(_ text: String) -> String {
+        var bytes: [UInt8] = []
+        let source = Array(text.replacingOccurrences(of: "=\n", with: "").utf8)
+        var i = 0
+        while i < source.count {
+            if source[i] == UInt8(ascii: "="), i + 2 < source.count,
+               let value = UInt8(String(decoding: source[(i + 1)...(i + 2)], as: UTF8.self), radix: 16) {
+                bytes.append(value)
+                i += 3
+            } else {
+                bytes.append(source[i])
+                i += 1
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     /// The text inside a Messages `attributedBody` (an archived NSAttributedString): the bytes
