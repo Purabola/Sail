@@ -102,18 +102,23 @@ final class Space: Identifiable {
     var colorHex: String
     var profile: Profile
     var archiveAfter: ArchiveInterval
+    /// Keep a Start Focus card at the bottom of the sidebar while no focus is running.
+    var showsFocusStart: Bool
     var pinned: [PinnedNode] = []
     var today: [Tab] = []
     var selectedTabID: Tab.ID?
     var splits: [SplitGroup] = []
 
-    init(id: UUID, name: String, icon: String, colorHex: String, profile: Profile, archiveAfter: ArchiveInterval) {
+    init(id: UUID, name: String, icon: String, colorHex: String, profile: Profile, archiveAfter: ArchiveInterval,
+         showsFocusStart: Bool? = nil) {
         self.id = id
         self.name = name
         self.icon = SpaceSymbol.from(icon)
         self.colorHex = colorHex
         self.profile = profile
         self.archiveAfter = archiveAfter
+        // Unset (new, or saved before the option): on for a Space called School.
+        self.showsFocusStart = showsFocusStart ?? name.localizedCaseInsensitiveContains("school")
     }
 
     var color: Color { Color(hex: colorHex) }

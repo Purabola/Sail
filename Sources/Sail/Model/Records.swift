@@ -28,6 +28,8 @@ struct SpaceRecord: Codable {
     var selectedTabID: UUID?
     /// Split views in this Space (optional so older save files still load).
     var splits: [SplitRecord]?
+    /// Optional so older save files still load (and pick the default).
+    var showsFocusStart: Bool?
 }
 
 struct SplitRecord: Codable {

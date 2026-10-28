@@ -119,6 +119,17 @@ extension Browser {
             render("card-summary", width: 234, background: .sidebar) { sidebar(234) }
             focusSummary = nil
 
+            // Nothing running, in a Space that keeps Start Focus in the sidebar.
+            let showedStart = space.showsFocusStart
+            space.showsFocusStart = true
+            settings.focusLastTask = "Chemistry lab report"
+            settings.focusLastIcon = "flask"
+            render("card-start", width: 234, background: .sidebar) { sidebar(234) }
+            render("card-start-narrow", width: 184, background: .sidebar) { sidebar(184) }
+            settings.focusLastTask = ""
+            render("card-start-blank", width: 234, background: .sidebar) { sidebar(234) }
+            space.showsFocusStart = showedStart
+
             print("[focus-render] wrote \(written.count) images to \(folder.path)")
             for name in written { print("[focus-render]   \(name)") }
             fflush(stdout)
@@ -160,6 +171,21 @@ extension Browser {
         var offset: TimeInterval = 0
         focusClock = { Date.now.addingTimeInterval(offset) }
         func minutes(_ m: Double) -> TimeInterval { m * 60 }
+
+        // Start Focus in the sidebar: on by default only for a Space called School, and saved.
+        do {
+            let school = Space(id: UUID(), name: "10th grade school", icon: "book", colorHex: "#5856D6",
+                               profile: space.profile, archiveAfter: .never)
+            let fun = Space(id: UUID(), name: "Fun", icon: "gamecontroller", colorHex: "#5856D6",
+                            profile: space.profile, archiveAfter: .never)
+            check(school.showsFocusStart && !fun.showsFocusStart,
+                  "Start Focus card: on for a School Space, off for others by default")
+            let hadStart = space.showsFocusStart
+            space.showsFocusStart = !hadStart
+            let saved = snapshot().spaces.first { $0.id == space.id }?.showsFocusStart
+            space.showsFocusStart = hadStart
+            check(saved == !hadStart, "Start Focus card setting is saved with the Space")
+        }
 
         // The plan, worked out from dates.
         do {

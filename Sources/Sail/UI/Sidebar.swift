@@ -33,6 +33,7 @@ struct Sidebar: View {
         }
         .animation(FocusStyle.spring, value: browser.focus?.id)
         .animation(FocusStyle.spring, value: browser.focusSummary?.id)
+        .animation(FocusStyle.spring, value: browser.space.showsFocusStart)
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
         .background {

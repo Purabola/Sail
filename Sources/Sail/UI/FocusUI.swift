@@ -78,6 +78,64 @@ struct FocusSidebarCard: View {
         } else if let entry = browser.focusSummary {
             FocusSummaryCard(entry: entry)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if browser.space.showsFocusStart {
+            FocusStartCard()
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
+/// No focus running, in a Space that keeps one handy: last time's task, and Start, which opens
+/// the setup sheet filled in the same way.
+struct FocusStartCard: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let hue = FocusStyle.hue(for: browser.settings.focusLastIcon)
+        Button { browser.openFocusSetup() } label: {
+            // A narrow sidebar keeps room for the task: just the play button.
+            ViewThatFits(in: .horizontal) {
+                row(hue: hue, titled: true)
+                row(hue: hue, titled: false)
+            }
+            .padding(10)
+            .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(FocusPressStyle())
+        .help(browser.help("Start Focus", .startFocus))
+        .accessibilityLabel("Start Focus")
+    }
+
+    private func row(hue: FocusStyle.Hue, titled: Bool) -> some View {
+        let task = browser.settings.focusLastTask
+        return HStack(spacing: 9) {
+            Image(systemName: browser.settings.focusLastIcon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(hue.accent(scheme))
+                .frame(width: 30, height: 30)
+                .background(FocusStyle.onTint(scheme), in: Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(task.isEmpty ? "Start a focus" : task)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                Text(FocusStyle.length(minutes: browser.settings.focusMinutes))
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            // Asks for 100 pt for the task, so a long one doesn't force the short button.
+            .frame(minWidth: 0, idealWidth: 100, maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
+                if titled { Text("Start").font(.system(size: 12, weight: .semibold, design: .rounded)) }
+            }
+            .foregroundStyle(hue.onAccent(scheme))
+            .padding(.horizontal, titled ? 10 : 0)
+            .frame(width: titled ? nil : 26, height: 26)
+            .background(hue.accent(scheme), in: Capsule())
+            .fixedSize()
         }
     }
 }

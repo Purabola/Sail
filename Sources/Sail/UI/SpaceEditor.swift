@@ -90,6 +90,13 @@ struct SpaceEditor: View {
                     .foregroundStyle(.secondary)
             }
 
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Show Start Focus in the sidebar", isOn: $space.showsFocusStart)
+                Text("A running focus always shows, in every Space.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             HStack {
                 Button("Delete Space…", role: .destructive) {
                     browser.confirmDeleteSpace(space)

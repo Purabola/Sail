@@ -571,7 +571,8 @@ final class Browser {
                             profileID: space.profile.id, archiveAfter: space.archiveAfter,
                             pinned: space.pinned.map(Self.record(for:)), today: space.today.map(\.record),
                             selectedTabID: space.selectedTabID,
-                            splits: space.splits.map { SplitRecord(id: $0.id, tabIDs: $0.tabIDs, layout: $0.layout) })
+                            splits: space.splits.map { SplitRecord(id: $0.id, tabIDs: $0.tabIDs, layout: $0.layout) },
+                            showsFocusStart: space.showsFocusStart)
             },
             currentSpaceID: currentSpaceID,
             settings: settings)
@@ -593,7 +594,8 @@ final class Browser {
         spaces = state.spaces.compactMap { record in
             guard let profile = profiles.first(where: { $0.id == record.profileID }) ?? profiles.first else { return nil }
             let space = Space(id: record.id, name: record.name, icon: record.icon, colorHex: record.colorHex,
-                              profile: profile, archiveAfter: record.archiveAfter)
+                              profile: profile, archiveAfter: record.archiveAfter,
+                              showsFocusStart: record.showsFocusStart)
             space.pinned = record.pinned.map { node(from: $0, in: space) }
             space.today = record.today.map { makeTab(record: $0, in: space) }
             space.selectedTabID = record.selectedTabID
