@@ -151,6 +151,15 @@ final class Browser {
     var splitPick: Tab?
     @ObservationIgnored let extensions: ExtensionManager
     @ObservationIgnored private(set) var hibernator: Hibernator!
+    /// A window to open ("screen-time"), for code without a view's `openWindow`. BrowserView opens it.
+    var windowToOpen: String?
+    /// The Screen Time window: the day shown ("2026-10-28"; nil = today), and every site or the top 8.
+    var screenTimeDay: String?
+    var screenTimeAllSites = false
+    /// Bumped when Screen Time is cleared or replaced, so an open window redraws at once.
+    var screenTimeRevision = 0
+    /// Active time per day, site and Space (Window › Screen Time).
+    @ObservationIgnored private(set) var screenTime: ScreenTimeTracker!
 
     // Focus (see Browser+Focus.swift).
     /// The focus running now, if any. Saved in focus.json the moment it changes.
@@ -202,6 +211,9 @@ final class Browser {
         extensions = ExtensionManager(folder: store.directory.appendingPathComponent("Extensions", isDirectory: true))
         extensions.attach(to: self)
         restore(state)
+        // Before restoring the focus: one that ended while Sail was closed gets its summary.
+        screenTime = ScreenTimeTracker(browser: self, log: isBenchmark ? ScreenTimeLog() : store.loadScreenTime())
+        if isBenchmark { screenTime.savesToDisk = false }
         // Before any tab wakes, so a restored tab on a resting site never loads.
         if !isBenchmark { restoreFocus(env) }
         hibernator = Hibernator(browser: self)
@@ -212,6 +224,7 @@ final class Browser {
         commandModel.keywords = { [unowned self] in settings.keywords }
         DispatchQueue.main.async { [weak self] in
             self?.applyAppearance()  // NSApp exists by then
+            self?.screenTime.start()
             // One browser window: no "Show Tab Bar" / "+" making a second window that would fight
             // the first over the same pages.
             NSWindow.allowsAutomaticWindowTabbing = false
@@ -303,6 +316,7 @@ final class Browser {
             }
             focusPage()
         }
+        screenTime?.update()
         markDirty()
     }
 
@@ -420,6 +434,7 @@ final class Browser {
             visibleTabs.filter(\.isPlayingVideo).forEach { $0.pictureInPicture(false) }
             extensions.controller.didActivateTab(tab, previousActiveTab: previous)
         }
+        screenTime?.update()
         markDirty()
     }
 

@@ -72,6 +72,7 @@ extension Browser {
 
     func startFocus(_ draft: FocusDraft) {
         guard focus == nil else { return }
+        screenTime?.update()  // time until now is before the focus, not in it
         let session = draft.session(start: focusClock())
         // The next focus starts the same way.
         settings.focusMinutes = session.focusMinutes
@@ -163,7 +164,8 @@ extension Browser {
     /// Logs a finished focus, shows its summary, and opens every resting site again.
     private func finishFocus(_ session: FocusSession, announce: Bool) {
         let now = focusClock()
-        let entry = FocusLog.entry(for: session, at: min(now, session.end()))
+        var entry = FocusLog.entry(for: session, at: min(now, session.end()))
+        entry.screenTime = screenTime?.takeFocusSummary(for: session, end: entry.end)
         focusLog.append(entry)
         if focusLog.count > FocusLog.limit { focusLog.removeFirst(focusLog.count - FocusLog.limit) }
         store.saveFocusLog(focusLog)

@@ -107,6 +107,7 @@ final class Tab: NSObject, Identifiable {
             self?.browser?.applyZoom(to: webView)
             self?.resetMedia()
             self?.resetLogins()
+            if let self, self.browser?.visibleTabs.contains(where: { $0 === self }) == true { self.browser?.screenTime?.update() }
         }
         delegate.didFinish = { [weak self] _ in
             guard let self else { return }

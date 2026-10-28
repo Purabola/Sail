@@ -64,13 +64,20 @@ PLIST
 #   the identity stays the same across rebuilds, so keychain approvals stick.
 # - Without it, an ad-hoc signature is used: it changes on every build, so macOS asks again.
 SIGN_ID="Sail Local Signing"
-xattr -cr "$APP"  # codesign rejects Finder metadata/extended attributes
 if security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
-    codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" --timestamp=none "$APP"
+    IDENTITY="$SIGN_ID"
 else
     echo "Note: '$SIGN_ID' certificate not found; using ad-hoc signing (keychain prompts will repeat after each build)."
-    codesign --force --sign - --identifier "$BUNDLE_ID" --timestamp=none "$APP"
+    IDENTITY="-"
 fi
+# codesign rejects Finder metadata/extended attributes. The project lives in iCloud's Documents
+# folder (.nosync keeps it from uploading), and the File Provider daemon sometimes puts them back
+# between clearing and signing, so try a few times.
+for attempt in 1 2 3; do
+    xattr -cr "$APP"
+    if codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP" 2>/dev/null; then break; fi
+    [[ $attempt == 3 ]] && { codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP"; exit 1; }
+done
 codesign --verify "$APP"
 
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"

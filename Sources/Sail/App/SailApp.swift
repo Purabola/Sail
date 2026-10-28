@@ -42,6 +42,7 @@ struct SailApp: App {
                 OpenWindowButton(id: .archive, window: "archive", browser: browser)
                 OpenWindowButton(id: .passwords, window: "passwords", browser: browser)
                 OpenWindowButton(id: .history, window: "history", browser: browser)
+                OpenWindowButton(id: .screenTime, window: "screen-time", browser: browser)
             }
             CommandGroup(replacing: .importExport) {
                 OpenWindowButton(id: .importArc, window: "arc-import", browser: browser)
@@ -133,6 +134,13 @@ struct SailApp: App {
                 .environment(browser)
         }
         .defaultSize(width: 620, height: 520)
+        .restorationBehavior(.disabled)
+
+        Window("Screen Time", id: "screen-time") {
+            ScreenTimeView()
+                .environment(browser)
+        }
+        .defaultSize(width: 560, height: 720)
         .restorationBehavior(.disabled)
 
         Window("Passwords", id: "passwords") {

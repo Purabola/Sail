@@ -9,6 +9,7 @@ enum Layout {
 
 struct BrowserView: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 0) {
@@ -37,6 +38,12 @@ struct BrowserView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .leading) { hiddenSidebarReveal }
         .overlay(alignment: .bottom) { Toast() }
+        // Windows the model asks for (the command bar's "Screen Time"; only views can open them).
+        .onChange(of: browser.windowToOpen) { _, id in
+            guard let id else { return }
+            browser.windowToOpen = nil
+            openWindow(id: id)
+        }
         // The thin strip above the page also acts like a title bar (drag, double-click to fill).
         .overlay(alignment: .top) { TitleBarArea().frame(height: 8) }
         .overlay {

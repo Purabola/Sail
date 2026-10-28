@@ -208,6 +208,34 @@ final class Store {
         return decoder
     }()
 
+    // Screen Time: its own file, written about every two minutes and on quit.
+    private var screenTimeURL: URL { directory.appendingPathComponent("screentime.json") }
+
+    func loadScreenTime() -> ScreenTimeLog {
+        guard let data = try? Data(contentsOf: screenTimeURL) else { return ScreenTimeLog() }
+        do {
+            return try Self.focusDecoder.decode(ScreenTimeLog.self, from: data)
+        } catch {
+            Self.setAside(screenTimeURL)  // the next save would otherwise erase the history
+            print("[store] could not read screentime.json (\(error)); kept a copy")
+            return ScreenTimeLog()
+        }
+    }
+
+    /// Off the main thread; `wait` on quit.
+    func saveScreenTime(_ log: ScreenTimeLog, wait: Bool = false) {
+        let url = screenTimeURL
+        nonisolated(unsafe) let log = log
+        writer.async {
+            do {
+                try Self.focusEncoder.encode(log).write(to: url, options: .atomic)
+            } catch {
+                print("[store] screen time save failed: \(error)")
+            }
+        }
+        if wait { writer.sync {} }
+    }
+
     private func write(_ state: SavedState) {
         let url = stateURL
         nonisolated(unsafe) let state = state

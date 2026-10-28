@@ -299,9 +299,60 @@ struct FocusSummaryCard: View {
             Text("Today: \(FocusLog.duration(browser.focusedToday()))")
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundStyle(.secondary)
+            if let time = entry.screenTime { breakdown(time, hue: hue) }
         }
         .padding(12)
         .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    /// Where the focus's time went, to look back on: Sail, other apps, away, the top sites.
+    private func breakdown(_ time: FocusScreenTime, hue: FocusStyle.Hue) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Rectangle().fill(hue.track(scheme)).frame(height: 1)
+            HStack(spacing: 0) {
+                stat("Sail", time.sail)
+                stat("Other apps", time.otherApps)
+                stat("Away", time.away)
+            }
+            ForEach(time.topSites.prefix(3), id: \.site) { site in
+                HStack(spacing: 6) {
+                    Favicon(url: URL(string: "https://\(site.site)"), isLoading: false)
+                        .frame(width: 14, height: 14)
+                    Text(site.site).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(ScreenTimeModel.duration(site.seconds)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+            }
+            let notes = [time.resting >= 60 ? "Resting sites \(ScreenTimeModel.duration(time.resting)) (breaks)" : nil,
+                         entry.unplannedBreaks > 0 ? "\(entry.unplannedBreaks) unplanned break\(entry.unplannedBreaks == 1 ? "" : "s")" : nil]
+                .compactMap { $0 }
+            ForEach(notes, id: \.self) { note in
+                Text(note)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            Button("Screen Time") { browser.windowToOpen = "screen-time" }
+                .buttonStyle(.link)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+        }
+    }
+
+    private func stat(_ title: String, _ seconds: TimeInterval) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(ScreenTimeModel.duration(seconds))
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(title)
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

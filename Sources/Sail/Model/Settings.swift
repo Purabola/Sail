@@ -50,6 +50,10 @@ struct Settings: Codable {
     var focusUseClaude = true
     /// Where the floating timer sits while Sail isn't the app in front.
     var focusPanelCorner = FocusPanelCorner.topRight
+    /// Screen Time (Settings › Privacy): count active time per day. After this many minutes with
+    /// no input (and no sound playing in front), the time since your last input is taken back out.
+    var screenTimeEnabled = true
+    var screenTimeIdleMinutes = 5
 
     /// Settings offers 3, 5 and 10 minutes; a hand-edited save file can't make one passed
     /// challenge a break of hours.
@@ -100,6 +104,9 @@ struct Settings: Codable {
         focusBlocklist = (try? c.decodeIfPresent([String].self, forKey: .focusBlocklist)) ?? defaults.focusBlocklist
         focusUseClaude = (try? c.decodeIfPresent(Bool.self, forKey: .focusUseClaude)) ?? defaults.focusUseClaude
         focusPanelCorner = (try? c.decodeIfPresent(FocusPanelCorner.self, forKey: .focusPanelCorner)) ?? defaults.focusPanelCorner
+        screenTimeEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .screenTimeEnabled)) ?? defaults.screenTimeEnabled
+        screenTimeIdleMinutes = min(max((try? c.decodeIfPresent(Int.self, forKey: .screenTimeIdleMinutes))
+            ?? defaults.screenTimeIdleMinutes, 1), 30)
     }
 
     /// The keywords in effect: the built-in ones you kept, plus yours (yours win).

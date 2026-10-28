@@ -1472,6 +1472,9 @@ extension Browser {
                 close(postTab, discard: true)
             }
 
+            // Screen Time (Dev/ScreenTimeProbes.swift).
+            await runScreenTimeSelfTest(check)
+
             // Focus mode (Dev/FocusProbes.swift).
             await runFocusSelfTest(check)
 

@@ -618,3 +618,56 @@ The defaults are 45 minutes with no breaks. The card remembers the last choices.
 - Blocking embedded frames.
 - A clock that ignores Mac time changes for the focus itself; the challenge timers already use one.
 - Saving which display the pill sits on across relaunches.
+
+## 43. Screen Time
+
+Window › Screen Time (also "Screen Time" in the command bar). It counts the time you actually use
+your Mac, per day:
+- the time in Sail, by website (host without `www.`) and by Space;
+- one flat total for other apps.
+
+Days run 4 a.m. to 4 a.m. When a focus ends, its card also shows where the time went.
+
+- *What counts.* Time counts up to your last input anywhere on the Mac (`CGEventSource.
+  secondsSinceLastEventType`, no permission), or up to sound playing in a Sail tab on screen
+  while Sail is in front. After `screenTimeIdleMinutes` (default 5) without either, the time
+  since the last input is left out. Locking, sleep, the screensaver and a fast-user switch stop
+  it at once, and it resumes on unlock or wake. With Sail in front, time goes to the tab you're
+  working in (the focused pane of a split) and the current Space. A tab on a site resting during
+  focus shows Sail's rest page, so it counts as Sail. With Sail in the background, time counts
+  as other apps. Nothing is counted while Sail is quit.
+- *Cost.* Nothing runs per second. Sail notes the moment what you're using changes: tab switch,
+  Space switch, a page committing in a visible tab, sound starting or stopping, an app switch, a
+  key window change. One 20 s timer (5 s tolerance) checks for idle, and it stops entirely while
+  locked or asleep. `screentime.json` is written on Store's writer queue about every 2 minutes,
+  on lock or sleep, and on quit. A day is a few dozen numbers. Per-site detail is dropped after
+  90 days; totals are kept for good. The window recomputes on a 30 s `TimelineView`, only while
+  it is open.
+- *Focus.* While a focus runs, a `FocusTally` keyed by the session ID counts its active time:
+  Sail by site, and other apps. It covers only the part inside the focus's start and end. It is
+  saved with the log, so a relaunch carries on. The tracker is created before the saved focus is
+  restored, so a focus that ended while Sail was closed still gets its summary. At the end the
+  tally becomes `FocusLog.Entry.screenTime`: top 5 sites, time on the focus's resting sites (only
+  possible during breaks), and away time (the focus's length minus its active time).
+- *Rules from review.* A change of what you're using commits the old one only up to your last
+  input, so a page redirecting or an app popping up while you're away keeps no idle minutes.
+  Lock, sleep and screensaver are separate holds, so a display waking under a locked screen
+  doesn't restart counting. A single span is capped at the idle limit + 2 min (an unannounced
+  sleep or a clock jump). If the clock goes back, counting carries on from the new time.
+- *Window.* The day's total as a hero figure, then:
+  - Sail / Other apps / Focused tiles;
+  - a 7-day stacked bar of Sail (blue) and other apps (orange), from the validated categorical
+    palette, light and dark; a legend, a total on every bar, a hover split, and click to pick a
+    day;
+  - Spaces in their own colors;
+  - websites (top 8, "Show all");
+  - the day's focuses.
+- *Settings › Privacy.* Count screen time on/off, the idle limit (2/5/10/15 min), Show, Clear.
+- *Self-test.* The tracker gets a fake clock, fake input and a fake "what you're using":
+  - the 4 a.m. split;
+  - 90-day trimming and a save round trip;
+  - active time, an idle tail removed, coming back, a tab switch, other apps and locking;
+  - a quiet page stops counting;
+  - the focus summary.
+
+  Renders: `screen-time`, `screen-time-day` and `card-summary-time` (`SAIL_RENDER_FOCUS`).

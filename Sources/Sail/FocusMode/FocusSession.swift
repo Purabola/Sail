@@ -253,11 +253,14 @@ enum FocusLog {
         var focusedSeconds: TimeInterval
         var unplannedBreaks: Int
         var endedEarly: Bool
+        /// Where the time went (Screen Time), when it was counted.
+        var screenTime: FocusScreenTime?
 
         init(task: String, icon: String, start: Date, end: Date, focusedSeconds: TimeInterval,
-             unplannedBreaks: Int, endedEarly: Bool) {
+             unplannedBreaks: Int, endedEarly: Bool, screenTime: FocusScreenTime? = nil) {
             (self.task, self.icon, self.start, self.end) = (task, icon, start, end)
             (self.focusedSeconds, self.unplannedBreaks, self.endedEarly) = (focusedSeconds, unplannedBreaks, endedEarly)
+            self.screenTime = screenTime
         }
 
         // Entries from an early build (an emoji, no icon) still count toward today.
@@ -271,6 +274,7 @@ enum FocusLog {
             focusedSeconds = try c.decode(TimeInterval.self, forKey: .focusedSeconds)
             unplannedBreaks = (try? c.decodeIfPresent(Int.self, forKey: .unplannedBreaks)) ?? 0
             endedEarly = (try? c.decodeIfPresent(Bool.self, forKey: .endedEarly)) ?? false
+            screenTime = try? c.decodeIfPresent(FocusScreenTime.self, forKey: .screenTime)
         }
     }
 

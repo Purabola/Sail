@@ -10,7 +10,7 @@ enum ShortcutID: String, CaseIterable {
     case pinTab, renameTab, newFolder, addSplit, removeFromSplit, switchSplitLayout, nextTab, previousTab
     case back, forward, reload, toggleSidebar
     case newSpace, editSpace, nextSpace, previousSpace
-    case archive, passwords, history
+    case archive, passwords, history, screenTime
     case startFocus, focusBreak, endFocus
 
     /// The menu item's title.
@@ -52,6 +52,7 @@ enum ShortcutID: String, CaseIterable {
         case .archive: "Archive"
         case .passwords: "Passwords"
         case .history: "History"
+        case .screenTime: "Screen Time"
         case .startFocus: "Start Focus…"
         case .focusBreak: "Take a Break…"
         case .endFocus: "End Focus…"
@@ -68,7 +69,7 @@ enum ShortcutID: String, CaseIterable {
         case .back, .forward, .reload, .toggleSidebar: "Navigate"
         case .newSpace, .editSpace, .nextSpace, .previousSpace: "Spaces"
         case .startFocus, .focusBreak, .endFocus: "Focus"
-        case .archive, .passwords, .history: "Window"
+        case .archive, .passwords, .history, .screenTime: "Window"
         }
     }
 
@@ -104,7 +105,7 @@ enum ShortcutID: String, CaseIterable {
         case .history: ShortcutBinding("y")
         case .startFocus: ShortcutBinding("f", [.command, .shift])
         case .exportPDF, .importArc, .importPasswords, .toggleDarkMode, .renameTab, .newFolder, .removeFromSplit,
-             .switchSplitLayout, .newSpace, .editSpace, .passwords, .focusBreak, .endFocus: nil
+             .switchSplitLayout, .newSpace, .editSpace, .passwords, .focusBreak, .endFocus, .screenTime: nil
         }
     }
 

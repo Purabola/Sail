@@ -296,8 +296,12 @@ extension Tab {
 
     func mediaChanged(frameID: String, audible: Bool, video: Bool) {
         mediaFrames[frameID] = (audible, video)
+        let wasAudible = isAudible
         isAudible = mediaFrames.values.contains { $0.audible }
         isPlayingVideo = mediaFrames.values.contains { $0.video }
+        if isAudible != wasAudible, browser?.visibleTabs.contains(where: { $0 === self }) == true {
+            browser?.screenTime?.soundChanged()
+        }
     }
 
     /// A new page replaces all frames, so their reports no longer apply.

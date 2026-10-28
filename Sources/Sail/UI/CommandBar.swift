@@ -229,6 +229,7 @@ extension Browser {
             action("Toggle Dark Mode", "circle.lefthalf.filled") { [unowned self] in toggleDarkMode() },
             action("Add Split View", "rectangle.split.2x1") { [unowned self] in startSplit() },
             action("Reopen Closed Tab", "arrow.uturn.backward") { [unowned self] in reopenClosedTab() },
+            action("Screen Time", "hourglass") { [unowned self] in windowToOpen = "screen-time" },
         ] + focusActions()
         if let tab = selectedTab {
             list += [

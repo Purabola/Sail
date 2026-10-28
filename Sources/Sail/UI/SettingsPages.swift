@@ -66,6 +66,17 @@ struct GeneralSettings: View {
 /// Settings › Privacy: ad blocking, cross-site tracking, sites with blocking off.
 struct PrivacySettings: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.openWindow) private var openWindow
+
+    private func confirmClearScreenTime() {
+        let alert = NSAlert()
+        alert.messageText = "Clear all Screen Time?"
+        alert.informativeText = "Every day's totals and websites are removed. Finished focuses keep their own summaries."
+        alert.addButton(withTitle: "Clear")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].hasDestructiveAction = true
+        if alert.runModal() == .alertFirstButtonReturn { browser.screenTime.clearAll() }
+    }
 
     var body: some View {
         Form {
@@ -109,6 +120,30 @@ struct PrivacySettings: View {
                 Text("Sites With Blocking Off")
             } footer: {
                 Text("Turn blocking off for a site from the shield in the address bar.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Count screen time", isOn: Binding(
+                    get: { browser.settings.screenTimeEnabled },
+                    set: { value in
+                        browser.settings.screenTimeEnabled = value
+                        browser.markDirty()
+                        browser.screenTime.update()
+                    }))
+                Picker("Stop counting after", selection: browser.setting(\.screenTimeIdleMinutes)) {
+                    ForEach([2, 5, 10, 15], id: \.self) { Text("\($0) minutes idle").tag($0) }
+                }
+                .disabled(!browser.settings.screenTimeEnabled)
+                HStack {
+                    Button("Show Screen Time…") { openWindow(id: "screen-time") }
+                    Spacer()
+                    Button("Clear Screen Time…") { confirmClearScreenTime() }
+                }
+            } header: {
+                Text("Screen Time")
+            } footer: {
+                Text("Sail counts the time you're using it, per website and Space, and a total for other apps. Idle that long with no sound playing in Sail, and the time since your last input is left out. It stays on this Mac.")
                     .foregroundStyle(.secondary)
             }
         }

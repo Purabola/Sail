@@ -117,7 +117,23 @@ extension Browser {
             focusSummary = FocusLog.Entry(task: "Essay draft", icon: "pencil", start: now.addingTimeInterval(-70 * 60), end: now,
                                           focusedSeconds: 3600, unplannedBreaks: 0, endedEarly: false)
             render("card-summary", width: 234, background: .sidebar) { sidebar(234) }
+            // With where the time went (Screen Time).
+            focusSummary?.screenTime = FocusScreenTime(
+                sail: 48 * 60, otherApps: 6 * 60, away: 9 * 60, resting: 4 * 60,
+                topSites: [.init(site: "docs.google.com", seconds: 31 * 60), .init(site: "district.schoology.com", seconds: 9 * 60),
+                           .init(site: "youtube.com", seconds: 4 * 60)])
+            focusSummary?.unplannedBreaks = 1
+            render("card-summary-time", width: 234, background: .sidebar) {
+                VStack { Spacer(minLength: 0); FocusSidebarCard() }.frame(width: 234, height: 360, alignment: .bottom)
+            }
             focusSummary = nil
+
+            // The Screen Time window, on a made-up week.
+            screenTime.replaceLog(screenTimeSample(now: now))
+            render("screen-time", width: 560, height: 1040, background: .window) { ScreenTimeView() }
+            screenTimeDay = ScreenTimeModel.key(ScreenTimeLog.dayKey(now), offset: -2)
+            render("screen-time-day", width: 560, height: 1040, background: .window) { ScreenTimeView() }
+            screenTimeDay = nil
 
             // Nothing running, in a Space that keeps Start Focus in the sidebar.
             let showedStart = space.showsFocusStart
