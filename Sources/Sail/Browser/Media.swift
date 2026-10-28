@@ -45,7 +45,8 @@ enum WebKitInternals {
 /// Audio/video awareness for tabs: which tabs make sound (speaker button, and they don't sleep),
 /// muting, and picture-in-picture. WebKit has no public mute or "is playing audio" API, so a small
 /// script runs in every frame (in Sail's own script world, invisible to the page): it reports
-/// media changes, and mute/PiP requests are passed down the frame tree with postMessage.
+/// media changes. Each frame checks in when it loads, and Sail sends mute/pause/PiP to every
+/// frame itself: no postMessage, which pages would see (and Schoology's tool frame broke on).
 enum Media {
     static let handlerName = "sailMedia"
 
@@ -74,7 +75,6 @@ enum Media {
           if (value && !m.muted) { m.muted = true; m.__sailMuted = true; }
           if (!value && m.__sailMuted) { m.muted = false; m.__sailMuted = false; }
         }
-        for (const frame of window.frames) { try { frame.postMessage({ __sailMute: value }, '*'); } catch (e) {} }
         report();
       };
 
@@ -99,7 +99,6 @@ enum Media {
           else if (video.webkitPresentationMode === 'picture-in-picture') video.webkitSetPresentationMode('inline');
           return true;
         }
-        for (const frame of window.frames) { try { frame.postMessage({ __sailPiP: enter }, '*'); } catch (e) {} }
         return false;
       };
 
@@ -109,7 +108,6 @@ enum Media {
           if (value && !m.paused) { m.pause(); m.__sailPaused = true; }
           if (!value && m.__sailPaused) { m.__sailPaused = false; m.play().catch(() => {}); }
         }
-        for (const frame of window.frames) { try { frame.postMessage({ __sailPause: value }, '*'); } catch (e) {} }
       };
 
       for (const type of ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied']) {
@@ -119,16 +117,8 @@ enum Media {
           report();
         }, true);
       }
-      window.addEventListener('message', (event) => {
-        const data = event.data;
-        if (!data || typeof data !== 'object') return;
-        if ('__sailMute' in data) setMuted(!!data.__sailMute);
-        if ('__sailPiP' in data) pictureInPicture(!!data.__sailPiP);
-        if ('__sailPause' in data) setPaused(!!data.__sailPause);
-        if (data.__sailAskMute && muted && event.source) event.source.postMessage({ __sailMute: true }, '*');
-      });
-      // A frame added after the tab was muted asks its parent whether to start muted.
-      if (window !== window.top) { try { window.parent.postMessage({ __sailAskMute: true }, '*'); } catch (e) {} }
+      // Check in, so Sail can reach this frame (and mute it now if the tab is muted).
+      try { window.webkit.messageHandlers.\(handlerName).postMessage({ frameID, hello: true }); } catch (e) {}
 
       window.__sailSetMuted = setMuted;
       window.__sailSetPaused = setPaused;
@@ -166,6 +156,11 @@ enum Media {
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let frameID = body["frameID"] as? String else { return }
+            if body["hello"] as? Bool == true {
+                let frame = message.frameInfo
+                MainActor.assumeIsolated { tab?.frameCheckedIn(frame) }
+                return
+            }
             if body["pipReturned"] as? Bool == true {
                 MainActor.assumeIsolated { if let tab { tab.browser?.pictureInPictureReturned(tab) } }
                 return
@@ -175,6 +170,33 @@ enum Media {
             MainActor.assumeIsolated { tab?.mediaChanged(frameID: frameID, audible: audible, video: video) }
         }
     }
+}
+
+/// Site fixes, kept to the one site each needs.
+enum SiteQuirks {
+    /// Schoology shows LTI tools (Google Assignments) in a frame it sets to height 0, then waits
+    /// for the tool to ask for a height. Google's tool never asks in Sail, so the assignment
+    /// loaded but was invisible. If the frame is still 0 tall after loading, give it the height
+    /// Schoology's own markup asks for (at least 600px, filling the window). A later resize from
+    /// the tool still wins.
+    static let schoologyToolFrame = WKUserScript(source: """
+    (() => {
+      if (!/(^|\\.)schoology\\.com$/.test(location.hostname)) return;
+      const fix = (frame) => {
+        if (frame.__sailSized || frame.style.height !== '0px') return;
+        frame.__sailSized = true;
+        const wanted = parseInt(frame.getAttribute('height'), 10) || 600;
+        const room = innerHeight - frame.getBoundingClientRect().top - 24;
+        frame.style.height = Math.max(wanted, room) + 'px';
+      };
+      const watch = (frame) => frame.addEventListener('load', () => setTimeout(() => fix(frame), 1500));
+      const look = () => document.querySelectorAll('iframe#external-tool-iframe').forEach(f => {
+        if (!f.__sailWatched) { f.__sailWatched = true; watch(f); }
+      });
+      look();
+      new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true });
+    })();
+    """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
 }
 
 extension Tab {
@@ -188,6 +210,7 @@ extension Tab {
         controller.add(mediaBridge, contentWorld: .defaultClient, name: Media.handlerName)
         linkBridge.tab = self
         controller.addUserScript(Media.linkScript)
+        controller.addUserScript(SiteQuirks.schoologyToolFrame)
         controller.add(linkBridge, contentWorld: .defaultClient, name: Media.linkHandlerName)
     }
 
@@ -198,6 +221,7 @@ extension Tab {
         hoveredLink = nil
         controller.removeAllUserScripts()
         mediaFrames = [:]
+        scriptFrames = []
         isAudible = false
         isPlayingVideo = false
         isMediaPaused = false
@@ -218,11 +242,26 @@ extension Tab {
         isPlayingVideo = false
     }
 
+    /// A frame's media script loaded. The main frame is always reachable; others are kept so
+    /// mute/pause/PiP reach them too.
+    func frameCheckedIn(_ frame: WKFrameInfo) {
+        if !frame.isMainFrame { scriptFrames.append(frame) }
+        if isMuted { runInFrames("window.__sailSetMuted && window.__sailSetMuted(true)", [:], only: frame) }
+    }
+
+    /// Runs a media script function in the main frame and every frame that checked in.
+    private func runInFrames(_ js: String, _ arguments: [String: Any], only: WKFrameInfo? = nil) {
+        guard let webView else { return }
+        let frames: [WKFrameInfo?] = only.map { [$0] } ?? ([nil] + scriptFrames)
+        for frame in frames {
+            webView.callAsyncJavaScript(js, arguments: arguments, in: frame, in: .defaultClient) { _ in }
+        }
+    }
+
     /// Pause/resume from the sidebar's media controls. Paused tabs keep their controls row.
     func setPaused(_ paused: Bool) {
         isMediaPaused = paused
-        webView?.callAsyncJavaScript("window.__sailSetPaused && window.__sailSetPaused(p)", arguments: ["p": paused],
-                                     in: nil, in: .defaultClient)
+        runInFrames("window.__sailSetPaused && window.__sailSetPaused(p)", ["p": paused])
     }
 
     /// Mutes everything the page plays, Web Audio too (games), with WebKit's page mute as in
@@ -232,8 +271,7 @@ extension Tab {
         if isMuted != muted { browser?.markDirty() }
         isMuted = muted
         if let webView { WebKitInternals.set(webView, "_setPageMuted:", UInt(muted ? 1 : 0)) }
-        webView?.callAsyncJavaScript("window.__sailSetMuted && window.__sailSetMuted(m)", arguments: ["m": muted],
-                                     in: nil, in: .defaultClient)
+        runInFrames("window.__sailSetMuted && window.__sailSetMuted(m)", ["m": muted])
     }
 
     /// Shows the tab's playing video in a floating picture-in-picture window (or puts it back).
@@ -259,7 +297,6 @@ extension Tab {
             }
             if active == enter { return }
         }
-        webView.callAsyncJavaScript("window.__sailPictureInPicture && window.__sailPictureInPicture(e)",
-                                    arguments: ["e": enter], in: nil, in: .defaultClient)
+        runInFrames("window.__sailPictureInPicture && window.__sailPictureInPicture(e)", ["e": enter])
     }
 }

@@ -797,6 +797,8 @@ extension Browser {
             let profile = newProfile(named: "Test Profile")
             setProfile(profile, for: created)
             check(created.profile === profile && original.profile !== profile, "Space uses its own profile")
+            check(profiles.allSatisfy { WebKitInternals.get($0.dataStore, "_thirdPartyCookieBlockingModeForTesting") == false },
+                  "third-party cookies allowed (embeds like Google Assignments in Schoology)")
 
             // Archive, in this throwaway Space so the original Space's tabs stay for the save checks.
             _ = open(URL(string: "https://example.com/a")!)

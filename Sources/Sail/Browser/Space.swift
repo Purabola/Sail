@@ -27,6 +27,15 @@ final class Profile: Identifiable {
     /// Settings → Prevent cross-site tracking. WebKit has it on by default and no public switch.
     func setPreventsCrossSiteTracking(_ prevent: Bool) {
         WebKitInternals.set(dataStore, "_setResourceLoadStatisticsEnabled:", prevent)
+        // Third-party cookies are blocked separately, even with the above off: embeds such as
+        // Google Assignments in Schoology got no Google cookies (401, blank frame). Off with it,
+        // like Chrome and Arc; known trackers are still blocked by the content blocker.
+        typealias Blocking = @convention(c) (AnyObject, Selector, Bool, Bool, @convention(block) () -> Void) -> Void
+        let selector = Selector(("_setThirdPartyCookieBlockingMode:onlyOnSitesWithoutUserInteraction:completionHandler:"))
+        if let method = class_getInstanceMethod(type(of: dataStore), selector) {
+            unsafeBitCast(method_getImplementation(method), to: Blocking.self)(dataStore, selector, prevent, false, {})
+        }
+        dataStore.httpCookieStore.setCookiePolicy(.allow)
     }
 
     var preventsCrossSiteTracking: Bool? {
@@ -208,8 +217,35 @@ final class Space: Identifiable {
         config.preferences.isElementFullscreenEnabled = true
         // Also off by default in WKWebView (Safari turns it on): picture-in-picture for videos.
         WebKitInternals.set(config.preferences, "_setAllowsPictureInPictureMediaPlayback:", true)
+        if profile.preventsCrossSiteTracking == false {
+            config.userContentController.addUserScript(Self.storageAccessScript)
+        }
         return config
     }
+}
+
+extension Space {
+    /// With third-party cookies allowed, embedded frames already get their cookies, but WebKit
+    /// still answers the Storage Access API with "no" and "denied". Embeds that check it first
+    /// (Google Assignments in Schoology) then give up and stay blank. Answer the way Chrome and
+    /// Arc do when cookies are allowed: access is there, nothing to ask for.
+    static let storageAccessScript = WKUserScript(source: """
+    (() => {
+      if (window === window.top) return;
+      const yes = () => Promise.resolve(true);
+      Object.defineProperty(Document.prototype, 'hasStorageAccess', { value: yes, configurable: true, writable: true });
+      Object.defineProperty(Document.prototype, 'requestStorageAccess', { value: () => Promise.resolve(), configurable: true, writable: true });
+      const query = navigator.permissions && navigator.permissions.query;
+      if (query) {
+        navigator.permissions.query = function (descriptor) {
+          if (descriptor && descriptor.name === 'storage-access')
+            return Promise.resolve({ name: 'storage-access', state: 'granted', onchange: null,
+                                     addEventListener() {}, removeEventListener() {} });
+          return query.apply(this, arguments);
+        };
+      }
+    })();
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
 }
 
 extension Color {

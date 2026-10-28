@@ -25,6 +25,8 @@ final class Tab: NSObject, Identifiable {
     var isAudible = false
     var isPlayingVideo = false
     var isMuted = false
+    /// Subframes whose media script checked in (see Media.swift), so Sail can reach them.
+    @ObservationIgnored var scriptFrames: [WKFrameInfo] = []
     /// Paused from the sidebar's media controls (the row stays so it can be resumed).
     var isMediaPaused = false
     @ObservationIgnored var mediaFrames: [String: (audible: Bool, video: Bool)] = [:]

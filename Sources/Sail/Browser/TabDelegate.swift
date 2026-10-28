@@ -79,6 +79,8 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame == true {
             navigationLog.log("load \(navigationAction.request.httpMethod ?? "GET", privacy: .public) \(logged(navigationAction.request.url), privacy: .public)")
             willNavigateMainFrame?(navigationAction.request.url, webView)
+        } else if navigationAction.targetFrame != nil {
+            navigationLog.log("frame load \(navigationAction.request.httpMethod ?? "GET", privacy: .public) \(logged(navigationAction.request.url), privacy: .public) in \(logged(webView.url), privacy: .public)")
         }
         decisionHandler(.allow)
     }
@@ -126,6 +128,13 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         // A web page is never downloaded unless the server says "attachment": WebKit sometimes
         // reports it can't show an HTML response (YouTube's page was saved as www.youtube.com.html).
         let mime = navigationResponse.response.mimeType?.lowercased() ?? ""
+        if !navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse {
+            // Why an embed stays blank: an error, or a site that refuses to be shown in a frame.
+            let xfo = http.value(forHTTPHeaderField: "X-Frame-Options") ?? "-"
+            let ancestors = (http.value(forHTTPHeaderField: "Content-Security-Policy") ?? "")
+                .split(separator: ";").first { $0.contains("frame-ancestors") }.map(String.init) ?? "-"
+            navigationLog.log("frame response \(http.statusCode) \(logged(http.url), privacy: .public) \(mime, privacy: .public), x-frame-options \(xfo, privacy: .public), \(ancestors.trimmingCharacters(in: .whitespaces), privacy: .public)")
+        }
         let isPage = mime.isEmpty || mime.hasPrefix("text/") || mime.contains("html") || mime.contains("xml")
         if disposition.hasPrefix("attachment")
             || (navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType && !isPage) {
