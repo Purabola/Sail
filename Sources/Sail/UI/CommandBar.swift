@@ -14,6 +14,10 @@ final class CommandBarModel {
         }
     }
     var selection = 0
+    /// A site keyword turned into a pill ("amz " → [Amazon]); `text` is then just the query.
+    var keyword: String? {
+        didSet { if keyword != oldValue { selection = 0 } }
+    }
     private(set) var suggestions: [String] = []
     /// What was typed when `suggestions` were fetched. They stay up only while you keep typing
     /// the same thing ("sail b" still shows the suggestions for "sail").
@@ -30,8 +34,25 @@ final class CommandBarModel {
     func reset(text: String) {
         task?.cancel()
         suggestions = []
+        keyword = nil
         self.text = text
         selection = 0
+    }
+
+    /// What was typed, pill included: "amz headphones". This is what gets searched.
+    var fullText: String {
+        keyword.map { "\($0) \(text)" } ?? text
+    }
+
+    /// Typing (or pasting) a keyword and a space turns it into the pill.
+    func type(_ new: String) {
+        if keyword == nil, let space = new.firstIndex(of: " "),
+           case let key = String(new[..<space]), SearchEngine.site(forKeyword: key) != nil {
+            keyword = key.lowercased()
+            text = String(new[new.index(after: space)...])
+        } else {
+            text = new
+        }
     }
 
     /// Waits until typing pauses briefly, so fast typing doesn't send a request per key.
@@ -75,8 +96,15 @@ struct CommandResult: Identifiable {
 extension Browser {
     /// Rows for the command bar, best match first.
     func commandResults() -> [CommandResult] {
-        let text = commandModel.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = commandModel.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
         var results: [CommandResult] = []
+        // A site pill: only that site's search, plus suggestions for it.
+        if let keyword = commandModel.keyword, let site = SearchEngine.site(forKeyword: keyword) {
+            let query = commandModel.text.trimmingCharacters(in: .whitespaces)
+            guard !query.isEmpty else { return [] }
+            return [CommandResult(id: "search", icon: .symbol("magnifyingglass"), title: query,
+                                  detail: "Search \(site.name)") { [unowned self] in submit(text) }] + suggestionResults()
+        }
         guard !text.isEmpty else {
             // Empty ⌘T: jump back to recent tabs in this Space (for a split: tabs not already shown).
             let shown = commandBar == .split ? visibleTabs : []
@@ -167,7 +195,9 @@ extension Browser {
         guard typed.hasPrefix(commandModel.suggestionsQuery) else { return [] }
         return commandModel.suggestions.map { suggestion in
             CommandResult(id: "suggest-\(suggestion)", icon: .symbol("magnifyingglass"), title: suggestion,
-                          detail: "") { [unowned self] in submit(suggestion) }
+                          detail: "") { [unowned self] in
+                submit(commandModel.keyword.map { "\($0) \(suggestion)" } ?? suggestion)
+            }
         }
     }
 
@@ -265,8 +295,21 @@ struct CommandBar: View {
                 Image(systemName: browser.commandBar == .editCurrent ? "globe"
                       : browser.commandBar == .split ? "rectangle.split.2x1" : "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField(browser.commandBar == .split ? "Open in new pane…" : "Search or Enter URL…",
-                          text: Bindable(model).text)
+                let site = model.keyword.flatMap(SearchEngine.site(forKeyword:))
+                if let site {
+                    HStack(spacing: 5) {
+                        Favicon(url: site.home, isLoading: false)
+                        Text(site.name).font(.system(size: 13, weight: .medium))
+                    }
+                    .padding(.horizontal, 7)
+                    .frame(height: 26)
+                    .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                    .onTapGesture { model.keyword = nil }
+                    .help("Searching \(site.name). Delete to search everywhere.")
+                }
+                TextField(site.map { "Search \($0.name)" }
+                          ?? (browser.commandBar == .split ? "Open in new pane…" : "Search or Enter URL…"),
+                          text: Binding(get: { model.text }, set: { model.type($0) }))
                     .textFieldStyle(.plain)
                     .font(.system(size: 18))
                     .focused($focused)
@@ -283,11 +326,22 @@ struct CommandBar: View {
                         return .handled
                     }
                     .onKeyPress(.tab) {
-                        // Accept the history completion into the box.
+                        // A bare keyword ("amz") becomes its pill; otherwise accept the history completion.
                         let typed = model.text.trimmingCharacters(in: .whitespaces)
+                        guard model.keyword == nil else { return .ignored }
+                        if SearchEngine.site(forKeyword: typed) != nil {
+                            model.type(typed + " ")
+                            return .handled
+                        }
                         guard let host = browser.history(for: browser.space.profile).completion(for: typed),
                               host.lowercased() != typed.lowercased() else { return .ignored }
                         model.text = host
+                        return .handled
+                    }
+                    .onKeyPress(.delete) {
+                        // Backspace at the start drops the pill.
+                        guard model.keyword != nil, model.text.isEmpty else { return .ignored }
+                        model.keyword = nil
                         return .handled
                     }
                     .onKeyPress(.upArrow) {

@@ -137,6 +137,12 @@ struct SearchEngine {
         "amz": ("Amazon", "https://www.amazon.com/s?k=%s"),
     ]
 
+    /// The site a keyword searches ("amz" → Amazon), with its home page for the bar's pill icon.
+    static func site(forKeyword key: String) -> (name: String, home: URL?)? {
+        guard let site = keywords[key.lowercased()] else { return nil }
+        return (site.name, URL(string: site.template).flatMap { $0.host() }.flatMap { URL(string: "https://\($0)") })
+    }
+
     /// "yt lofi" → (YouTube, its search URL), or nil if the text doesn't start with a keyword.
     static func keywordSearch(_ text: String) -> (name: String, url: URL)? {
         let parts = text.split(separator: " ", maxSplits: 1)

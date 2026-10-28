@@ -1012,6 +1012,13 @@ extension Browser {
                   "Space icons are symbols (emoji converted)")
             check(resolve("yt lofi beats")?.host() == "www.youtube.com" && resolve("w")?.host() == "www.google.com"
                   && SearchEngine.all.count >= 5, "keyword search (\"yt lofi\") and more search engines")
+            commandBar = .newTab
+            commandModel.type("amz usb hub")
+            let pillResults = commandResults()
+            check(commandModel.keyword == "amz" && commandModel.text == "usb hub"
+                  && pillResults.first?.detail == "Search Amazon" && resolve(commandModel.fullText)?.host() == "www.amazon.com",
+                  "typing a site keyword and a space shows its pill (Amazon)")
+            commandBar = nil
             check(PasswordStore.allowsPasswords(scheme: "https", host: "a.com")
                   && !PasswordStore.allowsPasswords(scheme: "http", host: "a.com")
                   && PasswordStore.allowsPasswords(scheme: "http", host: "localhost")
