@@ -1,4 +1,5 @@
 import SwiftUI
+import PDFKit
 import WebKit
 import Observation
 
@@ -72,6 +73,8 @@ final class Browser {
     var splitOfferTabID: UUID?
     /// Self-test only: catches print requests instead of showing the print sheet.
     @ObservationIgnored var printRequestHook: ((Tab) -> Void)?
+    /// Self-test only: catches a page's PDF print (Slides) instead of showing the print sheet.
+    @ObservationIgnored var printPDFHook: ((Tab, PDFDocument) -> Void)?
     /// When Esc was last pressed in a full-screen window (two in a row leave full screen).
     @ObservationIgnored var lastEscapeTime: TimeInterval = 0
     /// The icon in the toast pill ("Link copied" ✓, "Auto-filled" 🔑).

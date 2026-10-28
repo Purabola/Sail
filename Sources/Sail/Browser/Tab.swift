@@ -332,3 +332,8 @@ final class SailWebView: WKWebView {
         browser.open(link, inSpace: space)
     }
 }
+
+extension Tab {
+    /// You pressed Print in Google Docs/Slides: the PDF it fetches next is printed (see TabDelegate).
+    func printIntended() { delegate.notePrintIntent() }
+}

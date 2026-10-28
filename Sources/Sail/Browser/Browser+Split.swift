@@ -91,11 +91,20 @@ extension Browser {
         markDirty()
     }
 
-    /// Sail's Space and tab switching shortcuts are handled before the page sees the key. When a
-    /// page has keyboard focus, WebKit offers it every key first and is meant to hand back the ones
-    /// the page doesn't use, but sometimes it keeps them, so ⌃2 etc. would randomly do nothing.
-    /// Only these navigation shortcuts are claimed (the tab and Space ones as currently bound); everything else (⌘Z, ⌘B in Google Docs…) still
-    /// goes to the page first. Only in the browser window, not in Settings, Archive, etc.
+    /// Sail's shortcuts are handled before the page sees the key. When a page has keyboard focus,
+    /// WebKit offers it every key first, and a page that wants ⌘S, ⌘P or ⌘D for itself (Google
+    /// Docs "save", Slides' print) keeps it, so Sail's command would do nothing. Every Sail menu
+    /// shortcut is claimed, as currently bound, except the ones a page does better: Find (Docs,
+    /// Sheets and Slides search the document itself) and Back/Forward (⌘[ ⌘] indent in Docs; going
+    /// back mid-edit would leave the page). Keys Sail doesn't use (⌘Z, ⌘B…) still go to the page.
+    /// Only in the browser window, not in Settings, Archive, etc.
+    static let pageKeepsShortcut: Set<ShortcutID> = [.find, .findNext, .findPrevious, .back, .forward]
+
+    /// Whether these keys are one of Sail's menu shortcuts that a page doesn't get first.
+    func claimsShortcut(_ pressed: ShortcutBinding) -> Bool {
+        ShortcutID.allCases.contains { !Self.pageKeepsShortcut.contains($0) && binding($0) == pressed }
+    }
+
     func installShortcutMonitor() {
         guard shortcutMonitor == nil else { return }
         shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -140,6 +149,9 @@ extension Browser {
                 case binding(.previousSpace): switchSpace(offset: -1); return nil
                 case binding(.nextSpace): switchSpace(offset: 1); return nil
                 default: break
+                }
+                if claimsShortcut(pressed), NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
+                    return nil
                 }
             }
             return event

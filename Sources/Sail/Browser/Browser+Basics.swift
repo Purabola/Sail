@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import WebKit
 
 /// Everyday basics: history, per-site zoom, find in page, print.
@@ -169,8 +170,40 @@ extension Browser {
     /// Also used for window.print() from a page.
     func printPage(of tab: Tab) {
         if let printRequestHook { return printRequestHook(tab) }
+        // ⌘P in Google Slides presses its own Print (the slides as a PDF), not a print of the editor.
+        if let url = tab.url, url.host() == "docs.google.com", url.path().hasPrefix("/presentation/"),
+           let webView = tab.webView {
+            webView.callAsyncJavaScript("""
+                const button = [...document.querySelectorAll('[aria-label]')]
+                  .find(e => /^Print\\b/.test(e.getAttribute('aria-label')) && e.offsetParent);
+                if (!button) return false;
+                for (const type of ['mousedown', 'mouseup', 'click'])
+                  button.dispatchEvent(new MouseEvent(type, { bubbles: true, view: window }));
+                return true;
+                """, in: nil, in: .defaultClient) { [weak self] result in
+                if case .success(let pressed as Bool) = result, pressed { return }
+                self?.printWebPage(of: tab)
+            }
+            return
+        }
+        printWebPage(of: tab)
+    }
+
+    private func printWebPage(of tab: Tab) {
         guard let webView = tab.webView, let window = webView.window, !webView.bounds.isEmpty else { return }
         let operation = Self.printOperation(for: webView, info: NSPrintInfo.shared.copy() as! NSPrintInfo)
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    /// A PDF a page fetched to print (Google Slides' Print): the print sheet for it, as Chrome
+    /// does. It isn't saved anywhere.
+    func printPDF(_ data: Data, title: String, in tab: Tab) {
+        guard let document = PDFDocument(data: data) else { return }
+        if let printPDFHook { return printPDFHook(tab, document) }
+        guard let window = tab.webView?.window else { return }
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        guard let operation = document.printOperation(for: info, scalingMode: .pageScaleToFit, autoRotate: true) else { return }
+        operation.jobTitle = title
         operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
 

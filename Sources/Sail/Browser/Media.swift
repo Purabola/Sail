@@ -155,7 +155,12 @@ enum Media {
         weak var tab: Tab?
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard let body = message.body as? [String: Any], let frameID = body["frameID"] as? String else { return }
+            guard let body = message.body as? [String: Any] else { return }
+            if body["printIntent"] as? Bool == true {
+                MainActor.assumeIsolated { tab?.printIntended() }
+                return
+            }
+            guard let frameID = body["frameID"] as? String else { return }
             if body["hello"] as? Bool == true {
                 let frame = message.frameInfo
                 MainActor.assumeIsolated { tab?.frameCheckedIn(frame) }
@@ -197,6 +202,66 @@ enum SiteQuirks {
       new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true });
     })();
     """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
+
+    /// Google Slides/Docs' Print button, File → Print and ⌘P: tells Sail a print was asked for, so
+    /// the PDF the page then fetches gets the print sheet. (For Safari, Google sends Print the same
+    /// download as Download → PDF; Sail can't tell them apart from the request.) Runs in the
+    /// editor's own blank frames too: typing, ⌘P included, goes to a hidden one.
+    static let googlePrintIntent = WKUserScript(source: """
+    (() => {
+      let top = '';
+      try { top = window.top.location.hostname; } catch (e) { return; }
+      if (top !== 'docs.google.com') return;
+      let last = 0;
+      const tell = () => {
+        if (Date.now() - last < 500) return;
+        last = Date.now();
+        try { window.webkit.messageHandlers.\(Media.handlerName).postMessage({ printIntent: true }); } catch (e) {}
+      };
+      const isPrint = (target) => {
+        const el = target && target.closest ? target : target && target.parentElement;
+        if (!el) return false;
+        const button = el.closest('[aria-label]');
+        if (button && /^Print\\b/.test(button.getAttribute('aria-label')) && !/^Print settings/.test(button.getAttribute('aria-label'))) return true;
+        const item = el.closest('.goog-menuitem');
+        const text = item ? item.textContent.trim() : '';
+        return /^Print\\b/.test(text) && !/^Print settings/.test(text);
+      };
+      for (const type of ['mouseup', 'click']) {
+        document.addEventListener(type, (e) => { if (isPrint(e.target)) tell(); }, true);
+      }
+      document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') tell();
+      }, true);
+    })();
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
+
+    /// Schoology's standalone tool page (/external_tool/…/launch, which loads …/launch/iframe and
+    /// posts into it) frames the tool without passing on the microphone, so WebKit refuses
+    /// Edpuzzle's voice answers before Sail is ever asked. Its assignment page does pass them on.
+    /// Every frame in a Schoology page may ask for the microphone and camera, any site: set before
+    /// the tool's page loads, which is when WebKit reads it. Sail still asks you per site.
+    static let schoologyFrameAllow = WKUserScript(source: """
+    (() => {
+      if (!/(^|\\.)schoology\\.com$/.test(location.hostname)) return;
+      const wanted = ['microphone', 'camera'];
+      const allow = (frame) => {
+        const parts = (frame.getAttribute('allow') || '').split(';').map(s => s.trim()).filter(Boolean);
+        const kept = parts.filter(p => !wanted.includes(p.split(/\\s+/)[0]));
+        const value = kept.concat(wanted.map(w => w + ' *')).join('; ');
+        if (frame.getAttribute('allow') !== value) frame.setAttribute('allow', value);
+      };
+      const look = (root) => {
+        if (root.tagName === 'IFRAME') allow(root);
+        if (root.querySelectorAll) root.querySelectorAll('iframe').forEach(allow);
+      };
+      new MutationObserver((records) => records.forEach((r) => {
+        if (r.type === 'attributes') allow(r.target);
+        else r.addedNodes.forEach(look);
+      })).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['allow'] });
+      look(document);
+    })();
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
 }
 
 extension Tab {
@@ -211,6 +276,8 @@ extension Tab {
         linkBridge.tab = self
         controller.addUserScript(Media.linkScript)
         controller.addUserScript(SiteQuirks.schoologyToolFrame)
+        controller.addUserScript(SiteQuirks.schoologyFrameAllow)
+        controller.addUserScript(SiteQuirks.googlePrintIntent)
         controller.add(linkBridge, contentWorld: .defaultClient, name: Media.linkHandlerName)
     }
 

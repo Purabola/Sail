@@ -1295,6 +1295,183 @@ extension Browser {
                       "a key press becomes a shortcut (⇧⌘G, ⌥⌘↓) (got \(g?.display ?? "nil"), \(arrow?.display ?? "nil"))")
             }
 
+            // Sail's shortcuts win over a page that wants the keys (⌘S in Google Docs), except Find and
+            // Back/Forward, which a page does better; keys Sail doesn't use stay the page's.
+            do {
+                let claimed = ["s", "p", "d", "t", "w"].allSatisfy { claimsShortcut(ShortcutBinding($0)) }
+                let left = ["f", "g", "[", "]", "b", "z"].filter { claimsShortcut(ShortcutBinding($0)) }
+                check(claimed && left.isEmpty, "Sail's shortcuts come before the page's, but Find, Back/Forward and others stay the page's (also claimed: \(left))")
+                let tab = open(URL(string: "https://example.com/")!)
+                try? await Task.sleep(for: .seconds(2))
+                tab.webView?.loadHTMLString("""
+                    <script>window.saves = 0; addEventListener('keydown', e => {
+                      if (e.metaKey && e.key === 's') { e.preventDefault(); window.saves++; } }, true);</script>
+                    """, baseURL: URL(string: "https://docs.example.com/"))
+                try? await Task.sleep(for: .seconds(1))
+                if let window = tab.webView?.window, window.isMainWindow, let page = tab.webView {
+                    window.makeFirstResponder(page)
+                    let sidebarWas = sidebarVisible
+                    for type in [NSEvent.EventType.keyDown, .keyUp] {
+                        if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command,
+                                                        timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: window.windowNumber, context: nil, characters: "s",
+                                                        charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1) {
+                            NSApp.sendEvent(event)
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(500))
+                    let saves = try? await page.callAsyncJavaScript("return window.saves", contentWorld: .page) as? Int
+                    let toggled = sidebarVisible != sidebarWas
+                    sidebarVisible = sidebarWas
+                    sidebarPeek = false
+                    check(toggled && saves == 0, "⌘S toggles the sidebar even on a page that takes ⌘S (toggled: \(toggled), page saw it \(saves ?? -1)×)")
+                } else {
+                    print("[selftest] SKIP ⌘S toggles the sidebar even on a page that takes ⌘S (window not in front)")
+                }
+                close(tab, discard: true)
+            }
+
+            // Google Slides' Print: a hidden frame loads the deck as a PDF "not as an attachment"
+            // (the server sends it as one anyway). It goes to the print sheet, not to Downloads.
+            do {
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sail-print-test-\(UUID().uuidString)")
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let deck = PDFDocument()
+                for i in 0..<3 {
+                    let image = NSImage(size: NSSize(width: 400, height: 300), flipped: false) { rect in
+                        NSColor(hue: CGFloat(i) / 3, saturation: 0.5, brightness: 0.9, alpha: 1).setFill()
+                        rect.fill()
+                        return true
+                    }
+                    if let page = PDFPage(image: image) { deck.insert(page, at: i) }
+                }
+                deck.write(to: folder.appendingPathComponent("deck.pdf"))
+                let page = folder.appendingPathComponent("slides.html")
+                try? "<iframe style='display:none' src='deck.pdf?id=1&attachment=false'></iframe>"
+                    .write(to: page, atomically: true, encoding: .utf8)
+                let tab = open(URL(string: "https://example.com/")!)
+                try? await Task.sleep(for: .seconds(2))
+                let downloadsBefore = downloads.items.count
+                var printed: PDFDocument?
+                printPDFHook = { asked, document in if asked === tab { printed = document } }
+                TabDelegate.printFromAnySite = true
+                tab.webView?.loadFileURL(page, allowingReadAccessTo: folder)
+                for _ in 0..<20 where printed == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                printPDFHook = nil
+                TabDelegate.printFromAnySite = false
+                close(tab, discard: true)
+                check(printed?.pageCount == 3 && downloads.items.count == downloadsBefore
+                      && TabDelegate.asksToPrint(URL(string: "https://docs.google.com/presentation/d/x/export/pdf?id=x&pageid=p&attachment=false")!)
+                      && !TabDelegate.asksToPrint(URL(string: "https://docs.google.com/presentation/d/x/export/pdf?id=x")!)
+                      && !TabDelegate.asksToPrint(URL(string: "https://lms.example.edu/files/1/view.pdf?attachment=false")!),
+                      "a PDF a page asks for to print opens the print sheet, not a download (got \(printed?.pageCount ?? 0) pages, \(downloads.items.count - downloadsBefore) downloads)")
+                try? FileManager.default.removeItem(at: folder)
+
+                // Slides for Safari: Print and Download → PDF load the same PDF; only Print's click counts.
+                let pdf = deck.dataRepresentation()?.base64EncodedString() ?? ""
+                let slides = open(URL(string: "https://example.com/")!)
+                try? await Task.sleep(for: .seconds(2))
+                slides.webView?.loadHTMLString("""
+                    <button id='print' aria-label='Print (⌘P)'>P</button><button id='download'>D</button>
+                    <script>
+                      const bytes = Uint8Array.from(atob('\(pdf)'), c => c.charCodeAt(0));
+                      const load = () => { const f = document.createElement('iframe'); f.style.display = 'none';
+                        f.src = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); document.body.append(f); };
+                      document.getElementById('print').onclick = load;
+                      document.getElementById('download').onclick = load;
+                    </script>
+                    """, baseURL: URL(string: "https://docs.google.com/presentation/d/test/edit"))
+                try? await Task.sleep(for: .seconds(2))
+                func press(_ id: String) async -> Int {
+                    printed = nil
+                    _ = try? await slides.webView?.callAsyncJavaScript(
+                        "document.getElementById(id).click()", arguments: ["id": id], contentWorld: .page)
+                    for _ in 0..<12 where printed == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                    return printed?.pageCount ?? 0
+                }
+                printPDFHook = { asked, document in if asked === slides { printed = document } }
+                TabDelegate.printFromAnySite = true
+                let viaDownload = await press("download")
+                let viaPrint = await press("print")
+                close(slides, discard: true)
+                check(viaPrint == 3 && viaDownload == 0,
+                      "Slides' Print button prints its PDF; Download, the same request, doesn't (got \(viaPrint), \(viaDownload) pages)")
+
+                printPDFHook = nil
+                TabDelegate.printFromAnySite = false
+            }
+
+            // Edpuzzle in Schoology's standalone tool page: a frame Schoology doesn't let use the
+            // microphone gets it anyway (WebKit says "prompt", so Sail can ask), even one a form
+            // submits into straight away (as Schoology's launch page does); elsewhere WebKit's usual "denied" stands. The request then
+            // reaches Sail's sheet, asked for the frame's site in that page; answered Don't Allow here.
+            do {
+                let plain = "<iframe src='https://example.com/'></iframe>"
+                let posted = """
+                    <iframe name='tool'></iframe>
+                    <form id='launch' target='tool' action='https://example.com/'></form>
+                    <script>document.getElementById('launch').submit()</script>
+                    """
+                @MainActor func micFrame(_ page: String, base: String) async -> (Tab, WKFrameInfo?) {
+                    let tab = open(URL(string: "https://example.com/")!)
+                    if let preferences = tab.webView?.configuration.preferences {
+                        // This tab only: a fake microphone (never the real one, no macOS prompt),
+                        // and asking without the window focused, which a background run never is.
+                        WebKitInternals.set(preferences, "_setMockCaptureDevicesEnabled:", true)
+                        WebKitInternals.set(preferences, "_setGetUserMediaRequiresFocus:", false)
+                    }
+                    try? await Task.sleep(for: .seconds(2))
+                    tab.webView?.loadHTMLString(page, baseURL: URL(string: base))
+                    try? await Task.sleep(for: .seconds(3))
+                    return (tab, tab.scriptFrames.last { $0.securityOrigin.host == "example.com" })
+                }
+                @MainActor func micPermission(_ tab: Tab, _ frame: WKFrameInfo?) async -> String {
+                    guard let webView = tab.webView, let frame else { return "no frame" }
+                    let state = try? await webView.callAsyncJavaScript(
+                        "return (await navigator.permissions.query({ name: 'microphone' })).state",
+                        in: frame, contentWorld: .page)
+                    return state as? String ?? "?"
+                }
+                let launch = "https://district.schoology.com/external_tool/1/launch"
+                let (plainTab, plainFrame) = await micFrame(plain, base: launch)
+                let schoology = await micPermission(plainTab, plainFrame)
+                close(plainTab, discard: true)
+                let (postTab, postFrame) = await micFrame(posted, base: launch)
+                let schoologyPosted = await micPermission(postTab, postFrame)
+                let (otherTab, otherFrame) = await micFrame(plain, base: "https://example.org/embed")
+                let other = await micPermission(otherTab, otherFrame)
+                close(otherTab, discard: true)
+                check(schoology == "prompt" && schoologyPosted == "prompt" && other == "denied",
+                      "a frame in Schoology may ask for the microphone, loaded or submitted into; other sites' rules stand (got \(schoology), \(schoologyPosted), \(other))")
+
+                // WebKit starts capture only for a page on screen; a background run has none.
+                if postTab.webView?.window == nil {
+                    print("[selftest] SKIP a framed site's microphone request reaches Sail's sheet (window not on screen)")
+                } else {
+                    mediaPermissions = [:]
+                    if let webView = postTab.webView, let postFrame {
+                        webView.callAsyncJavaScript("""
+                            window.__sailMic = 'waiting';
+                            navigator.mediaDevices.getUserMedia({ audio: true })
+                              .then(() => { window.__sailMic = 'granted'; }, (e) => { window.__sailMic = e.name; });
+                            """, in: postFrame, in: .page) { _ in }
+                    }
+                    var sheet: NSWindow?
+                    for _ in 0..<20 where sheet == nil {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        sheet = postTab.webView?.window?.attachedSheet
+                    }
+                    if let sheet { sheet.sheetParent?.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+                    try? await Task.sleep(for: .milliseconds(300))
+                    let mic = postFrame == nil ? nil : try? await postTab.webView?.callAsyncJavaScript(
+                        "return window.__sailMic", in: postFrame, contentWorld: .page)
+                    check(sheet != nil && mediaPermissions["example.com (in district.schoology.com) microphone"] == .deny,
+                          "a framed site's microphone request reaches Sail's sheet, asked for that site (got \(sheet == nil ? "no sheet" : "sheet"), \(mediaPermissions.keys.sorted()), page: \(mic as? String ?? "?"))")
+                }
+                mediaPermissions = [:]
+                close(postTab, discard: true)
+            }
+
             // Focus mode (Dev/FocusProbes.swift).
             await runFocusSelfTest(check)
 

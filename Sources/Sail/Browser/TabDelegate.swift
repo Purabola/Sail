@@ -21,6 +21,13 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     var didFinish: ((WKWebView) -> Void)?
     var didStartDownload: ((WKDownload) -> Void)?
 
+    /// You pressed Print in Google Docs/Slides, or a frame asked for a PDF "not as an attachment"
+    /// (what Slides does for Chrome). The PDF a hidden frame then loads is printed, not downloaded.
+    /// For Safari, Slides' Print and Download → PDF send the very same request, so it's the click
+    /// that tells them apart.
+    private var printRequestedAt: Date?
+    private var printNextDownload = false
+
     /// "Don't show more dialogs from this page" was ticked; resets when the page changes.
     private var dialogsSuppressed = false
 
@@ -89,7 +96,12 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             browser?.openLink(url, from: tab, inBackground: !flags.contains(.shift))
             return
         }
+        if navigationAction.targetFrame?.isMainFrame == false, let url = navigationAction.request.url,
+           Self.asksToPrint(url) {
+            printRequestedAt = .now
+        }
         if navigationAction.targetFrame?.isMainFrame == true {
+            printRequestedAt = nil  // a print that never came back doesn't carry over to the next page
             navigationLog.log("load \(navigationAction.request.httpMethod ?? "GET", privacy: .public) \(logged(navigationAction.request.url), privacy: .public)")
             willNavigateMainFrame?(navigationAction.request.url, webView)
         } else if navigationAction.targetFrame != nil {
@@ -149,6 +161,15 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             navigationLog.log("frame response \(http.statusCode) \(logged(http.url), privacy: .public) \(mime, privacy: .public), x-frame-options \(xfo, privacy: .public), \(ancestors.trimmingCharacters(in: .whitespaces), privacy: .public)")
         }
         let isPage = mime.isEmpty || mime.hasPrefix("text/") || mime.contains("html") || mime.contains("xml")
+        // The PDF a frame asked for to print (after redirects, so the request is remembered).
+        if !navigationResponse.isForMainFrame, mime == "application/pdf", let url = navigationResponse.response.url,
+           Self.isPrintSource(url), let asked = printRequestedAt, Date.now.timeIntervalSince(asked) < 20 {
+            printRequestedAt = nil
+            printNextDownload = true
+            navigationLog.log("print pdf \(logged(navigationResponse.response.url), privacy: .public)")
+            decisionHandler(.download)
+            return
+        }
         if disposition.hasPrefix("attachment")
             || (navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType && !isPage) {
             navigationLog.log("download \(logged(navigationResponse.response.url), privacy: .public): \(mime, privacy: .public), disposition \(disposition.isEmpty ? "-" : "set", privacy: .public), main frame \(navigationResponse.isForMainFrame)")
@@ -164,6 +185,14 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        if printNextDownload {
+            printNextDownload = false
+            MainActor.assumeIsolated {
+                guard let tab else { return }
+                PrintDownload.start(download, title: webView.title ?? "", tab: tab)
+            }
+            return
+        }
         didStartDownload?(download)
         closeIfOnlyADownload(webView)
     }
@@ -378,7 +407,19 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             case .microphone: "microphone"
             default: "camera and microphone"
             }
-            let key = "\(origin.host) \(what)"
+            // WebKit passes the tab's site; the one asking may be a frame in it (Edpuzzle in
+            // Schoology). Name both, and remember the answer for that pair only. A sandboxed frame
+            // has no site of its own, so it's never mistaken for the page.
+            let frameHost = frame.securityOrigin.host
+            let who: String
+            if frame.isMainFrame || frameHost == origin.host {
+                who = origin.host
+            } else if frameHost.isEmpty {
+                who = "a sandboxed frame in \(origin.host)"
+            } else {
+                who = "\(frameHost) (in \(origin.host))"
+            }
+            let key = "\(who) \(what)"
             if let remembered = browser?.mediaPermissions[key] {
                 decisionHandler(remembered)
                 return
@@ -388,7 +429,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 return
             }
             let alert = NSAlert()
-            alert.messageText = "Allow \(origin.host) to use your \(what)?"
+            alert.messageText = "Allow \(who) to use your \(what)?"
             alert.informativeText = "Sail remembers your answer for this site until you quit."
             alert.addButton(withTitle: "Allow")
             alert.addButton(withTitle: "Don't Allow")
@@ -453,5 +494,71 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 }
             }
         }
+    }
+}
+
+extension TabDelegate {
+    func notePrintIntent() { printRequestedAt = .now }
+
+    /// Self-test only: any page's "attachment=false" PDF counts (the test can't serve Google's).
+    static var printFromAnySite = false
+
+    /// Google Docs/Slides/Sheets ask for an export "not as an attachment" when it's for printing
+    /// (Download → PDF asks for the same export without it). Other sites' use of the flag is theirs.
+    static func asksToPrint(_ url: URL) -> Bool {
+        let flagged = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .contains { $0.name == "attachment" && $0.value == "false" } == true
+        return flagged && (printFromAnySite || (url.host() == "docs.google.com" && url.path().contains("/export")))
+    }
+
+    /// Where that export's PDF comes from (it redirects to googleusercontent.com).
+    static func isPrintSource(_ url: URL) -> Bool {
+        let host = url.host() ?? ""
+        return printFromAnySite || host == "docs.google.com" || host.hasSuffix(".googleusercontent.com")
+    }
+}
+
+/// Fetches a PDF to print into a temporary file, then hands it to the print sheet and deletes it.
+@MainActor
+final class PrintDownload: NSObject, WKDownloadDelegate {
+    private static var running: Set<PrintDownload> = []
+    private let title: String
+    private weak var tab: Tab?
+    private var file: URL?
+
+    private init(title: String, tab: Tab) {
+        self.title = title
+        self.tab = tab
+    }
+
+    static func start(_ download: WKDownload, title: String, tab: Tab) {
+        let printer = PrintDownload(title: title, tab: tab)
+        running.insert(printer)
+        download.delegate = printer
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String) async -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Sail Print \(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        file = folder.appendingPathComponent(suggestedFilename.isEmpty ? "print.pdf" : suggestedFilename)
+        return file
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        if let file, let data = try? Data(contentsOf: file), let tab {
+            tab.browser?.printPDF(data, title: title, in: tab)
+        }
+        finish()
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        navigationLog.log("print pdf failed: \(error.localizedDescription, privacy: .public)")
+        finish()
+    }
+
+    private func finish() {
+        if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        Self.running.remove(self)
     }
 }
