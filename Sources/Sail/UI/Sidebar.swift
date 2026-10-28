@@ -26,9 +26,13 @@ struct Sidebar: View {
                 insertion: .move(edge: browser.spaceSwitchForward ? .trailing : .leading).combined(with: .opacity),
                 removal: .opacity))
             .animation(.easeOut(duration: 0.22), value: browser.space.id)
+            // Outside the list, so it stays put when Spaces slide; it pushes the list up.
+            FocusSidebarCard()
             MediaControls()
             SpaceBar()
         }
+        .animation(FocusStyle.spring, value: browser.focus?.id)
+        .animation(FocusStyle.spring, value: browser.focusSummary?.id)
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
         .background {
@@ -49,16 +53,16 @@ private struct TopBar: View {
         HStack(spacing: 2) {
             // Space for the window's close/minimize/zoom buttons (acts like a title bar).
             TitleBarArea().frame(width: 70)
-            IconButton(symbol: "sidebar.left", help: "Hide Sidebar (⌘S)") {
+            IconButton(symbol: "sidebar.left", help: browser.help("Hide Sidebar", .toggleSidebar)) {
                 browser.sidebarVisible.toggle()
                 browser.sidebarPeek = false
             }
             // Empty space: drag to move the window, double-click to fill the screen.
             TitleBarArea()
             ExtensionButtons()
-            IconButton(symbol: "arrow.left", help: "Back (⌘[)", disabled: !(tab?.canGoBack ?? false)) { tab?.webView?.goBack() }
-            IconButton(symbol: "arrow.right", help: "Forward (⌘])", disabled: !(tab?.canGoForward ?? false)) { tab?.webView?.goForward() }
-            IconButton(symbol: tab?.isLoading == true ? "xmark" : "arrow.clockwise", help: "Reload (⌘R)", disabled: tab == nil) {
+            IconButton(symbol: "arrow.left", help: browser.help("Back", .back), disabled: !(tab?.canGoBack ?? false)) { tab?.webView?.goBack() }
+            IconButton(symbol: "arrow.right", help: browser.help("Forward", .forward), disabled: !(tab?.canGoForward ?? false)) { tab?.webView?.goForward() }
+            IconButton(symbol: tab?.isLoading == true ? "xmark" : "arrow.clockwise", help: browser.help("Reload", .reload), disabled: tab == nil) {
                 if tab?.isLoading == true { tab?.webView?.stopLoading() } else { tab?.webView?.reload() }
             }
         }
@@ -84,7 +88,7 @@ private struct URLBar: View {
             if let tab, tab.url != nil {
                 LoginMenu(tab: tab)
                 BlockingMenu(tab: tab)
-                RowButton(symbol: "link", help: "Copy Link (⇧⌘C)") { browser.copyCurrentURL() }
+                RowButton(symbol: "link", help: browser.help("Copy Link", .copyURL)) { browser.copyCurrentURL() }
             }
         }
         .padding(.horizontal, 10)
@@ -219,7 +223,8 @@ private struct MediaControls: View {
     var body: some View {
         let visible = browser.visibleTabs
         let playing = browser.spaces.flatMap(\.allTabs).filter { tab in
-            (tab.isAudible || tab.isMediaPaused) && !visible.contains { $0 === tab }
+            // Not a resting site's (its Play button would get around the block).
+            (tab.isAudible || tab.isMediaPaused) && !visible.contains { $0 === tab } && tab.focusBlockedURL == nil
         }
         VStack(spacing: 4) {
             ForEach(playing.prefix(2)) { tab in
@@ -256,7 +261,7 @@ private struct SpaceBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            IconButton(symbol: "archivebox", help: "Archive (⌥⌘A)") { openWindow(id: "archive") }
+            IconButton(symbol: "archivebox", help: browser.help("Archive", .archive)) { openWindow(id: "archive") }
             DownloadsButton()
             Spacer(minLength: 0)
             // Scrolls sideways once the Spaces don't fit the sidebar's width.

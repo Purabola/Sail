@@ -37,99 +37,80 @@ struct SailApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
+            // Items with a ShortcutID take their keys from Settings › Shortcuts (see MenuButton).
             CommandGroup(after: .windowArrangement) {
-                OpenArchiveButton()
-                OpenWindowButton(title: "Passwords", id: "passwords")
-                OpenWindowButton(title: "History", id: "history", shortcut: "y")
+                OpenWindowButton(id: .archive, window: "archive", browser: browser)
+                OpenWindowButton(id: .passwords, window: "passwords", browser: browser)
+                OpenWindowButton(id: .history, window: "history", browser: browser)
             }
             CommandGroup(replacing: .importExport) {
-                OpenWindowButton(title: "Import from Arc…", id: "arc-import")
-                Button("Import Passwords…") { browser.importPasswordsFromFile() }
+                OpenWindowButton(id: .importArc, window: "arc-import", browser: browser)
+                MenuButton(.importPasswords, browser) { browser.importPasswordsFromFile() }
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Tab") { browser.commandBar = .newTab }
-                    .keyboardShortcut("t")
-                Button("Open Location…") { browser.commandBar = .editCurrent }
-                    .keyboardShortcut("l")
-                Button("Reopen Closed Tab") { browser.reopenClosedTab() }
-                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                // Not under the Start Focus sheet or the challenge: the bar would take the keys unseen.
+                MenuButton(.newTab, browser) { if !browser.focusOverlayOpen { browser.commandBar = .newTab } }
+                MenuButton(.openLocation, browser) { if !browser.focusOverlayOpen { browser.commandBar = .editCurrent } }
+                MenuButton(.reopenClosedTab, browser) { browser.reopenClosedTab() }
                 Divider()
-                Button("Close Tab") { browser.closeFrontmost() }
-                    .keyboardShortcut("w")
+                MenuButton(.closeTab, browser) { browser.closeFrontmost() }
             }
             CommandGroup(after: .pasteboard) {
                 Divider()
-                Button("Copy URL") { browser.copyCurrentURL() }
-                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                MenuButton(.copyURL, browser) { browser.copyCurrentURL() }
                 Divider()
-                Button("Find…") { browser.showFind() }
-                    .keyboardShortcut("f")
-                Button("Find Next") { browser.find() }
-                    .keyboardShortcut("g")
-                Button("Find Previous") { browser.find(backwards: true) }
-                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                MenuButton(.find, browser) { if !browser.focusOverlayOpen { browser.showFind() } }
+                MenuButton(.findNext, browser) { browser.find() }
+                MenuButton(.findPrevious, browser) { browser.find(backwards: true) }
             }
             CommandGroup(replacing: .printItem) {
-                Button("Export as PDF…") { browser.exportPDF() }
-                Button("Print…") { browser.printPage() }
-                    .keyboardShortcut("p")
+                MenuButton(.exportPDF, browser) { browser.exportPDF() }
+                MenuButton(.print, browser) { browser.printPage() }
             }
             CommandGroup(after: .toolbar) {
-                // ⌘= is what you press for ⌘+ on most keyboards (no Shift needed).
-                Button("Zoom In") { browser.zoom(step: 1) }
-                    .keyboardShortcut("=")
-                Button("Zoom Out") { browser.zoom(step: -1) }
-                    .keyboardShortcut("-")
-                Button("Actual Size") { browser.zoom(step: 0) }
-                    .keyboardShortcut("0")
+                MenuButton(.zoomIn, browser) { browser.zoom(step: 1) }
+                MenuButton(.zoomOut, browser) { browser.zoom(step: -1) }
+                MenuButton(.actualSize, browser) { browser.zoom(step: 0) }
                 Divider()
-                Button("Toggle Dark Mode") { browser.toggleDarkMode() }
-                Button("Web Inspector") { browser.showWebInspector() }
-                    .keyboardShortcut("i", modifiers: [.command, .option])
+                MenuButton(.toggleDarkMode, browser) { browser.toggleDarkMode() }
+                MenuButton(.webInspector, browser) { browser.showWebInspector() }
                 Divider()
             }
             CommandMenu("Tabs") {
-                Button("Pin / Unpin Tab") { if let tab = browser.selectedTab { browser.togglePin(tab) } }
-                    .keyboardShortcut("d")
-                Button("Rename Tab") { if let tab = browser.selectedTab { browser.startRename(tab) } }
-                Button("New Folder") { browser.newFolder() }
+                MenuButton(.pinTab, browser) { if let tab = browser.selectedTab { browser.togglePin(tab) } }
+                MenuButton(.renameTab, browser) { if let tab = browser.selectedTab, !browser.focusOverlayOpen { browser.startRename(tab) } }
+                MenuButton(.newFolder, browser) { browser.newFolder() }
                 Divider()
-                Button("Add Split View") { browser.startSplit() }
-                    .keyboardShortcut("d", modifiers: [.command, .shift])
-                Button("Remove from Split View") { if let tab = browser.selectedTab { browser.removeFromSplit(tab) } }
-                Button("Switch Split Layout") { browser.toggleSplitLayout() }
+                MenuButton(.addSplit, browser) { if !browser.focusOverlayOpen { browser.startSplit() } }
+                MenuButton(.removeFromSplit, browser) { if let tab = browser.selectedTab { browser.removeFromSplit(tab) } }
+                MenuButton(.switchSplitLayout, browser) { browser.toggleSplitLayout() }
                 Divider()
-                Button("Next Tab") { browser.selectTab(offset: 1) }
-                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                Button("Previous Tab") { browser.selectTab(offset: -1) }
-                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                MenuButton(.nextTab, browser) { browser.selectTab(offset: 1) }
+                MenuButton(.previousTab, browser) { browser.selectTab(offset: -1) }
                 ForEach(1...9, id: \.self) { number in
                     Button(number == 9 ? "Last Tab" : "Tab \(number)") { browser.selectTab(number: number) }
                         .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
                 }
             }
             CommandMenu("Navigate") {
-                Button("Back") { browser.selectedTab?.webView?.goBack() }
-                    .keyboardShortcut("[")
-                Button("Forward") { browser.selectedTab?.webView?.goForward() }
-                    .keyboardShortcut("]")
-                Button("Reload") { browser.selectedTab?.webView?.reload() }
-                    .keyboardShortcut("r")
+                MenuButton(.back, browser) { browser.selectedTab?.webView?.goBack() }
+                MenuButton(.forward, browser) { browser.selectedTab?.webView?.goForward() }
+                MenuButton(.reload, browser) { browser.selectedTab?.webView?.reload() }
                 Divider()
-                Button("Toggle Sidebar") {
+                MenuButton(.toggleSidebar, browser) {
                     browser.sidebarVisible.toggle()
                     browser.sidebarPeek = false
                 }
-                .keyboardShortcut("s")
+            }
+            CommandMenu("Focus") {
+                FocusMenuItems(browser: browser)
             }
             CommandMenu("Spaces") {
-                Button("New Space") { browser.newSpace() }
-                Button("Edit Space…") { browser.editingSpaceID = browser.space.id }
+                MenuButton(.newSpace, browser) { browser.newSpace() }
+                MenuButton(.editSpace, browser) { browser.editingSpaceID = browser.space.id }
                 Divider()
-                Button("Next Space") { browser.switchSpace(offset: 1) }
-                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-                Button("Previous Space") { browser.switchSpace(offset: -1) }
-                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                MenuButton(.nextSpace, browser) { browser.switchSpace(offset: 1) }
+                MenuButton(.previousSpace, browser) { browser.switchSpace(offset: -1) }
                 ForEach(1...9, id: \.self) { number in
                     Button("Space \(number)") { browser.switchSpace(number: number) }
                         .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .control)
@@ -177,28 +158,51 @@ struct SailApp: App {
     }
 }
 
-/// A menu item that opens one of Sail's windows (menus need a view to reach `openWindow`).
-private struct OpenWindowButton: View {
-    @Environment(\.openWindow) private var openWindow
-    let title: String
-    let id: String
-    var shortcut: KeyEquivalent? = nil
+/// A menu item whose keys come from Settings › Shortcuts. Reading the binding in a view's body
+/// is what makes SwiftUI update the real menu item when you change it (the commands themselves
+/// don't observe the model).
+struct MenuButton: View {
+    let id: ShortcutID
+    let browser: Browser
+    var title: String?
+    let action: () -> Void
+
+    init(_ id: ShortcutID, _ browser: Browser, title: String? = nil, action: @escaping () -> Void) {
+        self.id = id
+        self.browser = browser
+        self.title = title
+        self.action = action
+    }
 
     var body: some View {
-        if let shortcut {
-            Button(title) { openWindow(id: id) }.keyboardShortcut(shortcut)
-        } else {
-            Button(title) { openWindow(id: id) }
-        }
+        Button(title ?? id.title, action: action)
+            .keyboardShortcut(browser.shortcut(id))
     }
 }
 
-/// Menu item for the Archive window (menus need a view to reach `openWindow`).
-private struct OpenArchiveButton: View {
-    @Environment(\.openWindow) private var openWindow
+/// The Focus menu. A view, so the items enable and disable as a focus starts, breaks and ends.
+private struct FocusMenuItems: View {
+    let browser: Browser
 
     var body: some View {
-        Button("Archive") { openWindow(id: "archive") }
-            .keyboardShortcut("a", modifiers: [.command, .option])
+        let running = browser.focus != nil
+        MenuButton(.startFocus, browser) { browser.openFocusSetup() }
+            .disabled(running || browser.focusSetup != nil)
+        MenuButton(.focusBreak, browser) { browser.requestFocusBreak() }
+            .disabled(browser.focusPhase?.isFocus != true || browser.focusChallenge != nil)
+        MenuButton(.endFocus, browser) { browser.requestEndFocus() }
+            .disabled(!running || browser.focusChallenge != nil)
+    }
+}
+
+/// A menu item that opens one of Sail's windows (menus need a view to reach `openWindow`).
+private struct OpenWindowButton: View {
+    @Environment(\.openWindow) private var openWindow
+    let id: ShortcutID
+    let window: String
+    let browser: Browser
+
+    var body: some View {
+        MenuButton(id, browser) { openWindow(id: window) }
     }
 }

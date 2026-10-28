@@ -115,7 +115,7 @@ extension Browser {
         Task { @MainActor in
             while sidebarPeek {
                 try? await Task.sleep(for: .milliseconds(350))
-                let busy = peekHovering || renamingID != nil || dropTargetID != nil || downloads.isShowingList
+                let busy = peekHovering || renamingID != nil || dropTargetID != nil || downloads.isShowingList || focusMenuOpen
                 var mouseNearSidebar = false
                 if let window = NSApp.mainWindow {
                     mouseNearSidebar = NSEvent.mouseLocation.x - window.frame.minX < 262
@@ -143,8 +143,15 @@ extension Browser {
     func closeFrontmost() {
         if editingSpaceID != nil {
             editingSpaceID = nil  // the Space editor is a sheet on the browser window
+        } else if focusSetup != nil, NSApp.keyWindow?.isBrowserWindow != false {
+            focusSetup = nil  // Start Focus sheet: close it, never a tab hidden behind it
+        } else if focusChallenge != nil, NSApp.keyWindow?.isBrowserWindow != false {
+            return  // the challenge covers the window: no tab closes behind it (Esc is Never mind)
         } else if let key = NSApp.keyWindow, !key.isBrowserWindow, key.sheetParent == nil {
             key.performClose(nil)
+        } else if let key = NSApp.keyWindow, let parent = key.sheetParent, !parent.isBrowserWindow {
+            // A sheet on Settings (Add/Edit Keyword…): close the sheet, never a tab behind it.
+            if keywordEditing.isOpen { keywordEditing.isOpen = false } else { parent.endSheet(key) }
         } else {
             closeSelected()
         }

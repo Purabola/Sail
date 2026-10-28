@@ -18,8 +18,8 @@ struct FindBar: View {
             if !browser.findFoundMatch && !browser.findText.isEmpty {
                 Text("Not found").font(.caption).foregroundStyle(.red)
             }
-            IconButton(symbol: "chevron.up", help: "Previous (⇧⌘G)") { browser.find(backwards: true) }
-            IconButton(symbol: "chevron.down", help: "Next (⌘G)") { browser.find() }
+            IconButton(symbol: "chevron.up", help: browser.help("Previous", .findPrevious)) { browser.find(backwards: true) }
+            IconButton(symbol: "chevron.down", help: browser.help("Next", .findNext)) { browser.find() }
             IconButton(symbol: "xmark", help: "Close (Esc)") { browser.closeFind() }
         }
         .padding(.leading, 10)

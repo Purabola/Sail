@@ -27,6 +27,8 @@ final class CommandBarModel {
     @ObservationIgnored var mouseAtLastKey: CGPoint?
 
     @ObservationIgnored var engine: () -> SearchEngine = { .google }
+    /// The site-search keywords in effect (Settings › Search can change them).
+    @ObservationIgnored var keywords: () -> [String: KeywordSite] = { SearchEngine.defaultKeywords }
     @ObservationIgnored private var task: Task<Void, Never>?
     /// No cookies, so suggestion requests aren't tied to your logins.
     @ObservationIgnored private let session = URLSession(configuration: .ephemeral)
@@ -47,7 +49,7 @@ final class CommandBarModel {
     /// Typing (or pasting) a keyword and a space turns it into the pill.
     func type(_ new: String) {
         if keyword == nil, let space = new.firstIndex(of: " "),
-           case let key = String(new[..<space]), SearchEngine.site(forKeyword: key) != nil {
+           case let key = String(new[..<space]), SearchEngine.site(forKeyword: key, in: keywords()) != nil {
             keyword = key.lowercased()
             text = String(new[new.index(after: space)...])
         } else {
@@ -99,7 +101,7 @@ extension Browser {
         let text = commandModel.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
         var results: [CommandResult] = []
         // A site pill: only that site's search, plus suggestions for it.
-        if let keyword = commandModel.keyword, let site = SearchEngine.site(forKeyword: keyword) {
+        if let keyword = commandModel.keyword, let site = SearchEngine.site(forKeyword: keyword, in: settings.keywords) {
             let query = commandModel.text.trimmingCharacters(in: .whitespaces)
             guard !query.isEmpty else { return [] }
             return [CommandResult(id: "search", icon: .symbol("magnifyingglass"), title: query,
@@ -112,26 +114,34 @@ extension Browser {
                 .sorted { $0.lastActive > $1.lastActive }.prefix(6).map(tabResult)
         }
 
-        // Completion from history: "yout" → youtube.com, as the first row (Enter opens it).
+        // "focus 50 essay": start a focus. Typing the whole word puts it first; a beginning ("fo")
+        // goes after the first row, so "fo" + Return still opens what you were typing.
+        let focusRows = commandBar == .newTab ? focusCommandResults(text) : nil
+
         if !text.contains(" "), !CommandBarModel.looksLikeURL(text),
            let host = history(for: space.profile).completion(for: text), let url = URL(string: "https://\(host)") {
             results.append(CommandResult(id: "complete-\(host)", icon: .site(url), title: host,
-                                         detail: "Open · Tab to complete") { [unowned self] in
+                                         detail: isBlocking(url) ? "Blocked during focus" : "Open · Tab to complete") { [unowned self] in
                 submit(host)
             })
         }
         if CommandBarModel.looksLikeURL(text), let url = resolve(text) {
             results.append(CommandResult(id: "open", icon: .site(url), title: url.absoluteString,
-                                         detail: commandBar == .editCurrent ? "Go" : "Open") { [unowned self] in
+                                         detail: isBlocking(url) ? "Blocked during focus"
+                                            : commandBar == .editCurrent ? "Go" : "Open") { [unowned self] in
                 submit(text)
             })
         } else {
-            let keyword = SearchEngine.keywordSearch(text)
+            let keyword = SearchEngine.keywordSearch(text, in: settings.keywords)
             results.append(CommandResult(id: "search", icon: .symbol("magnifyingglass"),
                                          title: keyword.map { _ in String(text.split(separator: " ", maxSplits: 1)[1]) } ?? text,
                                          detail: "Search \(keyword?.name ?? settings.searchEngine.name)") { [unowned self] in
                 submit(text)
             })
+        }
+        if let focusRows {
+            let whole = text.lowercased().split(separator: " ").first == "focus"
+            results.insert(contentsOf: focusRows, at: whole ? 0 : min(1, results.count))
         }
         guard commandBar != .editCurrent else {
             return results + suggestionResults()
@@ -155,7 +165,7 @@ extension Browser {
             .map { entry in
                 CommandResult(id: "history-\(entry.url.absoluteString)", icon: .site(entry.url),
                               title: entry.title.isEmpty ? entry.url.absoluteString : entry.title,
-                              detail: "History") { [unowned self] in
+                              detail: isBlocking(entry.url) ? "Blocked during focus" : "History") { [unowned self] in
                     if commandBar == .split, let base = splitBase {
                         addToSplit(open(entry.url), alongside: base)
                     } else {
@@ -165,7 +175,9 @@ extension Browser {
                 }
             }
         if commandBar == .newTab {
-            results += actions().filter { $0.title.lowercased().contains(query) }.prefix(4)
+            // The focus rows above already cover the focus commands.
+            results += actions().filter { $0.title.lowercased().contains(query) && (focusRows == nil || !$0.id.contains("focus")) }
+                .prefix(4)
         }
         // Last: suggestions arrive a moment after you type, and must not shift rows you may have
         // already arrowed to (Enter would run something else).
@@ -217,7 +229,7 @@ extension Browser {
             action("Toggle Dark Mode", "circle.lefthalf.filled") { [unowned self] in toggleDarkMode() },
             action("Add Split View", "rectangle.split.2x1") { [unowned self] in startSplit() },
             action("Reopen Closed Tab", "arrow.uturn.backward") { [unowned self] in reopenClosedTab() },
-        ]
+        ] + focusActions()
         if let tab = selectedTab {
             list += [
                 action("Copy URL", "link") { [unowned self] in copyCurrentURL() },
@@ -295,7 +307,7 @@ struct CommandBar: View {
                 Image(systemName: browser.commandBar == .editCurrent ? "globe"
                       : browser.commandBar == .split ? "rectangle.split.2x1" : "magnifyingglass")
                     .foregroundStyle(.secondary)
-                let site = model.keyword.flatMap(SearchEngine.site(forKeyword:))
+                let site = model.keyword.flatMap { SearchEngine.site(forKeyword: $0, in: browser.settings.keywords) }
                 if let site {
                     HStack(spacing: 5) {
                         Favicon(url: site.home, isLoading: false)
@@ -329,7 +341,7 @@ struct CommandBar: View {
                         // A bare keyword ("amz") becomes its pill; otherwise accept the history completion.
                         let typed = model.text.trimmingCharacters(in: .whitespaces)
                         guard model.keyword == nil else { return .ignored }
-                        if SearchEngine.site(forKeyword: typed) != nil {
+                        if SearchEngine.site(forKeyword: typed, in: browser.settings.keywords) != nil {
                             model.type(typed + " ")
                             return .handled
                         }

@@ -46,6 +46,19 @@ struct BrowserView: View {
             }
         }
         .animation(.easeOut(duration: 0.14), value: browser.commandBar)
+        // Focus: the Start Focus sheet, then the challenge over everything.
+        .overlay {
+            if browser.focusSetup != nil {
+                FocusSetupOverlay()
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+        }
+        .animation(FocusStyle.spring, value: browser.focusSetup != nil)
+        .overlay {
+            FocusChallengeOverlay()
+                .transition(.opacity)
+        }
+        .animation(.easeOut(duration: 0.2), value: browser.focusChallenge)
         .ignoresSafeArea()
         .animation(.easeOut(duration: 0.18), value: browser.sidebarVisible)
         .animation(.easeOut(duration: 0.22), value: browser.currentSpaceID)  // Space color fades across
@@ -73,18 +86,22 @@ struct BrowserView: View {
         if let split = browser.currentSplit {
             SplitContent(split: split)
         } else if let webView = browser.selectedTab?.webView {
-            WebViewHost(webView: webView, takesFocus: browser.pageMayTakeFocus)
+            WebViewHost(webView: webView,
+                        takesFocus: browser.pageMayTakeFocus && browser.selectedTab?.focusBlockedURL == nil)
                 .overlay { if let tab = browser.selectedTab { LoadErrorPage(tab: tab) } }
+                .overlay { if let tab = browser.selectedTab { FocusBlockedPage(tab: tab) } }
                 .background { PageShadow(opacity: 0.15, radius: 3) }
-        } else if browser.selectedTab != nil {
+        } else if let tab = browser.selectedTab {
             RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                .overlay { FocusBlockedPage(tab: tab) }
         } else {
             RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
                 .fill(Color(nsColor: .controlBackgroundColor))
                 .overlay {
                     VStack(spacing: 6) {
                         Text("No tab open").font(.headline)
-                        Text("Press ⌘T to search or open a site").foregroundStyle(.secondary)
+                        Text(browser.binding(.newTab).map { "Press \($0.display) to search or open a site" }
+                             ?? "Choose File › New Tab to search or open a site").foregroundStyle(.secondary)
                     }
                 }
         }
@@ -422,10 +439,12 @@ struct SplitContent: View {
         let isFocused = tab === browser.selectedTab
         return ZStack {
             if let webView = tab.webView {
-                WebViewHost(webView: webView, takesFocus: isFocused && browser.pageMayTakeFocus)
+                WebViewHost(webView: webView, takesFocus: isFocused && browser.pageMayTakeFocus && tab.focusBlockedURL == nil)
                     .overlay { LoadErrorPage(tab: tab) }
+                    .overlay { FocusBlockedPage(tab: tab) }
             } else {
                 RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                    .overlay { FocusBlockedPage(tab: tab) }
             }
         }
         .overlay {

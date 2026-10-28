@@ -23,6 +23,14 @@ import PDFKit
 //   SAIL_MAIL_CHECK=1      counts only: recent Mail messages, summaries, message files found, codes found
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //                          (SAIL_EVAL_URL=<url> opens that page first)
+//   SAIL_RENDER_FOCUS=<dir> draw the focus UI (setup sheet, sidebar card in focus and breaks, floating
+//                          timer, resting page, challenge) into <dir> as PNGs, light and dark, then quit.
+//                          Use with SAIL_STATE_DIR. More focus hooks: Dev/FocusProbes.swift
+//   SAIL_FOCUS_TEST=1      only the focus part of the self-test (quicker), then quit
+//   SAIL_FOCUS_NOW_OFFSET=<seconds>  shift focus time (try a break without waiting)
+//   SAIL_FOCUS_SKIP_CHALLENGE=1      a "Skip" button on the focus challenge
+//                          (these two, and the focus self-test, only with SAIL_STATE_DIR set elsewhere)
+//   SAIL_CLAUDE_PATH=<file>          use this as the Claude CLI for the challenge (tests: a stub script)
 //   SAIL_DEMO=1            set up a sample sidebar for screenshots (=split: 4-pane grid, =split-columns / =split-rows: two panes; =find: find bar;
 //                          =<text>: ⌘T with text). Add SAIL_DARK=1 for dark mode.
 
@@ -36,6 +44,21 @@ extension Browser {
         }
         if env["SAIL_SELFTEST"] != nil {
             runSelfTest()
+        }
+        if let directory = env["SAIL_RENDER_FOCUS"] {
+            runFocusRender(into: directory)
+        }
+        if env["SAIL_FOCUS_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runFocusSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
         }
         if let csv = env["SAIL_PASSWORD_TEST"] {
             // Only ever against a throwaway keychain file, never the real Keychain.
@@ -611,6 +634,7 @@ extension Browser {
         }
     }
 
+
     /// Exercises sleep → wake → save → reload of the save file, without touching the UI.
     func runSelfTest() {
         Task { @MainActor in
@@ -1138,6 +1162,141 @@ extension Browser {
             let removed = await removal.value
             let after = await WKWebsiteDataStore.allDataStoreIdentifiers
             check(removed && !after.contains(leftover), "site data still in use is removed once free (retry)")
+
+            // Site-search keywords you can edit (Settings › Search).
+            do {
+                settings.setKeyword("xx", to: KeywordSite(name: "Example", template: "https://example.org/find?q=%s"))
+                let custom = resolve("xx foo")
+                commandBar = .newTab
+                commandModel.type("xx foo")
+                let customPill = commandModel.keyword == "xx" && commandResults().first?.detail == "Search Example"
+                commandBar = nil
+                check(custom?.host() == "example.org" && custom?.query == "q=foo" && customPill,
+                      "a keyword you add searches its site, with a pill (got \(custom?.absoluteString ?? "nil"))")
+                settings.setKeyword("yt", to: nil)
+                commandBar = .newTab
+                commandModel.type("yt lofi")
+                let noPill = commandModel.keyword == nil && commandModel.text == "yt lofi"
+                commandBar = nil
+                check(noPill && resolve("yt lofi")?.host() == "www.google.com",
+                      "a removed built-in keyword is a normal search, no pill")
+                let saved = (try? JSONEncoder().encode(settings)).flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
+                check(saved?.keywords["xx"]?.name == "Example" && saved?.keywords["yt"] == nil
+                      && saved?.removedKeywords == ["yt"] && saved?.customKeywords.count == 1 && saved?.keywords["amz"] != nil,
+                      "keyword changes survive saving (only the differences are stored)")
+                settings.restoreDefaultKeywords()
+                check(resolve("yt lofi")?.host() == "www.youtube.com" && resolve("xx foo")?.host() == "www.google.com",
+                      "Restore Defaults brings back the built-in keywords")
+                let none = Set<String>()
+                check(KeywordSite.problem(keyword: "Yt", name: "A", template: "https://a.com/?q=%s", existing: none) != nil
+                      && KeywordSite.problem(keyword: "a b", name: "A", template: "https://a.com/?q=%s", existing: none) != nil
+                      && KeywordSite.problem(keyword: "yt", name: "A", template: "https://a.com/?q=%s", existing: ["yt"]) != nil
+                      && KeywordSite.problem(keyword: "a", name: "A", template: "https://a.com/?q=x", existing: none) != nil
+                      && KeywordSite.problem(keyword: "a", name: "A", template: "ftp://a.com/%s", existing: none) != nil
+                      && KeywordSite.problem(keyword: "a", name: "A", template: "https://a.com/?q=%s", existing: none) == nil,
+                      "keyword editor rejects capitals, spaces, duplicates, a URL without %s or not http(s)")
+                let odd = try? JSONDecoder().decode(Settings.self, from: Data(#"""
+                    {"customKeywords":{"ok":{"name":"OK","template":"https://ok.com/?q=%s"},"bad":5},"removedKeywords":"yt",
+                     "shortcutOverrides":{"reload":{"key":"r","modifiers":24},"back":"removed","forward":7,
+                                          "zoomIn":{"key":"nonsense","modifiers":16},"someday":"removed","closeTab":"removed",
+                                          "find":{"key":"f","modifiers":16}}}
+                    """#.utf8))
+                let garbage = try? JSONDecoder().decode(Settings.self, from: Data(#"{"customKeywords":"x","shortcutOverrides":[1,2],"removedKeywords":{}}"#.utf8))
+                check(odd?.customKeywords.keys.sorted() == ["ok"] && odd?.removedKeywords.isEmpty == true
+                      && odd?.shortcutOverrides["reload"] == .keys(ShortcutBinding("r", [.command, .option]))
+                      && odd?.shortcutOverrides["back"] == .removed && odd?.shortcutOverrides["forward"] == nil
+                      && odd?.shortcutOverrides["zoomIn"] == nil && odd?.shortcutOverrides["someday"] == nil
+                      && odd?.shortcutOverrides["closeTab"] == nil && odd?.shortcutOverrides["find"] == nil
+                      && garbage?.customKeywords.isEmpty == true && garbage?.shortcutOverrides.isEmpty == true,
+                      "bad saved keywords and shortcuts are dropped one by one, not the whole save file (and unknown or unchangeable commands, or a default)")
+            }
+            // Shortcuts you can change (Settings › Shortcuts) change the real menu items.
+            do {
+                func menuItem(_ title: String, in menu: NSMenu? = NSApp.mainMenu) -> NSMenuItem? {
+                    for item in menu?.items ?? [] {
+                        if item.title == title { return item }
+                        if let found = menuItem(title, in: item.submenu) { return found }
+                    }
+                    return nil
+                }
+                func keys(_ title: String) -> String {
+                    guard let item = menuItem(title) else { return "missing" }
+                    return "\(item.keyEquivalent)/\(item.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask).rawValue)"
+                }
+                let commandOnly = NSEvent.ModifierFlags.command.rawValue
+                let commandOption = NSEvent.ModifierFlags([.command, .option]).rawValue
+                let before = keys("Reload")
+                setShortcut(.reload, to: ShortcutBinding("k", [.command, .option]))
+                try? await Task.sleep(for: .milliseconds(800))
+                let changed = keys("Reload")
+                check(before == "r/\(commandOnly)" && changed == "k/\(commandOption)" && binding(.reload)?.display == "⌥⌘K",
+                      "changing a shortcut changes the menu item's keys (got \(before) → \(changed))")
+                // The keys themselves: the new ones run the command, the old ones no longer do.
+                func press(_ key: String, _ flags: NSEvent.ModifierFlags, keyCode: UInt16) -> Bool {
+                    guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                                       windowNumber: 0, context: nil, characters: key,
+                                                       charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode)
+                    else { return false }
+                    return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false
+                }
+                let sidebarWas = sidebarVisible
+                setShortcut(.toggleSidebar, to: ShortcutBinding("j", [.command, .option]))
+                try? await Task.sleep(for: .milliseconds(300))
+                let oldKeyRan = press("s", .command, keyCode: 1) || sidebarVisible != sidebarWas
+                let newKeyRan = press("j", [.command, .option], keyCode: 38) && sidebarVisible != sidebarWas
+                sidebarVisible = sidebarWas
+                sidebarPeek = false
+                check(!oldKeyRan && newKeyRan, "a changed shortcut works at once and the old keys stop (old ran: \(oldKeyRan), new ran: \(newKeyRan))")
+                setShortcut(.reload, to: nil)
+                try? await Task.sleep(for: .milliseconds(800))
+                let removed = keys("Reload")
+                check(removed.hasPrefix("/") && shortcut(.reload) == nil, "removing a shortcut clears the menu item's keys (got \(removed))")
+                setShortcut(.nextTab, to: ShortcutBinding("j", [.command, .control]))
+                saveNow()
+                let reloaded = store.load()?.settings.shortcutOverrides
+                check(reloaded?["reload"] == .removed && reloaded?["nextTab"] == .keys(ShortcutBinding("j", [.command, .control])),
+                      "changed shortcuts are saved")
+                resetAllShortcuts()
+                try? await Task.sleep(for: .milliseconds(800))
+                let restored = keys("Reload")
+                check(restored == "r/\(commandOnly)" && keys("Next Tab").hasPrefix("\u{F701}/") && shortcutOverrides.isEmpty,
+                      "Restore All Defaults puts the menu keys back (got \(restored), next tab \(keys("Next Tab").unicodeScalars.first.map { String($0.value, radix: 16) } ?? "?"))")
+                saveNow()
+                check(shortcutConflict(ShortcutBinding("t"), for: .reload) == .command(.newTab)
+                      && shortcutConflict(ShortcutBinding("q"), for: .reload) == .fixed("Quit Sail")
+                      && shortcutConflict(ShortcutBinding("2", .control), for: .reload) == .fixed("Space 2")
+                      && shortcutConflict(ShortcutBinding("w"), for: .reload) == .fixed("Close Tab")
+                      && shortcutConflict(ShortcutBinding("r"), for: .reload) == nil
+                      && shortcutConflict(ShortcutBinding("k", [.command, .option]), for: .reload) == nil,
+                      "shortcut conflicts: another command, a system key, the ⌃digit Spaces, ⌘W")
+                check(shortcutConflict(ShortcutBinding("right", .control), for: .nextSpace) == .fixed("Move right a space")
+                      && shortcutConflict(ShortcutBinding("up", .control), for: .nextSpace) != nil
+                      && shortcutConflict(ShortcutBinding("4", [.command, .shift]), for: .reload) == .fixed("Screenshot of an area")
+                      && shortcutConflict(ShortcutBinding("6", [.command, .shift]), for: .reload) == nil,
+                      "macOS's own keys (⌃←/→/↑/↓, ⇧⌘3/4/5) can't be given to a command")
+                setShortcut(.find, to: ShortcutBinding("k", [.command, .option]))
+                setShortcut(.reload, to: ShortcutBinding("f"))
+                let resetClash = resetShortcut(.find)
+                check(resetClash == .command(.reload) && binding(.find) == ShortcutBinding("k", [.command, .option])
+                      && binding(.reload) == ShortcutBinding("f"),
+                      "resetting a shortcut whose keys another command took asks first instead of doubling them up")
+                resetAllShortcuts()
+                try? await Task.sleep(for: .milliseconds(300))
+                let shiftG = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+                                              windowNumber: 0, context: nil, characters: "G", charactersIgnoringModifiers: "G",
+                                              isARepeat: false, keyCode: 5)
+                let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .option, .function, .numericPad],
+                                            timestamp: 0, windowNumber: 0, context: nil, characters: "\u{F701}",
+                                            charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125)
+                let g = shiftG.flatMap(ShortcutBinding.init(event:))
+                let arrow = down.flatMap(ShortcutBinding.init(event:))
+                check(g == ShortcutBinding("g", [.command, .shift]) && g?.display == "⇧⌘G"
+                      && arrow == ShortcutBinding("down", [.command, .option]) && arrow?.display == "⌥⌘↓",
+                      "a key press becomes a shortcut (⇧⌘G, ⌥⌘↓) (got \(g?.display ?? "nil"), \(arrow?.display ?? "nil"))")
+            }
+
+            // Focus mode (Dev/FocusProbes.swift).
+            await runFocusSelfTest(check)
 
             print("[selftest] \(failures.isEmpty ? "ALL PASSED" : "\(failures.count) FAILED")")
             fflush(stdout)

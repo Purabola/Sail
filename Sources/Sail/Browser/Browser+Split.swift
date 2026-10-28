@@ -94,7 +94,7 @@ extension Browser {
     /// Sail's Space and tab switching shortcuts are handled before the page sees the key. When a
     /// page has keyboard focus, WebKit offers it every key first and is meant to hand back the ones
     /// the page doesn't use, but sometimes it keeps them, so ⌃2 etc. would randomly do nothing.
-    /// Only these navigation shortcuts are claimed; everything else (⌘Z, ⌘B in Google Docs…) still
+    /// Only these navigation shortcuts are claimed (the tab and Space ones as currently bound); everything else (⌘Z, ⌘B in Google Docs…) still
     /// goes to the page first. Only in the browser window, not in Settings, Archive, etc.
     func installShortcutMonitor() {
         guard shortcutMonitor == nil else { return }
@@ -102,6 +102,11 @@ extension Browser {
             guard let self, let window = event.window, window.isBrowserWindow, window.attachedSheet == nil,
                   window.isMainWindow else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            // Esc closes the Start Focus sheet (the challenge handles its own Esc: "Never mind").
+            if event.keyCode == 53, modifiers.isEmpty, focusSetup != nil {
+                focusSetup = nil
+                return nil
+            }
             // Esc dismisses a verification code pill.
             if event.keyCode == 53, modifiers.isEmpty, codeOffer != nil, commandBar == nil {
                 dismissCode()
@@ -127,12 +132,13 @@ extension Browser {
                 if modifiers == .control { switchSpace(number: number); return nil }
                 if modifiers == .command { selectTab(number: number); return nil }
             }
-            if modifiers == [.command, .option] {
-                switch event.specialKey {
-                case .upArrow: selectTab(offset: -1); return nil
-                case .downArrow: selectTab(offset: 1); return nil
-                case .leftArrow: switchSpace(offset: -1); return nil
-                case .rightArrow: switchSpace(offset: 1); return nil
+            // Next/previous tab and Space, with whatever keys they have now (Settings › Shortcuts).
+            if !modifiers.isEmpty, let pressed = ShortcutBinding(event: event) {
+                switch pressed {
+                case binding(.previousTab): selectTab(offset: -1); return nil
+                case binding(.nextTab): selectTab(offset: 1); return nil
+                case binding(.previousSpace): switchSpace(offset: -1); return nil
+                case binding(.nextSpace): switchSpace(offset: 1); return nil
                 default: break
                 }
             }

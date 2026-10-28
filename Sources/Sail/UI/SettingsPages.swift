@@ -1,0 +1,204 @@
+import SwiftUI
+
+/// Settings › General: default browser, appearance, tabs.
+struct GeneralSettings: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        Form {
+            Section {
+                let _ = browser.defaultBrowserRevision
+                if browser.isDefaultBrowser {
+                    Label("Sail is your default browser", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Text("Sail isn't your default browser")
+                        Spacer()
+                        Button("Make Default…") { browser.makeDefaultBrowser() }
+                    }
+                }
+            } footer: {
+                if !browser.isDefaultBrowser {
+                    Text("macOS will ask you to confirm. Links from other apps then open in Sail.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Appearance") {
+                Picker("Sail", selection: browser.appearanceSetting(\.appearance)) {
+                    ForEach(Appearance.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                Picker("Websites", selection: browser.appearanceSetting(\.siteAppearance)) {
+                    ForEach(SiteAppearance.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+            }
+
+            Section {
+                Picker("Put background tabs to sleep after", selection: browser.setting(\.sleepAfterMinutes)) {
+                    Text("5 minutes").tag(5)
+                    Text("15 minutes").tag(15)
+                    Text("30 minutes").tag(30)
+                    Text("1 hour").tag(60)
+                    Text("2 hours").tag(120)
+                }
+                Picker("Archive Today tabs in new Spaces after", selection: browser.setting(\.defaultArchive)) {
+                    Text("12 hours").tag(ArchiveInterval.hours12)
+                    Text("24 hours").tag(ArchiveInterval.hours24)
+                    Text("7 days").tag(ArchiveInterval.days7)
+                    Text("30 days").tag(ArchiveInterval.days30)
+                    Text("Never").tag(ArchiveInterval.never)
+                }
+                Toggle("Float playing videos in picture-in-picture when you switch tabs, Spaces or apps",
+                       isOn: browser.setting(\.autoPictureInPicture))
+            } header: {
+                Text("Tabs")
+            } footer: {
+                Text("A sleeping tab keeps its place and history but uses almost no memory. Each Space can set its own archive time in its editor.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsPage.width, height: SettingsPage.height)
+    }
+}
+
+/// Settings › Privacy: ad blocking, cross-site tracking, sites with blocking off.
+struct PrivacySettings: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Block ads and trackers", isOn: Binding(
+                    get: { browser.settings.blockerEnabled },
+                    set: { value in
+                        browser.settings.blockerEnabled = value
+                        browser.blocker.isEnabled = value
+                        browser.markDirty()
+                    }))
+                Toggle("Prevent cross-site tracking", isOn: Binding(
+                    get: { browser.settings.preventCrossSiteTracking },
+                    set: { value in
+                        browser.settings.preventCrossSiteTracking = value
+                        for profile in browser.profiles { profile.setPreventsCrossSiteTracking(value) }
+                        browser.markDirty()
+                    }))
+            } header: {
+                Text("Ad Blocking")
+            } footer: {
+                Text("Prevent cross-site tracking also stops embedded sites from using their cookies, which breaks embeds that need you signed in, like Google Assignments in Schoology.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                let _ = browser.blockerRevision
+                if browser.blocker.allowedSites.isEmpty {
+                    Text("No sites have blocking turned off.").foregroundStyle(.secondary)
+                } else {
+                    ForEach(browser.blocker.allowedSites, id: \.self) { site in
+                        HStack {
+                            Text(site)
+                            Spacer()
+                            Button("Block Again") { browser.blocker.removeAllowedSite(site) }
+                                .controlSize(.small)
+                        }
+                    }
+                }
+            } header: {
+                Text("Sites With Blocking Off")
+            } footer: {
+                Text("Turn blocking off for a site from the shield in the address bar.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsPage.width, height: SettingsPage.height)
+    }
+}
+
+/// Settings › Passwords.
+struct PasswordsSettings: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Button("Show Passwords…") { openWindow(id: "passwords") }
+                    Button("Import Passwords…") { browser.importPasswordsFromFile() }
+                }
+                Toggle("Fill in saved passwords automatically", isOn: browser.setting(\.autofillPasswords))
+                Toggle("Offer verification codes from Messages and Mail", isOn: browser.setting(\.verificationCodes))
+                    .help("Needs Full Disk Access for Sail. Only messages from the last 10 minutes are read; nothing is stored.")
+            } footer: {
+                Text("Saved in your Mac's Keychain. On a login page, use the key in the address bar to fill one in.")
+                    .foregroundStyle(.secondary)
+            }
+
+            if !browser.settings.neverSavePasswordSites.isEmpty {
+                Section("Never Save") {
+                    ForEach(browser.settings.neverSavePasswordSites.sorted(), id: \.self) { site in
+                        HStack {
+                            Text(site)
+                            Spacer()
+                            Button("Ask Again") {
+                                browser.settings.neverSavePasswordSites.remove(site)
+                                browser.markDirty()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsPage.width, height: SettingsPage.height)
+    }
+}
+
+/// Settings › Profiles.
+struct ProfilesSettings: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(browser.profiles) { profile in
+                    HStack {
+                        TextField("Name", text: Bindable(profile).name)
+                            .onSubmit { browser.markDirty() }
+                        Text(spaceNames(for: profile)).font(.caption).foregroundStyle(.secondary)
+                        Button("Clear History") { browser.history(for: profile).clear() }
+                            .controlSize(.small)
+                        Button("Delete…") { confirmDelete(profile) }
+                            .controlSize(.small)
+                            .disabled(!browser.canDelete(profile))
+                    }
+                }
+                Button("New Profile") { browser.newProfile(named: "") }
+            } footer: {
+                Text("A profile keeps its own cookies, logins and history. Choose a Space's profile in its editor. A profile can be deleted once no Space uses it.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsPage.width, height: SettingsPage.height)
+    }
+
+    private func spaceNames(for profile: Profile) -> String {
+        let names = browser.spaces.filter { $0.profile === profile }.map(\.name)
+        return names.isEmpty ? "Not used" : names.joined(separator: ", ")
+    }
+
+    private func confirmDelete(_ profile: Profile) {
+        let alert = NSAlert()
+        alert.messageText = "Delete the profile \"\(profile.name)\"?"
+        alert.informativeText = "Its cookies, logins, site data and history will be deleted. This can't be undone."
+        alert.addButton(withTitle: "Delete Profile")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        if alert.runModal() == .alertFirstButtonReturn { browser.deleteProfile(profile) }
+    }
+}

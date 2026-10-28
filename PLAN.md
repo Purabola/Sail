@@ -547,3 +547,74 @@ Shorts, embedded video on another site, and a signed-in Premium account (should 
 layer 1 stop working, at the cost of a short muted flash. Nobody has a lasting answer to fully
 stitched ads, so expect upkeep: an update to the JSON file every month or two. Roughly two
 sessions of work.
+
+## 42. Settings tabs, editable shortcuts and keywords, and Focus
+
+**Settings.** The window is now a `TabView` with fixed 600×520 pages: General, Search, Shortcuts,
+Focus, Privacy, Passwords, Profiles. Each page is its own grouped `Form` and scrolls. The old
+single tall `Form` with `.fixedSize` was what pushed the bottom off screen.
+
+**Search keywords** (Settings › Search). The built-ins (g, ddg, yt, w, gh, maps, amz) stay in
+`SearchEngine.defaultKeywords`. Settings stores only the difference: `customKeywords` and
+`removedKeywords`. `Settings.keywords` merges them, and the command bar, its pill and `resolve` all
+read that merged table. A keyword is letters, digits, `-` or `_`, so `example.com` can't become one.
+
+**Keyboard shortcuts** (Settings › Shortcuts). `Model/Shortcuts.swift` lists every menu command as
+a `ShortcutID` with its default keys. `state.json` stores only overrides (`removed` or new keys).
+Menu items go through `MenuButton`, so they read the live table. SwiftUI only copies new keys into
+an `NSMenuItem` when AppKit updates the menu, so after any change Sail calls `menuNeedsUpdate` on
+every submenu. The key monitor reads the same table for next/previous tab and Space.
+
+The recorder:
+- Shows a conflict as "Used by X" with Replace or Cancel.
+- Refuses system and fixed keys: ⌘Q, ⌘W, ⌘1–9, ⌃1–9, ⌃arrows and ⇧⌘3/4/5.
+- Stops if a key is typed in another window.
+
+**Focus.** Start it from ⌘T ("focus", "focus 50 essay"), the Focus menu or ⇧⌘F. The setup
+card offers:
+- an emoji and a task name;
+- a length of 25, 45, 60, 90 minutes or custom;
+- breaks every 25, 45 or 60 minutes, each 5, 10 or 15 minutes long;
+- a timeline preview and the list of sites to block.
+
+The defaults are 45 minutes with no breaks. The card remembers the last choices.
+
+- *Model.* `FocusMode/FocusSession.swift` is pure: segments, `phase(at:)`, pauses, and planned
+  breaks ended early. `Browser+Focus.swift` runs a 1 s timer in `.common` run loop mode.
+  `focus.json` is loaded before tabs wake and written immediately on every change. It is
+  rewritten if deleted or garbled, and again at quit. Finished sessions go to `focus-log.json`,
+  which feeds "Today: X focused".
+- *Blocking.* `decidePolicyFor` refuses main-frame loads of a blocked host or any of its
+  subdomains. Hosts are lowercased, trailing dots and `www.` are stripped, and youtube.com also
+  covers youtube-nocookie.com. A refused tab shows the "is resting" page instead of a blank one.
+  Popups to blocked sites are refused with a toast. Tabs already open are covered and their media
+  suspended. They reload at a planned break and are covered again when it ends. Embedded frames
+  are deliberately *not* blocked, so class videos inside Schoology keep working.
+- *Timer.* A card in the sidebar sits between the tab list and the media controls, outside the
+  scroll view, so tabs scroll under it. When Sail isn't frontmost, or its window is minimized or
+  hidden, a floating pill `NSPanel` (`canHide = false`) shows instead. It snaps to the nearest
+  corner, which is saved, and clicking it brings Sail back.
+- *Strict.* Quitting and relaunching resumes the focus. Planned breaks are free. An unplanned
+  break or ending early needs the challenge (`FocusMode/FocusGauntlet.swift` plus
+  `UI/FocusChallenge.swift`), which has these stages:
+  1. Type an intention sentence (no paste).
+  2. Answer 3 SAT student-produced-response math problems, 5 when ending early. A miss adds one,
+     up to 8, and two misses lock answers for 20 s.
+  3. Answer 2 reading questions.
+  4. Write a short answer. The offline grader checks it first, then Claude Haiku through the
+     bundled CLI. An unreadable Claude reply is asked again and never passes. Claude not being
+     found, timing out or failing falls back to the offline grade.
+  5. Do 2 chores, 3 when ending early: dots, switches, letter count, sorting, a 30 s hold, typing
+     a code, a maze or Stroop.
+  6. Breathe for 60 s (monotonic clock), then choose "Take my N minutes" or "Back to focus".
+
+  Esc throws progress away. ⌘T, ⌘L, ⌘F and ⌘W are inert under the setup sheet and the challenge.
+- *Dev hooks.* `SAIL_FOCUS_TEST`, `SAIL_RENDER_FOCUS=<dir>` (light and dark PNGs of every screen),
+  `SAIL_CLAUDE_PATH`, `SAIL_FOCUS_NOW_OFFSET` and `SAIL_FOCUS_SKIP_CHALLENGE`. The last two work
+  only when `SAIL_STATE_DIR` is a test store (`Store.isTestStore`, checked against the account's
+  real home by path and file identity), so they can never touch a real focus.
+
+**Owner decisions left open.**
+- Blocking embedded frames.
+- A clock that ignores Mac time changes for the focus itself; the challenge timers already use one.
+- Saving which display the pill sits on across relaunches.

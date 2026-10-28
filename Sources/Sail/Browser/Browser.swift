@@ -17,6 +17,13 @@ final class Browser {
     }
     var currentSpaceID: Space.ID
     var settings: Settings
+    /// Your changed menu shortcuts (see Shortcuts.swift). Kept apart from `settings` because the
+    /// menus read it: the sidebar drag writes `settings` every frame and would rebuild every menu.
+    /// Saved through `settings.shortcutOverrides` in `snapshot()`.
+    var shortcutOverrides: [String: ShortcutOverride] = [:]
+    /// Settings › Shortcuts and Settings › Search page state (this toolchain has no `@State`).
+    let shortcutRecorder = ShortcutRecorder()
+    let keywordEditing = KeywordEditing()
     var sidebarVisible = true {
         // Rows vanish without telling SwiftUI the mouse left them; don't keep a stale hover.
         didSet { if !sidebarVisible { hoveredTabID = nil } }
@@ -142,6 +149,40 @@ final class Browser {
     @ObservationIgnored let extensions: ExtensionManager
     @ObservationIgnored private(set) var hibernator: Hibernator!
 
+    // Focus (see Browser+Focus.swift).
+    /// The focus running now, if any. Saved in focus.json the moment it changes.
+    var focus: FocusSession?
+    /// Where the running focus is (a focus block, a break…). Written only when that changes, not
+    /// every second: views count down themselves (TimelineView).
+    var focusPhase: FocusPhase?
+    /// The "Start Focus" sheet, while it's open.
+    var focusSetup: FocusDraft? {
+        didSet { if focusSetup == nil, oldValue != nil { focusPage() } }  // closed: the page gets the keys back
+    }
+    /// The challenge standing between you and an unplanned break or ending early, while it's open.
+    var focusChallenge: FocusChallengeKind? {
+        didSet { if focusChallenge != oldValue { focusChallengeChanged() } }
+    }
+    /// The run through that challenge (its progress), a fresh one each time it opens. Kept here
+    /// because this toolchain has no `@State`.
+    var focusGauntlet: FocusGauntlet?
+    @ObservationIgnored var focusChallengeKeys: FocusChallengeKeys?
+    /// A finished focus, shown as a card in the sidebar until dismissed.
+    var focusSummary: FocusLog.Entry?
+    /// Finished focuses (focus-log.json), for "Today: 1 h 40 m focused".
+    var focusLog: [FocusLog.Entry] = []
+    @ObservationIgnored var focusTimer: Timer?
+    /// Ticks since focus.json was last checked against the running focus.
+    @ObservationIgnored var focusFileCheck = 0
+    /// "Now" for focus. Tests move it; `SAIL_FOCUS_NOW_OFFSET=<seconds>` shifts it for a whole run.
+    @ObservationIgnored var focusClock: () -> Date = { Date.now }
+    @ObservationIgnored var focusPanel: FocusPanel?
+    /// The focus card's ••• menu is open (the peeked sidebar stays out meanwhile).
+    @ObservationIgnored var focusMenuOpen = false
+    @ObservationIgnored var focusSoundsEnabled = true
+    /// Settings › Focus "add a site" field (this toolchain has no `@State`).
+    let focusSiteField = FocusSiteField()
+
     init() {
         let env = ProcessInfo.processInfo.environment
         let isBenchmark = env["SAIL_BENCH_URLS"] != nil
@@ -149,6 +190,7 @@ final class Browser {
         let state = saved ?? Self.defaultState()
 
         settings = state.settings
+        shortcutOverrides = state.settings.shortcutOverrides
         downloads = Downloads(file: isBenchmark ? nil : store.directory.appendingPathComponent("downloads.json"))
         favicons = FaviconStore(directory: store.directory.appendingPathComponent("Favicons", isDirectory: true))
         blocker = ContentBlocker(directory: store.directory.appendingPathComponent("Blocker", isDirectory: true))
@@ -157,11 +199,14 @@ final class Browser {
         extensions = ExtensionManager(folder: store.directory.appendingPathComponent("Extensions", isDirectory: true))
         extensions.attach(to: self)
         restore(state)
+        // Before any tab wakes, so a restored tab on a resting site never loads.
+        if !isBenchmark { restoreFocus(env) }
         hibernator = Hibernator(browser: self)
         archive = isBenchmark ? [] : store.loadArchive()
         startArchiving()
         removeOrphanedDataStores()
         commandModel.engine = { [unowned self] in settings.searchEngine }
+        commandModel.keywords = { [unowned self] in settings.keywords }
         DispatchQueue.main.async { [weak self] in
             self?.applyAppearance()  // NSApp exists by then
             // One browser window: no "Show Tab Bar" / "+" making a second window that would fight
@@ -206,7 +251,9 @@ final class Browser {
     var allTabs: [Tab] { spaces.flatMap(\.allTabs) }
     /// Tabs on screen right now: the selected tab, or every pane of its split. These never sleep.
     /// False while one of Sail's own text fields is in use, so a page doesn't steal its focus.
-    var pageMayTakeFocus: Bool { commandBar == nil && renamingID == nil && !isFinding }
+    var pageMayTakeFocus: Bool {
+        commandBar == nil && renamingID == nil && !isFinding && focusSetup == nil && focusChallenge == nil
+    }
 
     var visibleTabs: [Tab] {
         guard let tab = selectedTab else { return [] }
@@ -376,7 +423,9 @@ final class Browser {
     /// Auto picture-in-picture (Settings): playing videos you stop seeing float in a small window,
     /// whether you switch tab, Space or app. Not for a video that's full screen (it stays put).
     func floatPlayingVideos(_ tabs: [Tab]) {
-        for tab in tabs where tab.isPlayingVideo && tab.webView?.fullscreenState == .notInFullscreen {
+        // Not a resting site's video: picture in picture would be a way around the block.
+        for tab in tabs where tab.isPlayingVideo && tab.focusBlockedURL == nil
+            && tab.webView?.fullscreenState == .notInFullscreen {
             tab.pictureInPicture(true)
             autoPictureInPictureTabs.insert(tab.id)
         }
@@ -407,13 +456,24 @@ final class Browser {
         let center = NotificationCenter.default
         center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.settings.autoPictureInPicture else { return }
+                guard let self else { return }
+                self.updateFocusPanel(appIsActive: false)
+                guard self.settings.autoPictureInPicture else { return }
                 self.floatPlayingVideos(self.visibleTabs)
+            }
+        }
+        for name in [NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, (note.object as? NSWindow)?.isBrowserWindow == true else { return }
+                    self.updateFocusPanel(appIsActive: NSApp.isActive)
+                }
             }
         }
         center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.updateFocusPanel(appIsActive: true)
                 for tab in self.visibleTabs where self.autoPictureInPictureTabs.contains(tab.id) { tab.pictureInPicture(false) }
                 self.autoPictureInPictureTabs.removeAll()
             }
@@ -449,7 +509,7 @@ final class Browser {
             }
             return address
         }
-        return SearchEngine.keywordSearch(text)?.url ?? settings.searchEngine.searchURL(for: text)
+        return SearchEngine.keywordSearch(text, in: settings.keywords)?.url ?? settings.searchEngine.searchURL(for: text)
     }
 
     /// What the user typed, if it's an address rather than a search:
@@ -496,12 +556,15 @@ final class Browser {
 
     func saveNow() {
         store.saveNow(snapshot())
+        if let focus { store.ensureFocusSaved(focus) }  // even if focus.json was deleted or edited meanwhile
         histories.values.forEach { $0.saveNow() }
         History.flush()
     }
 
     func snapshot() -> SavedState {
-        SavedState(
+        var settings = settings
+        settings.shortcutOverrides = shortcutOverrides
+        return SavedState(
             profiles: profiles.map(\.record),
             spaces: spaces.map { space in
                 SpaceRecord(id: space.id, name: space.name, icon: space.icon, colorHex: space.colorHex,

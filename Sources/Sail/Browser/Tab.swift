@@ -19,6 +19,9 @@ final class Tab: NSObject, Identifiable {
     var isLoading = false
     /// The last page load failed (offline, unknown site, bad certificate…): shown over the page.
     var loadError: LoadError?
+    /// The resting site this tab was kept from during focus (shown as a page over the tab until
+    /// the break or the end of the focus, when it loads).
+    var focusBlockedURL: URL?
     var canGoBack = false
     var canGoForward = false
     /// Media state from the page (see Media.swift). Muted stays on across page loads.
@@ -78,6 +81,9 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored weak var opener: Tab?
     /// A domain typed without "https://": if https can't connect, load it over http instead.
     @ObservationIgnored var httpFallbackHost: String?
+    /// This web view has committed a page. Restoring saved history fills the back-forward list
+    /// before anything loads, so the list alone can't tell a refused restore from a page.
+    @ObservationIgnored var hasCommittedPage = false
 
     init(record: TabRecord, browser: Browser, makeConfiguration: @escaping () -> WKWebViewConfiguration) {
         id = record.id
@@ -97,6 +103,7 @@ final class Tab: NSObject, Identifiable {
             self?.browser?.blocker.apply(to: webView.configuration.userContentController, for: url)
         }
         delegate.didCommit = { [weak self] webView in
+            self?.hasCommittedPage = true
             self?.browser?.applyZoom(to: webView)
             self?.resetMedia()
             self?.resetLogins()
@@ -123,7 +130,14 @@ final class Tab: NSObject, Identifiable {
 
     /// The live page's history/scroll if awake, otherwise what was saved when it fell asleep.
     private var currentState: Data? {
-        (webView?.interactionState as? Data) ?? savedState
+        webView.map(Self.history) ?? savedState
+    }
+
+    /// A web view's history, or nil when it has no current item (nothing loaded, or a refused
+    /// first load): WebKit still hands back a small state then, and restoring it loads nothing,
+    /// so the tab would stay blank instead of loading its URL.
+    private static func history(_ webView: WKWebView) -> Data? {
+        webView.backForwardList.currentItem == nil ? nil : webView.interactionState as? Data
     }
 
     // MARK: Sleep and wake
@@ -163,6 +177,7 @@ final class Tab: NSObject, Identifiable {
     private func makeWebView(configuration: WKWebViewConfiguration) {
         let webView = SailWebView(frame: .zero, configuration: configuration)
         webView.tab = self
+        hasCommittedPage = false
         if isMuted { WebKitInternals.set(webView, "_setPageMuted:", UInt(1)) }
         webView.appearance = browser?.siteAppearance
         // Before a page paints (and when scrolling past its edges): the window's color, not white
@@ -193,7 +208,7 @@ final class Tab: NSObject, Identifiable {
     /// Frees the page process. Keeps everything needed to come back to the same spot.
     func sleep() {
         guard let webView else { return }
-        savedState = webView.interactionState as? Data
+        savedState = Self.history(webView)
         removeMediaWatcher(from: webView)
         removePasswordWatcher(from: webView)
         observers = []

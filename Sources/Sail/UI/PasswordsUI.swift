@@ -34,12 +34,15 @@ struct LoginMenu: View {
     }
 }
 
-/// "Save password for example.com?" bar above the page after you sign in somewhere.
+/// "Save password for example.com?" bar above the page after you sign in somewhere. Hidden (kept
+/// for later) under a focus overlay: its Save is a default button, and Return there is for the
+/// challenge's own Next/Continue.
 struct SavePasswordBar: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        if let pending = browser.pendingSave, browser.visibleTabs.contains(where: { $0.id == pending.tabID }) {
+        if let pending = browser.pendingSave, !browser.focusOverlayOpen,
+           browser.visibleTabs.contains(where: { $0.id == pending.tabID }) {
             HStack(spacing: 10) {
                 Image(systemName: "key.fill").foregroundStyle(.secondary)
                 Text(pending.isUpdate ? "Update password for \(pending.site)?" : "Save password for \(pending.site)?")

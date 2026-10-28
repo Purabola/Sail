@@ -40,6 +40,11 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 openInApp(url, from: webView)  // a mailto: link with target=_blank: no empty tab
                 return nil
             }
+            // A resting site during focus: no new tab (it would only show the resting page).
+            if let url = navigationAction.request.url, browser?.isBlocking(url) == true {
+                browser?.showFocusRefusal(url)
+                return nil
+            }
             let flags = navigationAction.modifierFlags
             return browser?.openPopup(navigationAction.request.url, from: tab, configuration: configuration,
                                       inBackground: flags.contains(.command) && !flags.contains(.shift))
@@ -65,6 +70,14 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         if let url = navigationAction.request.url, !Self.webSchemes.contains(url.scheme?.lowercased() ?? "") {
             decisionHandler(.cancel)
             MainActor.assumeIsolated { openInApp(url, from: webView) }
+            return
+        }
+        // During focus, resting sites don't open (before the ⌘-click branch, so a refused ⌘-click
+        // leaves no empty background tab behind). Subframes (embedded videos) are left alone.
+        if let url = navigationAction.request.url, navigationAction.targetFrame?.isMainFrame ?? true,
+           MainActor.assumeIsolated({ browser?.isBlocking(url) == true }) {
+            decisionHandler(.cancel)
+            MainActor.assumeIsolated { browser?.refuseBlocked(url, in: tab, webView: webView) }
             return
         }
         // ⌘-click or middle-click a link: new background tab (⌘⇧-click: new tab, switch to it).
@@ -191,6 +204,12 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         MainActor.assumeIsolated {
             tab?.httpFallbackHost = nil
             tab?.loadError = nil
+            // An allowed page took the tab's place (Go Back from the resting page, say).
+            // Its media was suspended while covered: let the new page play.
+            if browser?.isBlocking(webView.url) != true, tab?.focusBlockedURL != nil {
+                tab?.focusBlockedURL = nil
+                webView.setAllMediaPlaybackSuspended(false, completionHandler: nil)
+            }
         }
         dialogsSuppressed = false
         didCommit?(webView)

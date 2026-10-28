@@ -20,14 +20,39 @@ final class Store {
     /// so its profile list can be trusted as the complete one.
     private(set) var loadedStateFile = false
 
+    /// A throwaway state dir (SAIL_STATE_DIR, somewhere other than the real one). Developer hooks
+    /// that bend focus rules (moving its clock, skipping the challenge) and the focus self-test only
+    /// work here, so they can never touch a real running focus.
+    let isTestStore: Bool
+
     init() {
+        let real = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Sail", isDirectory: true)
+        // The account's own folder, from the user database: FileManager follows CFFIXED_USER_HOME,
+        // so an environment override could make the real store look like a test one.
+        let accountReal: URL? = getpwuid(getuid()).flatMap { pw in
+            pw.pointee.pw_dir.map { URL(fileURLWithPath: String(cString: $0), isDirectory: true)
+                .appendingPathComponent("Library/Application Support/Sail", isDirectory: true) }
+        }
         if let custom = ProcessInfo.processInfo.environment["SAIL_STATE_DIR"] {
             directory = URL(fileURLWithPath: custom, isDirectory: true)
         } else {
-            directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("Sail", isDirectory: true)
+            directory = real
         }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let chosen = directory
+        isTestStore = [real, accountReal].compactMap { $0 }.allSatisfy { !Self.sameFolder(chosen, $0) }
+    }
+
+    /// Same folder by path (symlinks resolved) or, when both exist, by file identity, which also
+    /// catches letter case, hard-to-spot aliases and firmlinks.
+    private static func sameFolder(_ a: URL, _ b: URL) -> Bool {
+        if a.resolvingSymlinksInPath().standardizedFileURL.path
+            == b.resolvingSymlinksInPath().standardizedFileURL.path { return true }
+        let key: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+        guard let ia = try? a.resourceValues(forKeys: key).fileResourceIdentifier,
+              let ib = try? b.resourceValues(forKeys: key).fileResourceIdentifier else { return false }
+        return ia.isEqual(ib)
     }
 
     func load() -> SavedState? {
@@ -113,6 +138,75 @@ final class Store {
             print("[store] archive save failed: \(error)")
         }
     }
+
+    // A running focus lives in its own file, written the moment it starts, breaks or ends (not
+    // through the 1 s throttle), so quitting or a crash can't lose it. The finished-focus log too.
+    var focusURL: URL { directory.appendingPathComponent("focus.json") }
+    private var focusLogURL: URL { directory.appendingPathComponent("focus-log.json") }
+
+    func loadFocus() -> FocusSession? {
+        guard let data = try? Data(contentsOf: focusURL) else { return nil }
+        do {
+            return try Self.focusDecoder.decode(FocusSession.self, from: data)
+        } catch {
+            Self.setAside(focusURL)
+            print("[store] could not read focus.json (\(error)); kept a copy")
+            return nil
+        }
+    }
+
+    /// Writes the running focus now (nil removes the file).
+    func saveFocus(_ session: FocusSession?) {
+        guard let session else {
+            try? FileManager.default.removeItem(at: focusURL)
+            return
+        }
+        do {
+            try Self.focusEncoder.encode(session).write(to: focusURL, options: .atomic)
+        } catch {
+            print("[store] focus save failed: \(error)")
+        }
+    }
+
+    /// Rewrites focus.json if it no longer holds `session` (deleted, emptied or edited while Sail
+    /// runs), so the focus still resumes at the next launch. Reads a tiny file; no write if it matches.
+    func ensureFocusSaved(_ session: FocusSession) {
+        // Compared after the same trip through JSON (a date can come back one bit different).
+        let expected = (try? Self.focusEncoder.encode(session)).flatMap { try? Self.focusDecoder.decode(FocusSession.self, from: $0) }
+        if let data = try? Data(contentsOf: focusURL), let saved = try? Self.focusDecoder.decode(FocusSession.self, from: data),
+           saved == expected ?? session {
+            return
+        }
+        print("[store] focus.json was missing or changed; wrote the running focus again")
+        saveFocus(session)
+    }
+
+    func loadFocusLog() -> [FocusLog.Entry] {
+        guard let data = try? Data(contentsOf: focusLogURL) else { return [] }
+        do {
+            return try Self.focusDecoder.decode([Lenient<FocusLog.Entry>].self, from: data).compactMap(\.value)
+        } catch {
+            Self.setAside(focusLogURL)  // the next finished focus would otherwise overwrite the history
+            print("[store] could not read focus-log.json (\(error)); kept a copy")
+            return []
+        }
+    }
+
+    func saveFocusLog(_ entries: [FocusLog.Entry]) {
+        try? Self.focusEncoder.encode(entries).write(to: focusLogURL, options: .atomic)
+    }
+
+    // Fractional seconds: a break that starts mid-second must come back exactly where it was.
+    private static let focusEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        return encoder
+    }()
+    private static let focusDecoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return decoder
+    }()
 
     private func write(_ state: SavedState) {
         let url = stateURL

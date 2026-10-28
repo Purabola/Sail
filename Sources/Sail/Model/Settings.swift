@@ -28,6 +28,32 @@ struct Settings: Codable {
     var neverSavePasswordSites: Set<String> = []
     /// Sidebar width in points (drag its right edge to change it).
     var sidebarWidth: Double = 250
+    /// Site-search keywords you added or changed, and built-in ones you deleted. Only the
+    /// differences are stored, so keywords added to Sail later still reach existing users.
+    var customKeywords: [String: KeywordSite] = [:]
+    var removedKeywords: Set<String> = []
+    /// Menu shortcuts you changed, keyed by `ShortcutID` raw value. The live copy is
+    /// `Browser.shortcutOverrides` (menus must not observe all of `settings`); this one is for saving.
+    var shortcutOverrides: [String: ShortcutOverride] = [:]
+    /// Focus (Settings › Focus): what a new focus starts with. Starting one remembers its choices
+    /// here, so the next one starts the same way. `focusBreakEvery` 0 = no breaks.
+    var focusMinutes = 45
+    var focusBreakEvery = 0
+    var focusBreakMinutes = 5
+    var focusLastTask = ""
+    var focusLastIcon = FocusStyle.icons[0]
+    /// Length of an unplanned break (taken after the challenge).
+    var focusUnplannedBreakMinutes = 5
+    /// Sites that rest during focus.
+    var focusBlocklist = FocusSession.defaultBlocklist
+    /// Let Claude (if installed) write and grade the challenge's written answer.
+    var focusUseClaude = true
+    /// Where the floating timer sits while Sail isn't the app in front.
+    var focusPanelCorner = FocusPanelCorner.topRight
+
+    /// Settings offers 3, 5 and 10 minutes; a hand-edited save file can't make one passed
+    /// challenge a break of hours.
+    static func clampUnplannedBreak(_ minutes: Int) -> Int { min(max(minutes, 1), 15) }
 
     var searchEngine: SearchEngine {
         SearchEngine.all.first { $0.id == searchEngineID } ?? .google
@@ -53,6 +79,92 @@ struct Settings: Codable {
         autofillPasswords = (try? c.decodeIfPresent(Bool.self, forKey: .autofillPasswords)) ?? defaults.autofillPasswords
         neverSavePasswordSites = (try? c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites)) ?? []
         sidebarWidth = (try? c.decodeIfPresent(Double.self, forKey: .sidebarWidth)) ?? defaults.sidebarWidth
+        customKeywords = (try? c.decodeIfPresent([String: Lenient<KeywordSite>].self, forKey: .customKeywords))?
+            .compactMapValues(\.value) ?? defaults.customKeywords
+        removedKeywords = (try? c.decodeIfPresent(Set<String>.self, forKey: .removedKeywords)) ?? defaults.removedKeywords
+        // Only commands that still exist and can be changed, and not a "change" back to the default
+        // keys (either would leave Restore All Defaults on with nothing visibly changed).
+        shortcutOverrides = ((try? c.decodeIfPresent([String: Lenient<ShortcutOverride>].self, forKey: .shortcutOverrides))?
+            .compactMapValues(\.value) ?? defaults.shortcutOverrides)
+            .filter { key, change in
+                guard let id = ShortcutID(rawValue: key), id.isRebindable else { return false }
+                return change != id.defaultBinding.map(ShortcutOverride.keys)
+            }
+        focusMinutes = (try? c.decodeIfPresent(Int.self, forKey: .focusMinutes)) ?? defaults.focusMinutes
+        focusBreakEvery = (try? c.decodeIfPresent(Int.self, forKey: .focusBreakEvery)) ?? defaults.focusBreakEvery
+        focusBreakMinutes = (try? c.decodeIfPresent(Int.self, forKey: .focusBreakMinutes)) ?? defaults.focusBreakMinutes
+        focusLastTask = (try? c.decodeIfPresent(String.self, forKey: .focusLastTask)) ?? defaults.focusLastTask
+        focusLastIcon = FocusStyle.symbol((try? c.decodeIfPresent(String.self, forKey: .focusLastIcon)) ?? nil)
+        focusUnplannedBreakMinutes = Self.clampUnplannedBreak((try? c.decodeIfPresent(Int.self, forKey: .focusUnplannedBreakMinutes))
+            ?? defaults.focusUnplannedBreakMinutes)
+        focusBlocklist = (try? c.decodeIfPresent([String].self, forKey: .focusBlocklist)) ?? defaults.focusBlocklist
+        focusUseClaude = (try? c.decodeIfPresent(Bool.self, forKey: .focusUseClaude)) ?? defaults.focusUseClaude
+        focusPanelCorner = (try? c.decodeIfPresent(FocusPanelCorner.self, forKey: .focusPanelCorner)) ?? defaults.focusPanelCorner
+    }
+
+    /// The keywords in effect: the built-in ones you kept, plus yours (yours win).
+    var keywords: [String: KeywordSite] {
+        SearchEngine.defaultKeywords.filter { !removedKeywords.contains($0.key) }
+            .merging(customKeywords) { _, custom in custom }
+    }
+
+    /// Adds, changes (`site`) or deletes (nil) a keyword. A built-in keyword set back to its
+    /// built-in site stops being stored, so it keeps following Sail's default.
+    mutating func setKeyword(_ key: String, to site: KeywordSite?) {
+        let key = key.lowercased()
+        if let site {
+            removedKeywords.remove(key)
+            customKeywords[key] = SearchEngine.defaultKeywords[key] == site ? nil : site
+        } else {
+            customKeywords[key] = nil
+            if SearchEngine.defaultKeywords[key] != nil { removedKeywords.insert(key) }
+        }
+    }
+
+    mutating func restoreDefaultKeywords() {
+        customKeywords = [:]
+        removedKeywords = []
+    }
+}
+
+/// Decodes a value, or nil if it's malformed, so one bad entry in a saved dictionary drops only
+/// that entry instead of the whole dictionary.
+struct Lenient<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
+}
+
+/// A site you can search by typing its keyword and a space ("yt lofi"). `template` holds `%s`
+/// where the search goes.
+struct KeywordSite: Codable, Hashable {
+    var name: String
+    var template: String
+
+    /// The site's home page, for its icon.
+    var home: URL? {
+        URL(string: template.replacingOccurrences(of: "%s", with: "x")).flatMap { $0.host() }
+            .flatMap { URL(string: "https://\($0)") }
+    }
+
+    /// Why a keyword can't be saved, or nil if it can. `existing` is every keyword in use other
+    /// than the one being edited.
+    static func problem(keyword: String, name: String, template: String, existing: Set<String>) -> String? {
+        let key = keyword.trimmingCharacters(in: .whitespaces)
+        if key.isEmpty { return "Type a keyword." }
+        if key.contains(where: \.isWhitespace) { return "A keyword can't contain spaces." }
+        if key != key.lowercased() { return "Use lowercase letters for the keyword." }
+        if !key.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) {
+            return "Use letters and numbers only."
+        }
+        if existing.contains(key) { return "“\(key)” is already a keyword." }
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { return "Type the site's name." }
+        let template = template.trimmingCharacters(in: .whitespaces)
+        guard template.contains("%s") else { return "Put %s in the URL where the search goes." }
+        guard let url = URL(string: template.replacingOccurrences(of: "%s", with: "x")),
+              url.scheme == "https" || url.scheme == "http", url.host()?.isEmpty == false else {
+            return "The URL must start with https:// or http://."
+        }
+        return nil
     }
 }
 
@@ -80,6 +192,20 @@ enum SiteAppearance: String, Codable, CaseIterable, LenientEnum {
     case matchSail, light, dark
     static let fallback = SiteAppearance.matchSail
     var name: String { switch self { case .matchSail: "Match Sail"; case .light: "Light"; case .dark: "Dark" } }
+}
+
+/// A screen corner for the floating focus timer.
+enum FocusPanelCorner: String, Codable, CaseIterable, LenientEnum {
+    case topLeft, topRight, bottomLeft, bottomRight
+    static let fallback = FocusPanelCorner.topRight
+    var name: String {
+        switch self {
+        case .topLeft: "Top Left"
+        case .topRight: "Top Right"
+        case .bottomLeft: "Bottom Left"
+        case .bottomRight: "Bottom Right"
+        }
+    }
 }
 
 /// How long an unopened Today tab lives before it moves to the Archive.
@@ -126,25 +252,26 @@ struct SearchEngine {
         SearchEngine(id: "kagi", name: "Kagi", searchTemplate: "https://kagi.com/search?q=%s", suggestTemplate: ""),
     ]
 
-    /// Type a keyword, a space, then what to search: "yt lofi" searches YouTube.
-    static let keywords: [String: (name: String, template: String)] = [
-        "g": ("Google", "https://www.google.com/search?q=%s"),
-        "ddg": ("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
-        "yt": ("YouTube", "https://www.youtube.com/results?search_query=%s"),
-        "w": ("Wikipedia", "https://en.wikipedia.org/w/index.php?search=%s"),
-        "gh": ("GitHub", "https://github.com/search?q=%s"),
-        "maps": ("Google Maps", "https://www.google.com/maps/search/%s"),
-        "amz": ("Amazon", "https://www.amazon.com/s?k=%s"),
+    /// Type a keyword, a space, then what to search: "yt lofi" searches YouTube. These are the
+    /// built-in ones; `Settings.keywords` is the table in effect (yours included).
+    static let defaultKeywords: [String: KeywordSite] = [
+        "g": KeywordSite(name: "Google", template: "https://www.google.com/search?q=%s"),
+        "ddg": KeywordSite(name: "DuckDuckGo", template: "https://duckduckgo.com/?q=%s"),
+        "yt": KeywordSite(name: "YouTube", template: "https://www.youtube.com/results?search_query=%s"),
+        "w": KeywordSite(name: "Wikipedia", template: "https://en.wikipedia.org/w/index.php?search=%s"),
+        "gh": KeywordSite(name: "GitHub", template: "https://github.com/search?q=%s"),
+        "maps": KeywordSite(name: "Google Maps", template: "https://www.google.com/maps/search/%s"),
+        "amz": KeywordSite(name: "Amazon", template: "https://www.amazon.com/s?k=%s"),
     ]
 
     /// The site a keyword searches ("amz" → Amazon), with its home page for the bar's pill icon.
-    static func site(forKeyword key: String) -> (name: String, home: URL?)? {
+    static func site(forKeyword key: String, in keywords: [String: KeywordSite]) -> (name: String, home: URL?)? {
         guard let site = keywords[key.lowercased()] else { return nil }
-        return (site.name, URL(string: site.template).flatMap { $0.host() }.flatMap { URL(string: "https://\($0)") })
+        return (site.name, site.home)
     }
 
     /// "yt lofi" → (YouTube, its search URL), or nil if the text doesn't start with a keyword.
-    static func keywordSearch(_ text: String) -> (name: String, url: URL)? {
+    static func keywordSearch(_ text: String, in keywords: [String: KeywordSite]) -> (name: String, url: URL)? {
         let parts = text.split(separator: " ", maxSplits: 1)
         guard parts.count == 2, let site = keywords[parts[0].lowercased()] else { return nil }
         let query = parts[1].trimmingCharacters(in: .whitespaces)
