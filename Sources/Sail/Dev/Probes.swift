@@ -1493,6 +1493,7 @@ extension Browser {
 
             // Screen Time (Dev/ScreenTimeProbes.swift).
             await runScreenTimeSelfTest(check)
+            await runUploadSelfTest(check)
 
             // Focus mode (Dev/FocusProbes.swift).
             await runFocusSelfTest(check)

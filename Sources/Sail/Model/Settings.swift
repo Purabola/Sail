@@ -56,6 +56,8 @@ struct Settings: Codable {
     /// no input (and no sound playing in front), the time since your last input is taken back out.
     var screenTimeEnabled = true
     var screenTimeIdleMinutes = 5
+    /// Upload buttons offer the clipboard and your latest files before Finder (UploadChooser).
+    var uploadSuggestions = true
 
     /// Settings offers 3, 5 and 10 minutes; a hand-edited save file can't make one passed
     /// challenge a break of hours.
@@ -110,6 +112,7 @@ struct Settings: Codable {
         screenTimeEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .screenTimeEnabled)) ?? defaults.screenTimeEnabled
         screenTimeIdleMinutes = min(max((try? c.decodeIfPresent(Int.self, forKey: .screenTimeIdleMinutes))
             ?? defaults.screenTimeIdleMinutes, 1), 30)
+        uploadSuggestions = (try? c.decodeIfPresent(Bool.self, forKey: .uploadSuggestions)) ?? defaults.uploadSuggestions
     }
 
     /// The keywords in effect: the built-in ones you kept, plus yours (yours win).

@@ -126,6 +126,9 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     func downloadDidFinish(_ download: WKDownload) {
         guard let item = item(for: download) else { return }
+        if let destination = item.destination {
+            Self.noteWhereFrom(destination, [download.originalRequest?.url, download.webView?.url])
+        }
         item.state = .finished
         item.progress = 1
         item.observation = nil
@@ -137,6 +140,18 @@ final class Downloads: NSObject, WKDownloadDelegate {
         item.state = .failed
         item.observation = nil
         save()
+    }
+
+    /// Records where a download came from, as Safari does (Finder's Get Info shows it). Spotlight
+    /// indexes it, so Sail can still offer the file for uploading after it's been moved.
+    static func noteWhereFrom(_ file: URL, _ urls: [URL?]) {
+        let sources = urls.compactMap { $0 }.filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
+            .map(\.absoluteString)
+        guard !sources.isEmpty,
+              let data = try? PropertyListSerialization.data(fromPropertyList: sources, format: .binary, options: 0) else { return }
+        _ = data.withUnsafeBytes { bytes in
+            setxattr(file.path, "com.apple.metadata:kMDItemWhereFroms", bytes.baseAddress, data.count, 0, 0)
+        }
     }
 
     /// Also skips names a running download already took (its file may not exist on disk yet).

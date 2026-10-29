@@ -135,6 +135,27 @@ extension Browser {
             render("screen-time-day", width: 560, height: 1040, background: .window) { ScreenTimeView() }
             screenTimeDay = nil
 
+            // The upload chooser: an image on a private clipboard and three made-up files.
+            let uploads = FileManager.default.temporaryDirectory.appendingPathComponent("sail-render-\(UUID().uuidString)/Downloads")
+            try? FileManager.default.createDirectory(at: uploads, withIntermediateDirectories: true)
+            let shot = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8, samplesPerPixel: 4,
+                                        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            let uploadPasteboard = NSPasteboard.withUniqueName()
+            uploadPasteboard.clearContents()
+            uploadPasteboard.setData(shot.representation(using: .png, properties: [:]), forType: .png)
+            UploadChooser.testRecents = ["Projectile Motion Lab.pdf", "Screenshot 2026-10-29 at 13.07.18.png", "Chinese presentation script.docx"]
+                .map { name in
+                    let url = uploads.appendingPathComponent(name)
+                    try? Data("x".utf8).write(to: url)
+                    return url
+                }
+            let chooser = UploadChooser(site: "district.schoology.com", filter: UploadFilter(), multiple: false, pasteboard: uploadPasteboard)
+            await chooser.load()
+            UploadChooser.testRecents = nil
+            render("upload-chooser", width: 400, background: .window) { UploadChooserView(chooser: chooser) }
+            uploadPasteboard.releaseGlobally()
+            try? FileManager.default.removeItem(at: uploads.deletingLastPathComponent())
+
             // Nothing running, in a Space that keeps Start Focus in the sidebar.
             let showedStart = space.showsFocusStart
             space.showsFocusStart = true

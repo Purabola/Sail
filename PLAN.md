@@ -671,3 +671,52 @@ Days run 4 a.m. to 4 a.m. When a focus ends, its card also shows where the time 
   - the focus summary.
 
   Renders: `screen-time`, `screen-time-day` and `card-summary-time` (`SAIL_RENDER_FOCUS`).
+
+## 44. Uploads: the clipboard and recent files first
+
+A page's file button (`runOpenPanelWith`) opens Sail's chooser before Finder, like the
+Copy'n'Paste extension. It's a sheet on the browser window, `UploadChooser` in
+Browser/Uploads.swift and `UploadChooserView` in UI/UploadChooserView.swift. It lists:
+- *Clipboard* (⌘V): an image (a screenshot, an image copied from a page), a PDF, or files copied
+  in Finder.
+- *Recent* (1, 2, 3): the 3 newest files you saved.
+- *Choose File…* (Return): the usual Finder panel. Esc cancels.
+
+Clicking a row uploads it. Folder pickers (`webkitdirectory`) go straight to Finder, and so does
+a request with nothing to offer. Settings › General › Uploads turns the chooser off.
+
+- *What a page accepts.* WebKit's public `WKOpenPanelParameters` doesn't expose `accept`; the
+  `_acceptedMIMETypes` / `_acceptedFileExtensions` properties do, read with `responds(to:)`. A
+  MIME wildcard is a type: `image/*` → `.image`, `video/*` → `.movie`, `audio/*` → `.audio`,
+  `text/*` → `.text`. Rows and the clipboard are only offered when the page takes them.
+- *Clipboard privacy.* macOS asks before an app reads the general pasteboard programmatically,
+  unless the access is both user-originated and paste-related. The chooser decides what to
+  offer from the pasteboard's *types* only, which doesn't ask. The contents are read when you
+  pick the row. ⌘V reaches the sheet through Edit › Paste (`UploadChooserPanel.paste(_:)`), which
+  macOS counts as pasting, so it never asks. The read happens synchronously inside that action,
+  before the sheet ends; a later run-loop turn may no longer count. Clicking the Clipboard row
+  isn't a paste, so macOS may ask once. The types are checked again on ⌘V, Edit › Paste and when
+  the sheet becomes key, so something copied while it's open shows up. Names and a thumbnail are shown only when Sail is
+  set to Always Allow. A pasted image is saved as PNG, or JPEG for a JPEG-only site. It goes in
+  `$TMPDIR/Sail Uploads/` as "Pasted Image <date> at <time>.png"; files from earlier days are
+  cleared when a new one is saved.
+- *Recent files.* One synchronous `MDQuery` off the main thread (about 0.2 s; the sheet waits
+  for it):
+  - Spotlight: anything added to a folder in the last 7 days that is either a download
+    (`kMDItemWhereFroms`) or a screenshot (`kMDItemIsScreenCapture`). Because Spotlight
+    remembers where a download came from, this follows downloads after the download sorter
+    files them.
+  - A direct listing of ~/Downloads, its folders, and the Desktop, by date added.
+
+  Never offered: Sail's own unfinished downloads (already at their final name), installers,
+  partial downloads, hidden, empty, packages, and ~/Library (except
+  iCloud Drive). iCloud placeholders get an icon, not a thumbnail, so they aren't downloaded just
+  to draw one. (A plain "changed this week" search was 122k results and 6 s, mostly project
+  files.)
+- *Downloads* now set `com.apple.metadata:kMDItemWhereFroms` (download URL, page URL; http(s)
+  only), as Safari does. Finder's Get Info shows it, and the search above relies on it.
+- *Rules from review.* No window (a tab not on screen): Finder from WebKit's own call, never a
+  modal run inside a Task (it would hold up the main queue). ⌘W with a sheet on the browser
+  window ends the sheet (`closeFrontmost`), never closes the tab behind it.
+- *Not done.* Picking several recent files at once (a multi-file input takes the clipboard's
+  files, or Finder).

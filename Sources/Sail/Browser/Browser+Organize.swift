@@ -147,6 +147,8 @@ extension Browser {
             focusSetup = nil  // Start Focus sheet: close it, never a tab hidden behind it
         } else if focusChallenge != nil, NSApp.keyWindow?.isBrowserWindow != false {
             return  // the challenge covers the window: no tab closes behind it (Esc is Never mind)
+        } else if let key = NSApp.keyWindow, key.sheetParent?.isBrowserWindow == true {
+            key.cancelOperation(nil)  // a sheet on the browser window (upload chooser, Finder): end it, never close a tab
         } else if let key = NSApp.keyWindow, !key.isBrowserWindow, key.sheetParent == nil {
             key.performClose(nil)
         } else if let key = NSApp.keyWindow, let parent = key.sheetParent, !parent.isBrowserWindow {

@@ -57,6 +57,16 @@ struct GeneralSettings: View {
                 Text("A sleeping tab keeps its place and history but uses almost no memory. Each Space can set its own archive time in its editor.")
                     .foregroundStyle(.secondary)
             }
+
+            Section {
+                Toggle("Offer the clipboard and recent files when a site asks for a file",
+                       isOn: browser.setting(\.uploadSuggestions))
+            } header: {
+                Text("Uploads")
+            } footer: {
+                Text("Pick what you copied (⌘V) or one of the last 3 files you downloaded or saved, or choose from Finder as usual.")
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .frame(width: SettingsPage.width, height: SettingsPage.height)

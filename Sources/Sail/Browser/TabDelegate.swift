@@ -381,17 +381,17 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     // MARK: File uploads
 
+    /// Offers the clipboard and your latest files first (UploadChooser), then Finder.
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = parameters.allowsDirectories
-        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.prompt = "Upload"
-        if let window = webView.window {
-            panel.beginSheetModal(for: window) { response in completionHandler(response == .OK ? panel.urls : nil) }
-        } else {
-            completionHandler(panel.runModal() == .OK ? panel.urls : nil)
+        MainActor.assumeIsolated {
+            let site = frame.securityOrigin.host.isEmpty ? webView.url?.host ?? "" : frame.securityOrigin.host
+            // Sail's own unfinished downloads (already at their final name) aren't offered.
+            let unfinished = Set(browser?.downloads.items.filter { $0.state != .finished }
+                .compactMap { $0.destination?.resolvingSymlinksInPath().path } ?? [])
+            UploadChooser.offer(for: parameters, site: site, window: webView.window,
+                                enabled: browser?.settings.uploadSuggestions ?? false, excluding: unfinished,
+                                completion: completionHandler)
         }
     }
 
