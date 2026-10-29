@@ -1472,6 +1472,25 @@ extension Browser {
                 close(postTab, discard: true)
             }
 
+            // The Start Focus sheet's sites carry over: kept on, switched off (still offered), added.
+            do {
+                let saved = (settings.focusBlocklist, settings.focusOfferedSites)
+                settings.focusBlocklist = ["youtube.com", "netflix.com", "reddit.com"]
+                settings.focusOfferedSites = []
+                var draft = defaultFocusDraft()
+                draft.blocklist.removeAll { $0 == "netflix.com" }
+                draft.offeredSites.append("tiktok.com")
+                draft.blocklist.append("tiktok.com")
+                rememberSites(from: draft)
+                let next = defaultFocusDraft()
+                check(next.blocklist == ["youtube.com", "reddit.com", "tiktok.com"]
+                      && next.offeredSites == ["youtube.com", "reddit.com", "tiktok.com", "netflix.com"]
+                      && (try? JSONEncoder().encode(settings)).flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }?
+                        .focusOfferedSites == ["netflix.com"],
+                      "focus sites from the Start Focus sheet are remembered (got \(next.blocklist), offered \(next.offeredSites))")
+                (settings.focusBlocklist, settings.focusOfferedSites) = saved
+            }
+
             // Screen Time (Dev/ScreenTimeProbes.swift).
             await runScreenTimeSelfTest(check)
 

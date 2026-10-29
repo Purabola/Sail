@@ -46,6 +46,8 @@ struct Settings: Codable {
     var focusUnplannedBreakMinutes = 5
     /// Sites that rest during focus.
     var focusBlocklist = FocusSession.defaultBlocklist
+    /// Sites switched off in the Start Focus sheet: still offered there, unchecked, next time.
+    var focusOfferedSites: [String] = []
     /// Let Claude (if installed) write and grade the challenge's written answer.
     var focusUseClaude = true
     /// Where the floating timer sits while Sail isn't the app in front.
@@ -102,6 +104,7 @@ struct Settings: Codable {
         focusUnplannedBreakMinutes = Self.clampUnplannedBreak((try? c.decodeIfPresent(Int.self, forKey: .focusUnplannedBreakMinutes))
             ?? defaults.focusUnplannedBreakMinutes)
         focusBlocklist = (try? c.decodeIfPresent([String].self, forKey: .focusBlocklist)) ?? defaults.focusBlocklist
+        focusOfferedSites = (try? c.decodeIfPresent([String].self, forKey: .focusOfferedSites)) ?? defaults.focusOfferedSites
         focusUseClaude = (try? c.decodeIfPresent(Bool.self, forKey: .focusUseClaude)) ?? defaults.focusUseClaude
         focusPanelCorner = (try? c.decodeIfPresent(FocusPanelCorner.self, forKey: .focusPanelCorner)) ?? defaults.focusPanelCorner
         screenTimeEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .screenTimeEnabled)) ?? defaults.screenTimeEnabled

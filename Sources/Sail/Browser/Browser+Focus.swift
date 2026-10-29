@@ -66,8 +66,16 @@ extension Browser {
         draft.breakEvery = settings.focusBreakEvery
         draft.breakMinutes = settings.focusBreakMinutes
         draft.blocklist = settings.focusBlocklist
-        draft.offeredSites = settings.focusBlocklist
+        draft.offeredSites = settings.focusBlocklist + settings.focusOfferedSites.filter { !settings.focusBlocklist.contains($0) }
         return draft
+    }
+
+    /// The sites you left resting are the next focus's list; ones you switched off stay offered,
+    /// unchecked. (Settings › Focus edits the same list.)
+    func rememberSites(from draft: FocusDraft) {
+        settings.focusBlocklist = draft.offeredSites.filter { draft.blocklist.contains($0) }
+            + draft.blocklist.filter { !draft.offeredSites.contains($0) }
+        settings.focusOfferedSites = draft.offeredSites.filter { !draft.blocklist.contains($0) }
     }
 
     func startFocus(_ draft: FocusDraft) {
@@ -80,6 +88,7 @@ extension Browser {
         settings.focusBreakMinutes = session.breakMinutes
         settings.focusLastTask = draft.task.trimmingCharacters(in: .whitespacesAndNewlines)
         settings.focusLastIcon = session.icon
+        rememberSites(from: draft)
         markDirty()
         focusSetup = nil
         focusSummary = nil

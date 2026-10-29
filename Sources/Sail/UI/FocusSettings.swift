@@ -44,6 +44,7 @@ struct FocusSettings: View {
                         Spacer()
                         Button {
                             browser.settings.focusBlocklist.removeAll { $0 == site }
+                            browser.settings.focusOfferedSites.removeAll { $0 == site }
                             browser.markDirty()
                         } label: {
                             Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
@@ -66,13 +67,14 @@ struct FocusSettings: View {
                 if browser.settings.focusBlocklist != FocusSession.defaultBlocklist {
                     Button("Restore Defaults") {
                         browser.settings.focusBlocklist = FocusSession.defaultBlocklist
+                        browser.settings.focusOfferedSites = []
                         browser.markDirty()
                     }
                 }
             } header: {
                 Text("Sites That Rest During Focus")
             } footer: {
-                Text("Their subdomains rest too (m.youtube.com). They open again in breaks and when the focus ends. A focus already running keeps the list it started with.")
+                Text("Their subdomains rest too (m.youtube.com). They open again in breaks and when the focus ends. Changes in the Start Focus sheet are saved here too; sites you switch off there stay offered, unchecked. A focus already running keeps the list it started with.")
                     .foregroundStyle(.secondary)
             }
 
@@ -122,6 +124,7 @@ struct FocusSettings: View {
         guard let site = FocusSession.normalizedSite(browser.focusSiteField.text) else { return }
         if !browser.settings.focusBlocklist.contains(site) {
             browser.settings.focusBlocklist.append(site)
+            browser.settings.focusOfferedSites.removeAll { $0 == site }
             browser.markDirty()
         }
         browser.focusSiteField.text = ""
