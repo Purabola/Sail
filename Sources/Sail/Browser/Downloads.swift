@@ -3,6 +3,9 @@ import WebKit
 import Observation
 
 /// Downloads go straight to ~/Downloads (renamed "name 2.ext" etc. if the name is taken).
+/// While one is running it's "name.ext.crdownload", as in Chrome, so an installer can't be opened
+/// half-written (and the download sorter leaves it alone); it gets its real name once complete.
+/// A failed or cancelled download's partial file is deleted.
 /// The last 50 are remembered across launches in `downloads.json` (names and places only).
 @MainActor @Observable
 final class Downloads: NSObject, WKDownloadDelegate {
@@ -10,6 +13,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
     final class Item: Identifiable {
         let id: UUID
         var filename: String
+        /// The partial file while running, the finished file after.
         var destination: URL?
         var progress: Double = 0
         var state: State = .running
@@ -53,14 +57,26 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     private(set) var items: [Item] = []
     @ObservationIgnored private let file: URL?
+    /// ~/Downloads (the self-test uses a temporary folder).
+    @ObservationIgnored let folder: URL
 
-    init(file: URL? = nil) {
+    static let partialExtension = "crdownload"
+
+    init(file: URL? = nil, folder: URL? = nil) {
         self.file = file
+        self.folder = folder ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
         super.init()
         if let file, let data = try? Data(contentsOf: file),
            let records = try? JSONDecoder().decode([Record].self, from: data) {
+            // Ones still running when Sail quit are failed: their partial files go.
+            for record in records where record.state == .running { Self.removePartial(record.destination) }
             items = records.map(Item.init)
         }
+    }
+
+    private static func removePartial(_ url: URL?) {
+        guard let url, url.pathExtension == partialExtension else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     private func save() {
@@ -96,8 +112,10 @@ final class Downloads: NSObject, WKDownloadDelegate {
     }
 
     func cancel(_ item: Item) {
-        item.download?.cancel { _ in }
+        let partial = item.destination
+        item.download?.cancel { _ in Task { @MainActor in Self.removePartial(partial) } }
         item.state = .failed
+        item.observation = nil
         save()
     }
 
@@ -114,18 +132,26 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
-        let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-        let destination = uniqueURL(in: folder, for: suggestedFilename)
+        let destination = uniqueURL(in: folder, for: Self.fitting(suggestedFilename))
+        let partial = destination.appendingPathExtension(Self.partialExtension)
         if let item = item(for: download) {
             item.filename = destination.lastPathComponent
-            item.destination = destination
+            item.destination = partial
             save()
         }
-        return destination
+        return partial
     }
 
     func downloadDidFinish(_ download: WKDownload) {
         guard let item = item(for: download) else { return }
+        if let partial = item.destination, partial.pathExtension == Self.partialExtension {
+            // Its real name (or "name 2.ext" if that was taken meanwhile).
+            let final = uniqueURL(in: partial.deletingLastPathComponent(), for: item.filename, skipping: item)
+            if (try? FileManager.default.moveItem(at: partial, to: final)) != nil {
+                item.destination = final
+                item.filename = final.lastPathComponent
+            }
+        }
         if let destination = item.destination {
             Self.noteWhereFrom(destination, [download.originalRequest?.url, download.webView?.url])
         }
@@ -137,6 +163,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         guard let item = item(for: download) else { return }
+        Self.removePartial(item.destination)
         item.state = .failed
         item.observation = nil
         save()
@@ -154,19 +181,43 @@ final class Downloads: NSObject, WKDownloadDelegate {
         }
     }
 
-    /// Also skips names a running download already took (its file may not exist on disk yet).
-    private func uniqueURL(in folder: URL, for name: String) -> URL {
-        let taken = Set(items.filter { $0.state == .running }.compactMap { $0.destination?.path })
-        return Self.uniqueURL(in: folder, for: name, taken: taken)
+    /// Also skips names a running download already took (its file may not exist on disk yet, or
+    /// only as its .crdownload).
+    private func uniqueURL(in folder: URL, for name: String, skipping: Item? = nil) -> URL {
+        let taken = Set(items.filter { $0.state == .running && $0 !== skipping }
+            .compactMap { $0.destination.map { url in
+                url.pathExtension == Self.partialExtension ? url.deletingPathExtension().path : url.path } })
+        return Self.uniqueURL(in: folder, for: name, taken: taken, ownPartial: skipping?.destination?.path)
     }
 
-    private static func uniqueURL(in folder: URL, for name: String, taken: Set<String>) -> URL {
+    /// A name short enough that "name.crdownload" fits macOS's 255-byte limit: a very long name
+    /// loses the end of its base, never its extension.
+    static func fitting(_ name: String) -> String {
+        let limit = 255 - partialExtension.utf8.count - 1
+        guard name.utf8.count > limit else { return name.isEmpty ? "download" : name }
+        let ext = (name as NSString).pathExtension
+        let suffix = ext.isEmpty || ext.utf8.count > 32 ? "" : "." + ext
+        var base = suffix.isEmpty ? name : (name as NSString).deletingPathExtension
+        while !base.isEmpty, base.utf8.count + suffix.utf8.count > limit { base.removeLast() }
+        return base.isEmpty ? "download" + suffix : base + suffix
+    }
+
+    /// `ownPartial`: the finishing download's own .crdownload, which doesn't count as taking its name.
+    private static func uniqueURL(in folder: URL, for name: String, taken: Set<String>, ownPartial: String? = nil) -> URL {
         let base = (name as NSString).deletingPathExtension
         let ext = (name as NSString).pathExtension
         var candidate = folder.appendingPathComponent(name)
         var n = 2
-        while FileManager.default.fileExists(atPath: candidate.path) || taken.contains(candidate.path) {
-            candidate = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
+        while FileManager.default.fileExists(atPath: candidate.path) || taken.contains(candidate.path)
+                || (candidate.path + "." + partialExtension != ownPartial
+                    && FileManager.default.fileExists(atPath: candidate.path + "." + partialExtension)) {
+            // The base is shortened, never the number or extension, so "name.crdownload" still fits.
+            let counter = ext.isEmpty ? " \(n)" : " \(n).\(ext)"
+            var short = base
+            while !short.isEmpty, short.utf8.count + counter.utf8.count > 255 - partialExtension.utf8.count - 1 {
+                short.removeLast()
+            }
+            candidate = folder.appendingPathComponent(short + counter)
             n += 1
         }
         return candidate

@@ -720,3 +720,21 @@ a request with nothing to offer. Settings › General › Uploads turns the choo
   window ends the sheet (`closeFrontmost`), never closes the tab behind it.
 - *Not done.* Picking several recent files at once (a multi-file input takes the clipboard's
   files, or Finder).
+
+## 45. Downloads are .crdownload until complete
+
+A running download is written to "name.ext.crdownload" in ~/Downloads (as in Chrome) and renamed
+in `downloadDidFinish`, so an installer can't be opened half-written. The download sorter already
+skips partial extensions (`PARTIAL_EXTS` in sorter.py), so it waits for the rename. The list shows
+the real name throughout (`Item.filename`); `Item.destination` is the partial file while running.
+
+- *Names.* A name is chosen once, when the download starts, so that neither "name" nor
+  "name.crdownload" exists or belongs to another running download. On finish, the name is checked
+  again ("name 2.ext" if something took it meanwhile); the download's own partial file doesn't
+  count. A name too long for ".crdownload" within macOS's 255 bytes loses the end of its base,
+  never its extension or " 2".
+- *Cleanup.* A failed or cancelled download's partial file is deleted, and so is one still running
+  when Sail quit (deleted at the next launch).
+- *Self-test.* An in-process `NWListener` sends half the file and waits, so the check sees
+  "Setup.dmg.crdownload" mid-way, then "Setup.dmg"; a second download goes to "Setup 2.dmg" and
+  is cancelled half-way. Everything is in a temporary folder (`Downloads(folder:)`).
