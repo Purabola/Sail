@@ -348,6 +348,17 @@ extension Browser {
         markDirty()
     }
 
+    /// Opens the folder holding `tab`, so its row is in the sidebar (a tab in a collapsed folder
+    /// has none: once you switch away, there'd be no way back to it).
+    func reveal(_ tab: Tab) {
+        for node in space.pinned {
+            if case .folder(let folder) = node, !folder.isExpanded, folder.items.contains(where: { $0.id == tab.id }) {
+                folder.isExpanded = true
+                markDirty()
+            }
+        }
+    }
+
     // MARK: Renaming
 
     /// An empty name puts the page's own title back.

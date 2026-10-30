@@ -203,7 +203,11 @@ final class Browser {
 
         settings = state.settings
         shortcutOverrides = state.settings.shortcutOverrides
-        downloads = Downloads(file: isBenchmark ? nil : store.directory.appendingPathComponent("downloads.json"))
+        // A test store downloads into its own folder, never ~/Downloads (where the download sorter is).
+        let testDownloads = store.directory.appendingPathComponent("Downloads", isDirectory: true)
+        if store.isTestStore { try? FileManager.default.createDirectory(at: testDownloads, withIntermediateDirectories: true) }
+        downloads = Downloads(file: isBenchmark ? nil : store.directory.appendingPathComponent("downloads.json"),
+                              folder: store.isTestStore ? testDownloads : nil)
         favicons = FaviconStore(directory: store.directory.appendingPathComponent("Favicons", isDirectory: true))
         blocker = ContentBlocker(directory: store.directory.appendingPathComponent("Blocker", isDirectory: true))
         blocker.isEnabled = env["SAIL_NO_BLOCKER"] == nil && state.settings.blockerEnabled
@@ -330,6 +334,13 @@ final class Browser {
 
     func submit(_ input: String) {
         guard let url = resolve(input) else { return }
+        // A local file Sail can't show (a .docx, a folder) opens no tab; the toast says why.
+        // A missing one is left to WebKit's error page.
+        if url.isFileURL, FileManager.default.fileExists(atPath: url.path), !Self.canLoad(file: url) {
+            openFiles([url])
+            commandBar = nil
+            return
+        }
         let tab: Tab
         if commandBar == .editCurrent, let current = selectedTab {
             current.load(url)
@@ -531,19 +542,19 @@ final class Browser {
     }
 
     /// What the user typed, if it's an address rather than a search:
-    /// - a full URL ("https://…", "about:blank"), or a file path ("/Users/…", "~/…") that exists;
+    /// - a full URL ("https://…", "about:blank"), or a file that exists, as a path ("/Users/…",
+    ///   "~/…", spaces and quotes allowed) or file:// URL (see `localFile(from:)`);
     /// - local addresses over http, like other browsers: localhost, IP addresses, "name:port";
     /// - other domains over https ("example.com/page"); if https can't connect, the tab retries
     ///   with http once (see `Tab.httpFallbackHost`).
     nonisolated static func address(from text: String) -> URL? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !text.contains(" ") else { return nil }
+        guard !text.isEmpty else { return nil }
+        if let file = localFile(from: text) { return file }
+        guard !text.contains(" ") else { return nil }
         if text.contains("://") { return URL(string: text) }
         if text.lowercased().hasPrefix("about:") { return URL(string: text) }
-        if text.hasPrefix("/") || text.hasPrefix("~/") {
-            let path = (text as NSString).expandingTildeInPath
-            return FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
-        }
+        if text.hasPrefix("/") || text.hasPrefix("~/") { return nil }  // no such file: a search
         let hostAndPort = String(text.prefix { $0 != "/" && $0 != "?" && $0 != "#" })
         var host = hostAndPort.lowercased()
         var hasPort = false

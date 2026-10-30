@@ -72,6 +72,8 @@ final class Tab: NSObject, Identifiable {
     }
 
     @ObservationIgnored private var savedState: Data?
+    /// A local file load waiting for iCloud to download the file (see `afterDownload`).
+    @ObservationIgnored private var pendingFileLoad: UUID?
     @ObservationIgnored private var observers: [NSKeyValueObservation] = []
     @ObservationIgnored private let delegate = TabDelegate()
     @ObservationIgnored weak var browser: Browser?
@@ -131,7 +133,7 @@ final class Tab: NSObject, Identifiable {
 
     /// The live page's history/scroll if awake, otherwise what was saved when it fell asleep.
     private var currentState: Data? {
-        webView.map(Self.history) ?? savedState
+        webView.flatMap(Self.history) ?? savedState  // savedState: still waiting for iCloud (see wake)
     }
 
     /// A web view's history, or nil when it has no current item (nothing loaded, or a refused
@@ -147,19 +149,51 @@ final class Tab: NSObject, Identifiable {
         guard webView == nil else { return }
         makeWebView(configuration: makeConfiguration())
         if let savedState {
-            webView?.interactionState = savedState
+            if let url, url.isFileURL, Browser.isEvicted(url) {
+                // A file iCloud moved off this Mac since: downloaded before its history comes back.
+                // Until then savedState stays, so sleeping or quitting meanwhile keeps the history.
+                afterDownload(of: url) { [weak self] webView in
+                    webView.interactionState = savedState
+                    self?.savedState = nil
+                }
+                return
+            } else {
+                webView?.interactionState = savedState
+            }
         } else if let url {
-            Self.load(url, in: webView)
+            load(url, in: webView)
         }
         savedState = nil
     }
 
-    /// A local file gets read access to its folder (for its images, scripts and styles).
-    private static func load(_ url: URL, in webView: WKWebView?) {
+    /// A local file gets read access to its folder (for its images, scripts and styles). One that
+    /// iCloud moved off this Mac is downloaded first.
+    private func load(_ url: URL, in webView: WKWebView?) {
+        pendingFileLoad = nil  // a newer load replaces one waiting for iCloud (and its history)
+        savedState = nil
         if url.isFileURL {
-            webView?.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+            guard Browser.isEvicted(url) else {
+                webView?.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+                return
+            }
+            afterDownload(of: url) { $0.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) }
         } else {
             webView?.load(URLRequest(url: url))
+        }
+    }
+
+    /// Runs `then` once iCloud has downloaded `url`, unless the tab has gone somewhere else (or to
+    /// sleep) meanwhile: a large file can take a while, and the page you went to since stays.
+    private func afterDownload(of url: URL, then: @escaping (WKWebView) -> Void) {
+        let token = UUID()
+        pendingFileLoad = token
+        let before = webView?.backForwardList.currentItem
+        Task { @MainActor [weak self, weak webView] in
+            await Browser.download(url)
+            guard let self, let webView, self.webView === webView, self.pendingFileLoad == token,
+                  webView.backForwardList.currentItem === before else { return }
+            self.pendingFileLoad = nil
+            then(webView)
         }
     }
 
@@ -209,7 +243,7 @@ final class Tab: NSObject, Identifiable {
     /// Frees the page process. Keeps everything needed to come back to the same spot.
     func sleep() {
         guard let webView else { return }
-        savedState = Self.history(webView)
+        savedState = Self.history(webView) ?? savedState  // savedState: history waiting for iCloud
         removeMediaWatcher(from: webView)
         removePasswordWatcher(from: webView)
         observers = []
@@ -231,7 +265,7 @@ final class Tab: NSObject, Identifiable {
             savedState = nil
             wake()
         } else {
-            Self.load(url, in: webView)
+            load(url, in: webView)
         }
     }
 

@@ -2,13 +2,41 @@ import SwiftUI
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        handleOpenDocuments()  // a launch from Finder sends its files before launching finishes
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // When run with `swift run` there's no .app bundle; this makes it a normal foreground app.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        handleOpenDocuments()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    // MARK: Files from Finder
+
+    /// Files from Finder (Open With, the Dock icon) open as tabs (set by SailApp).
+    @MainActor static var openFiles: (([URL]) -> Void)?
+
+    /// SwiftUI answers Finder's "open documents" event itself, and drops the files: a window app
+    /// has no document scene to give them to. Sail takes the event over (set again once launched,
+    /// in case SwiftUI installs its own after).
+    private func handleOpenDocuments() {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(openDocuments(_:withReply:)),
+                                                     forEventClass: AEEventClass(kCoreEventClass),
+                                                     andEventID: AEEventID(kAEOpenDocuments))
+    }
+
+    @objc private func openDocuments(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {
+        guard let direct = event.paramDescriptor(forKeyword: keyDirectObject) else { return }
+        let items = direct.descriptorType == typeAEList
+            ? (0..<direct.numberOfItems).compactMap { direct.atIndex($0 + 1) } : [direct]
+        let files = items.compactMap(\.fileURLValue)
+        // Finder's arrive on the main thread; an event an app sends itself, on the sender's.
+        Task { @MainActor in Self.openFiles?(files) }
+    }
 }
 
 @main
@@ -17,12 +45,25 @@ struct SailApp: App {
     // The App value is created once per launch, so a plain stored model is fine here.
     private let browser = Browser()
 
+    init() {
+        AppDelegate.openFiles = { [browser] files in
+            browser.openFiles(files)
+            NSApp.activate()
+            // A minimized window comes back, so the file is in front of you.
+            if let window = NSWindow.browser {
+                if window.isMiniaturized { window.deminiaturize(nil) }
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             BrowserView()
                 .environment(browser)
                 .frame(minWidth: 800, minHeight: 500)
                 // Links from other apps open as a new tab in this window, not a new window.
+                // (Files from Finder come through AppDelegate.openFiles.)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .onOpenURL { url in
                     guard url.scheme == "http" || url.scheme == "https" else { return }

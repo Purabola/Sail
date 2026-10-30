@@ -55,6 +55,39 @@ cat > "$APP/Contents/Info.plist" <<PLIST
             <key>LSHandlerRank</key>       <string>Default</string>
         </dict>
     </array>
+    <!-- Files Sail shows in a tab (Browser.viewableTypes; the self-test checks they match): offered
+         in Finder's Open With and accepted on the Dock icon, never made the default app for them. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>    <string>Viewable file</string>
+            <key>CFBundleTypeRole</key>    <string>Viewer</string>
+            <key>LSHandlerRank</key>       <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.adobe.pdf</string>
+                <string>public.html</string>
+                <string>public.svg-image</string>
+                <string>public.png</string>
+                <string>public.jpeg</string>
+                <string>com.compuserve.gif</string>
+                <string>org.webmproject.webp</string>
+                <string>public.heic</string>
+                <string>public.heif</string>
+                <string>com.microsoft.bmp</string>
+                <string>public.tiff</string>
+                <string>com.microsoft.ico</string>
+                <string>public.avif</string>
+                <string>public.plain-text</string>
+                <string>public.json</string>
+                <string>public.mpeg-4</string>
+                <string>com.apple.quicktime-movie</string>
+                <string>public.mp3</string>
+                <string>public.mpeg-4-audio</string>
+                <string>com.microsoft.waveform-audio</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST

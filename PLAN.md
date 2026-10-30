@@ -386,7 +386,7 @@ When a page doesn't consume Esc (games often just listen for it), WebKit passes 
 - **Sleep protection**: a page with an open sign-in popup (and the popup) stays awake; so does a tab with text you typed and haven't sent (trusted input events only, tracked in Sail's script world).
 - **Passwords** only on https (or localhost), and a non-standard port is its own site.
 - **Links for other apps** (mailto:, zoommtg:, msteams:, slack:…): "Open this link in Zoom?" for the tab on screen, with "always for this site" until quit; background tabs can't launch apps; target=_blank app links don't leave an empty tab.
-- **Address bar**: localhost, IPs, `*.local` and `name:port` open over http; domains over https with one http retry if https can't connect; file paths open; "3.14" or "note:this" search. Local files load with read access to their folder.
+- **Address bar**: localhost, IPs, `*.local` and `name:port` open over http; domains over https with one http retry if https can't connect; file paths open (spaces, quotes and file:// too, section 47); "3.14" or "note:this" search. Local files load with read access to their folder.
 - **Web Inspector**: right-click → Inspect Element on every page, View → Web Inspector (⌥⌘I).
 
 Self-test adds: address bar rules, password rules, unknown saved value, saving under a stream of changes, sign-in popup keeps its page awake.
@@ -500,7 +500,7 @@ Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch s
 
 **Known limits (need Apple entitlements; Safari stays the fallback):** passkeys/security keys, Apple Pay, iCloud Keychain / Passwords-app sync and its AutoFill.
 
-**Still open** (details in AUDIT.md "Remaining"): website notifications, screen sharing in Meet/Zoom web (untested), right-click menu additions, per-site permissions panel, local files / drops from other apps, Save As / resumable downloads, location access, private window, history import, AppleScript, translation, multiple windows (deliberately out), YouTube ad scriptlets (deliberately out). Untested on real sites: DRM video (Netflix, Spotify), Meet screen share, Gmail notifications, Maps location.
+**Still open** (details in AUDIT.md "Remaining"): website notifications, screen sharing in Meet/Zoom web (untested), right-click menu additions, per-site permissions panel, Save As / resumable downloads, location access, private window, history import, AppleScript, translation, multiple windows (deliberately out), YouTube ad scriptlets (deliberately out). Untested on real sites: DRM video (Netflix, Spotify), Meet screen share, Gmail notifications, Maps location.
 
 **How to test.** `SAIL_SELFTEST=1` with a throwaway `SAIL_STATE_DIR` (see Dev/Probes.swift header for every hook): foreground launches pass everything; background launches fail only the window-only checks (focus, PiP). Password test: throwaway keychain + fake CSV (`SAIL_TEST_KEYCHAIN`, `SAIL_PASSWORD_TEST`). Hand checks: SHAKEDOWN.md. Performance switches: `SAIL_NO_PAGE_SCRIPTS`, `SAIL_NO_BLOCKER`, `SAIL_NO_MASK`, `SAIL_NO_INSPECT`; timings `SAIL_LOAD_TIMING`, `SAIL_DOM_BENCH`; energy `scripts/energy-log.swift` + `scripts/energy-report.py`.
 
@@ -738,3 +738,54 @@ the real name throughout (`Item.filename`); `Item.destination` is the partial fi
 - *Self-test.* An in-process `NWListener` sends half the file and waits, so the check sees
   "Setup.dmg.crdownload" mid-way, then "Setup.dmg"; a second download goes to "Setup 2.dmg" and
   is cancelled half-way. Everything is in a temporary folder (`Downloads(folder:)`).
+
+## 47. Local files: the address bar, sidebar drops, Finder
+
+PDFs and the other files WebKit shows itself open in a tab: pictures (PNG, JPEG, GIF, WebP,
+HEIC/HEIF, AVIF, BMP, TIFF, ICO, SVG), web pages, plain text and JSON, audio and video (MP4,
+MOV, MP3, M4A, WAV). The list is `Browser.viewableTypes`, used for drops and Finder. What a page
+links to or you type may also be any other text (CSS, YAML, source code), XML, a web archive or
+other audio and video (`canLoad`). The rest is refused with a toast before it loads: WebKit shows
+a local .docx or .rtf as its raw bytes, and a kind it can't show at all would be copied into
+Downloads (and then sorted away by the download sorter).
+
+- *Address bar.* A path or file:// URL of a file that exists opens even with spaces (school files
+  are "Alex Doe - ….pdf"), in quotes, with Terminal's backslash escapes ("a\\ b.pdf"), as
+  "file://localhost/…", or with "#page=3". A path that doesn't exist is still a search. A typed
+  path to a kind Sail can't show, or to a folder, opens no tab; the toast says why. A typed
+  symlink or alias opens what it points to; a typed file:// URL to a missing file gets WebKit's
+  error page.
+- *Sidebar drops.* Files from Finder dropped on a row open there (above that tab, in Today or
+  Pinned), on a folder inside it (a collapsed folder opens), anywhere else at the end of Today; several files keep their
+  order, the last one selected. A file already open in the Space moves to where it was dropped
+  and is shown (and reloaded) instead of opened twice. Symlinks and Finder aliases open what they
+  point to. The drop type (`SidebarDrop`) takes a file URL before text, since Finder's drag
+  also carries the file's name as text; a tab's own drag is text as before.
+- *Finder.* Open With → Sail and dropping on the Dock icon (`CFBundleDocumentTypes`, role Viewer,
+  rank Alternate: offered, never made the default for those files). SwiftUI's own delegate
+  answered Finder's "open documents" event with "not handled" (a window app has no document scene),
+  so `AppDelegate` installs its own handler at launch. A launch from Finder works too: the browser
+  exists before the event arrives.
+- *iCloud.* ~/Documents is in iCloud Drive with Optimize Mac Storage, so a file can be a dataless
+  placeholder. Sail reads its first byte (which makes iCloud download it) before loading it in the
+  page's process: on opening, and on waking or restoring a file tab whose file was evicted since.
+  If you go somewhere else in the tab while a large file downloads, the file doesn't replace it;
+  a tab that sleeps (or Sail quits) while it downloads keeps its back/forward history.
+- *Rules from review.* Only file tabs count as "already open" (not a web page with the same
+  path). An .m3u playlist is text but WebKit would play it as a stream, so it's refused. A page's
+  target=_blank link to a refused file leaves no empty tab. A file dropped on a collapsed folder, or
+  already open inside one, opens that folder: a tab there has no row, so once you switched away it
+  was gone (found in use). Only a drag of files Sail opens
+  lights the end-of-Today line (not a folder, a .docx or a page's text). A file from Finder brings a minimized window
+  back.
+- *Testing.* `SAIL_FILES_TEST=1` runs these checks alone (part of the self-test too): the address
+  bar forms; which kinds open; the Info.plist list matches `viewableTypes`; drops at the end of
+  Today, at a row, in Pinned, with a refused .docx; the PDF and picture shown, not downloaded; an
+  open file shown again; a file tab asleep and woken; a loaded .docx neither shown nor downloaded;
+  a typed .docx path and a folder opening no tab; a link to a .docx leaving no tab; a symlink, a
+  playlist, an open file dropped in Pinned; a collapsed folder opening to show a file's tab; a local page's link to CSS (shown) and an RTF
+  (refused); a typed symlink and a missing file:// URL; Finder's drag read as a file and a tab's as text; an
+  "open documents" Apple event sent to Sail itself.
+  `SAIL_FILES_ICLOUD=<file>` adds an evicted iCloud file; `SAIL_FILES_LAUNCHED=<name>` checks a cold
+  launch (`open -n -a build/Sail.app --env SAIL_STATE_DIR=… --env SAIL_FILES_LAUNCHED=x.pdf x.pdf`).
+  A test store now downloads into its own `Downloads` folder, never ~/Downloads.

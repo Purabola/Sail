@@ -259,11 +259,7 @@ extension Browser {
 
     func startRename(_ tab: Tab) {
         // Make sure the row is on screen: open its folder and show the sidebar if hidden.
-        for node in space.pinned {
-            if case .folder(let folder) = node, folder.items.contains(where: { $0.id == tab.id }) {
-                folder.isExpanded = true
-            }
-        }
+        reveal(tab)
         if !sidebarVisible { sidebarPeek = true }
         renameText = tab.displayTitle
         renamingID = tab.id

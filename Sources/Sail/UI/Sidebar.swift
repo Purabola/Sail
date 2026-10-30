@@ -36,6 +36,20 @@ struct Sidebar: View {
         .animation(FocusStyle.spring, value: browser.space.showsFocusStart)
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
+        // Files dropped anywhere else in the sidebar open at the end of Today (rows and folders
+        // take them where they're dropped). Tabs dropped between rows stay where they were.
+        .contentShape(Rectangle())
+        .dropDestination(for: SidebarDrop.self) { items, _ in
+            browser.dropTargetID = nil
+            let files = SidebarDrop.files(in: items)
+            return !files.isEmpty && !browser.openFiles(files).isEmpty
+        } isTargeted: { targeted in
+            // Only a drag of files Sail opens lights the end of Today (not a folder, a tab or text).
+            let dragged = NSPasteboard(name: .drag).readObjects(forClasses: [NSURL.self],
+                                                                options: [.urlReadingFileURLsOnly: true]) as? [URL]
+            if targeted, dragged?.contains(where: Browser.canShow(file:)) == true { browser.dropTargetID = todayEndID }
+            else if !targeted, browser.dropTargetID == todayEndID { browser.dropTargetID = nil }
+        }
         .background {
             GeometryReader { geometry in
                 Color.clear

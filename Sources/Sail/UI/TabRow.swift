@@ -20,14 +20,37 @@ enum TabDrag {
     }
 }
 
+/// What can be dropped on the sidebar: a tab or folder being moved (its `TabDrag` text), or files
+/// from Finder, which open as tabs where they're dropped. Files come first: Finder's drag also
+/// carries the file's name as text.
+enum SidebarDrop: Transferable {
+    case text(String)
+    case file(URL)
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(importing: { (url: URL) in url.isFileURL ? SidebarDrop.file(url) : .text(url.absoluteString) })
+        ProxyRepresentation(importing: { (text: String) in SidebarDrop.text(text) })
+    }
+
+    static func files(in items: [SidebarDrop]) -> [URL] {
+        items.compactMap { if case .file(let url) = $0 { url } else { nil } }
+    }
+
+    static func text(in items: [SidebarDrop]) -> String? {
+        items.lazy.compactMap { if case .text(let text) = $0 { text } else { nil } }.first
+    }
+}
+
 extension View {
-    /// Makes this view accept a dragged tab, highlighting while one hovers over it.
+    /// Makes this view accept a dragged tab, or files from Finder, highlighting while one hovers over it.
     /// `offersSplit`: hovering a dragged tab here also shows targets to split it with this row's tab.
     func tabDropTarget(id: UUID, browser: Browser, offersSplit: Bool = false,
                        target: @escaping () -> DropTarget) -> some View {
-        dropDestination(for: String.self) { items, _ in
-            guard let payload = items.first else { return false }
+        dropDestination(for: SidebarDrop.self) { items, _ in
             browser.dropTargetID = nil
+            let files = SidebarDrop.files(in: items)
+            if !files.isEmpty { return !browser.openFiles(files, at: target()).isEmpty }
+            guard let payload = SidebarDrop.text(in: items) else { return false }
             if let tab = TabDrag.tab(from: payload, in: browser) {
                 browser.move(tab, to: target())
                 return true
@@ -214,10 +237,14 @@ struct FolderRow: View {
         .draggable(TabDrag.payload(folder)) {
             Label(folder.name, systemImage: "folder").padding(6).background(.background, in: RoundedRectangle(cornerRadius: 6))
         }
-        // A tab dropped on a folder goes inside it; a folder dropped here moves to this position.
-        .dropDestination(for: String.self) { items, _ in
-            guard let payload = items.first else { return false }
+        // A tab or file dropped on a folder goes inside it; a folder dropped here moves to this position.
+        .dropDestination(for: SidebarDrop.self) { items, _ in
             browser.dropTargetID = nil
+            let files = SidebarDrop.files(in: items)
+            if !files.isEmpty {
+                return !browser.openFiles(files, at: .pinned(folder: folder, index: folder.items.count)).isEmpty
+            }
+            guard let payload = SidebarDrop.text(in: items) else { return false }
             if let tab = TabDrag.tab(from: payload, in: browser) {
                 browser.move(tab, to: .pinned(folder: folder, index: folder.items.count))
                 return true

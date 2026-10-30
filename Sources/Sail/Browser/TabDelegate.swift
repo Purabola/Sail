@@ -79,6 +79,14 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             MainActor.assumeIsolated { openInApp(url, from: webView) }
             return
         }
+        // A local document WebKit would show as its raw bytes (a .docx, an .rtf, an archive) or a
+        // folder. A missing file is left to WebKit's error page.
+        if let url = navigationAction.request.url, url.isFileURL, navigationAction.targetFrame?.isMainFrame ?? true,
+           FileManager.default.fileExists(atPath: url.path), !Browser.canLoad(file: url) {
+            decisionHandler(.cancel)
+            refuseLocalFile(url, in: webView)
+            return
+        }
         // During focus, resting sites don't open (before the ⌘-click branch, so a refused ⌘-click
         // leaves no empty background tab behind). Subframes (embedded videos) are left alone.
         if let url = navigationAction.request.url, navigationAction.targetFrame?.isMainFrame ?? true,
@@ -170,6 +178,15 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             decisionHandler(.download)
             return
         }
+        // A local file WebKit can't show would only be copied into Downloads (and then sorted away).
+        // (Most are refused before loading, in decidePolicyFor navigationAction.)
+        if navigationResponse.isForMainFrame, let file = navigationResponse.response.url, file.isFileURL,
+           !navigationResponse.canShowMIMEType, !isPage {
+            navigationLog.log("refused local file of type \(mime, privacy: .public)")
+            decisionHandler(.cancel)
+            refuseLocalFile(file, in: webView)
+            return
+        }
         if disposition.hasPrefix("attachment")
             || (navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType && !isPage) {
             navigationLog.log("download \(logged(navigationResponse.response.url), privacy: .public): \(mime, privacy: .public), disposition \(disposition.isEmpty ? "-" : "set", privacy: .public), main frame \(navigationResponse.isForMainFrame)")
@@ -214,6 +231,14 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, contextMenuDidCreateDownload download: AnyObject) {
         guard let download = download as? WKDownload else { return }
         didStartDownload?(download)
+    }
+
+    /// Says why a local file didn't open; a tab a link opened just for it closes again.
+    private func refuseLocalFile(_ url: URL, in webView: WKWebView) {
+        MainActor.assumeIsolated {
+            tab?.browser?.showToast("Sail can't show \(url.lastPathComponent)", symbol: "exclamationmark.triangle.fill")
+        }
+        closeIfOnlyADownload(webView)
     }
 
     /// A download link that opened a new tab (target=_blank, common for Drive/Schoology/Canvas
