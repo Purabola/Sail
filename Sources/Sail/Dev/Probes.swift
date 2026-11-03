@@ -1167,6 +1167,21 @@ extension Browser {
             check(blocker.isAllowed(URL(string: "https://www.example.com/other")), "turn blocking off for a site")
             blocker.setAllowed(false, for: site)
             check(!blocker.isAllowed(site), "turn blocking back on")
+            // YouTube ad script: on when signed out, off when signed in (a dummy sign-in cookie in
+            // this run's throwaway store).
+            let native = "Function.prototype.toString.call(JSON.parse).includes('[native code]')"
+            let video = open(URL(string: "https://www.youtube.com/watch?v=jNQXAC9IVRw")!)
+            try? await Task.sleep(for: .seconds(4))
+            let signedOut = try? await video.webView?.evaluateJavaScript(native) as? Bool
+            let signIn = HTTPCookie(properties: [.domain: ".youtube.com", .path: "/", .name: "SAPISID", .value: "selftest", .secure: true])!
+            let cookies = space.profile.dataStore.httpCookieStore
+            await cookies.setCookie(signIn)
+            video.webView?.reload()
+            try? await Task.sleep(for: .seconds(4))
+            let signedIn = try? await video.webView?.evaluateJavaScript(native) as? Bool
+            await cookies.deleteCookie(signIn)
+            close(video)
+            check(signedOut == false && signedIn == true, "YouTube ad script runs signed out, not signed in")
             // Leftover site data: a throwaway on-disk store, never one of your real ones.
             let leftover = UUID()
             var holder: WKWebView? = {

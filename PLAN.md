@@ -789,3 +789,11 @@ Downloads (and then sorted away by the download sorter).
   `SAIL_FILES_ICLOUD=<file>` adds an evicted iCloud file; `SAIL_FILES_LAUNCHED=<name>` checks a cold
   launch (`open -n -a build/Sail.app --env SAIL_STATE_DIR=… --env SAIL_FILES_LAUNCHED=x.pdf x.pdf`).
   A test store now downloads into its own `Downloads` folder, never ~/Downloads.
+
+## 48. YouTube wouldn't play while signed in
+
+- **Symptom**: signed in to YouTube, videos never played (an empty player) until blocking was turned off for youtube.com. Signed out, everything worked.
+- **Cause** (tested on the signed-in profile, one part at a time): the YouTube ad script (section 41). YouTube notices each of its three parts on its own: stripping the ad schedule (even with the hooks in place and nothing stripped), skipping a playing ad, and hiding ad boxes with CSS. Any one of them makes the player report `playabilityStatus: ERROR`. The filter-list rules alone are fine (the ad plays, then the video).
+- **Fix**: the script does nothing while you're signed in (a `SAPISID` / `__Secure-3PAPISID` cookie is present; only the name is checked). Signed in, YouTube shows its ads; filter rules still block trackers there. Signed out, ad blocking works as before.
+
+Self-test adds: the script runs signed out and stays off with a dummy sign-in cookie.

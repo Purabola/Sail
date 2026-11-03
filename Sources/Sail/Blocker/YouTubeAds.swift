@@ -6,7 +6,8 @@ import WebKit
 ///   2. mutes, speeds up and skips any ad that still plays (server-stitched ads),
 ///   3. hides ad boxes and the "ad blockers aren't allowed" dialog.
 /// It runs in the page's own world, which the player reads. `ContentBlocker.apply` turns it on and
-/// off with the rest of blocking.
+/// off with the rest of blocking. Not while you're signed in to YouTube: there YouTube notices each
+/// of the three on its own and won't play the video at all (PLAN.md section 48).
 enum YouTubeAds {
     /// What YouTube calls things. They change every few months; keep them all here.
     static let adKeys = ["adPlacements", "adSlots", "playerAds", "adBreakHeartbeatParams"]
@@ -38,6 +39,7 @@ enum YouTubeAds {
         return """
         (() => {
           if (!/(^|\\.)youtube(-nocookie)?\\.com$/.test(location.hostname)) return;
+          if (/(^|;\\s*)(__Secure-3P)?SAPISID=/.test(document.cookie)) return;  // signed in
           const KEYS = \(json(adKeys)), ENDPOINTS = \(json(playerEndpoints));
 
           // 1. No ad schedule: the player never starts a pre-roll or mid-roll.
