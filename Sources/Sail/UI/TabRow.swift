@@ -99,6 +99,7 @@ struct TabRow: View {
                     .truncationMode(.tail)
             }
             HomeSpaceBadge(tab: tab)
+            ClassBadge(tab: tab)
             Spacer(minLength: 0)
 
             if tab.isPlayingVideo && isHovering {
@@ -111,7 +112,8 @@ struct TabRow: View {
                           help: tab.isMuted ? "Unmute tab" : "Mute tab") { tab.setMuted(!tab.isMuted) }
             }
             if tab.isAwayFromPinnedURL && (isHovering || isSelected) {
-                RowButton(symbol: "arrow.uturn.backward", help: "Back to pinned page") {
+                RowButton(symbol: "arrow.uturn.backward",
+                          help: browser.homeSpace(of: tab)?.schoolClass(of: tab) == nil ? "Back to pinned page" : "Back to the class's page") {
                     browser.returnToPinnedURL(tab)
                 }
             }
@@ -155,9 +157,22 @@ struct TabRow: View {
 
     @ViewBuilder private var menu: some View {
         Button("Rename…") { browser.startRename(tab) }
-        Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { browser.togglePin(tab) }
+        if let item = browser.homeSpace(of: tab)?.schoolClass(of: tab) {
+            Button("Remove from \(item.name)") { browser.removeFromClass(tab) }
+        } else {
+            Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { browser.togglePin(tab) }
+            if !browser.space.classes.isEmpty, tab.url != nil, browser.space.allTabs.contains(where: { $0 === tab }) {
+                Menu("Add to Class") {
+                    ForEach(browser.space.classes) { item in
+                        Button { browser.addTab(tab, to: item) } label: { Label(item.name, systemImage: item.icon) }
+                    }
+                }
+            }
+        }
         if tab.isAwayFromPinnedURL {
-            Button("Back to Pinned Page") { browser.returnToPinnedURL(tab) }
+            Button(browser.homeSpace(of: tab)?.schoolClass(of: tab) == nil ? "Back to Pinned Page" : "Back to Class Page") {
+                browser.returnToPinnedURL(tab)
+            }
         }
         Menu("Move to Folder") {
             ForEach(browser.space.pinned.compactMap { node -> Folder? in
@@ -190,7 +205,7 @@ struct TabRow: View {
         Divider()
         Button("Duplicate Tab") { browser.duplicate(tab) }
         if browser.spaces.count > 1 {
-            Menu("Move to Space") {
+            Menu(browser.homeSpace(of: tab)?.schoolClass(of: tab) == nil ? "Move to Space" : "Open in Space") {
                 ForEach(browser.spaces.filter { $0 !== browser.space }) { space in
                     Button { browser.move(tab, toSpace: space) } label: { Label(space.name, systemImage: space.icon) }
                 }

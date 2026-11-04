@@ -81,6 +81,15 @@ struct BrowserView: View {
                 SpaceEditor(space: space)
             }
         }
+        // Classes (Browser+Classes.swift).
+        .sheet(isPresented: Binding(
+            get: { browser.classCenter.editing != nil },
+            set: { if !$0, browser.classCenter.editing != nil { browser.closeClassEditor() } }
+        )) {
+            if let editing = browser.classCenter.editing, let space = browser.spaces.first(where: { $0.id == editing.spaceID }) {
+                ClassesEditor(editing: editing, space: space)
+            }
+        }
         .onAppear {
             SpaceSwipe.install(for: browser)
             browser.installPaneFocusMonitor()

@@ -4,7 +4,7 @@ import Foundation
 extension Browser {
     /// What the import will do with Sail's current Spaces: replace them if they hold no tabs yet
     /// (a fresh install), otherwise keep them and add Arc's alongside.
-    var arcImportReplacesSpaces: Bool { spaces.allSatisfy { $0.allTabs.isEmpty } }
+    var arcImportReplacesSpaces: Bool { spaces.allSatisfy { $0.allTabs.isEmpty && $0.classes.isEmpty } }
 
     /// Creates a Sail Space for each Arc Space. Returns how many Spaces and tabs were added.
     @discardableResult

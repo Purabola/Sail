@@ -112,6 +112,7 @@ extension Browser {
                 switch dropTarget(before: tab) {
                 case .today(let index): position = .today(index: index + 1)
                 case .pinned(let folder, let index): position = .pinned(folder: folder, index: index + 1)
+                case .classSite(let item, let index): position = .classSite(item, index: index + 1)
                 }
             }
             tabs.append(tab)

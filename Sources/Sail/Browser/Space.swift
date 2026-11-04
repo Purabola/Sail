@@ -108,6 +108,12 @@ final class Space: Identifiable {
     var today: [Tab] = []
     var selectedTabID: Tab.ID?
     var splits: [SplitGroup] = []
+    /// Classes (Browser+Classes.swift): their sites show below Pinned while the class meets.
+    var classes: [SchoolClass] = []
+    var classSchedule = ClassSchedule()
+    /// The class the sidebar shows (set by `Browser.refreshClasses`), and one picked by hand.
+    var shownClassID: UUID?
+    var classOverride: ClassOverride?
 
     init(id: UUID, name: String, icon: String, colorHex: String, profile: Profile, archiveAfter: ArchiveInterval,
          showsFocusStart: Bool? = nil) {
@@ -125,7 +131,7 @@ final class Space: Identifiable {
 
     /// Every pinned tab, including those inside folders, in sidebar order.
     var pinnedTabs: [Tab] { Self.flatten(pinned) }
-    var allTabs: [Tab] { pinnedTabs + today }
+    var allTabs: [Tab] { pinnedTabs + classTabs + today }
     /// Tabs the sidebar actually shows, in order (not those inside collapsed folders).
     var shownTabs: [Tab] {
         func shown(_ nodes: [PinnedNode]) -> [Tab] {
@@ -136,7 +142,7 @@ final class Space: Identifiable {
                 }
             }
         }
-        return shown(pinned) + today
+        return shown(pinned) + classRows + today
     }
     var selectedTab: Tab? {
         guard let id = selectedTabID else { return nil }
@@ -164,6 +170,10 @@ final class Space: Identifiable {
         if !keepSplit { removeFromSplit(tab) }
         if let index = today.firstIndex(where: { $0 === tab }) {
             today.remove(at: index)
+            return true
+        }
+        if let owner = schoolClass(of: tab) {
+            owner.tabs.removeAll { $0 === tab }
             return true
         }
         return Self.remove(tab, from: &pinned)

@@ -31,6 +31,8 @@ import PDFKit
 //                          SAIL_FILES_ICLOUD=<file>: also a file iCloud moved off the Mac)
 //   SAIL_FILES_LAUNCHED=<name> after a launch with a file (`open -n -a build/Sail.app --env … file`):
 //                          check a tab shows a file of that name, then quit
+//   SAIL_CLASSES_TEST=1    only the classes checks (fake clock; Dev/ClassProbes.swift), then quit;
+//                          SAIL_CLASSES_RELAUNCH=1 on the same state dir checks what it left after a relaunch
 //   SAIL_FOCUS_NOW_OFFSET=<seconds>  shift focus time (try a break without waiting)
 //   SAIL_FOCUS_SKIP_CHALLENGE=1      a "Skip" button on the focus challenge
 //                          (these two, and the focus self-test, only with SAIL_STATE_DIR set elsewhere)
@@ -73,6 +75,21 @@ extension Browser {
                 print("[selftest] \(ok ? "PASS" : "FAIL") launched from Finder with \(name): it's the selected tab")
                 fflush(stdout)
                 exit(ok ? 0 : 1)
+            }
+        }
+        if env["SAIL_CLASSES_TEST"] != nil || env["SAIL_CLASSES_RELAUNCH"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                func check(_ ok: Bool, _ name: String) {
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                if env["SAIL_CLASSES_RELAUNCH"] != nil { runClassesRelaunchCheck(check) }
+                else { await runClassesSelfTest(check, keepForRelaunch: true) }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
             }
         }
         if env["SAIL_FOCUS_TEST"] != nil {
@@ -1538,6 +1555,8 @@ extension Browser {
             await runUploadSelfTest(check)
             await runDownloadSelfTest(check)
             await runFileSelfTest(check)
+            // Classes (Dev/ClassProbes.swift).
+            await runClassesSelfTest(check)
 
             // Focus mode (Dev/FocusProbes.swift).
             await runFocusSelfTest(check)
