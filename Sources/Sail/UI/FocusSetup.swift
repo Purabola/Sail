@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// "Start Focus" (⇧⌘F, the Focus menu, or "focus" in ⌘T): a card over the window. Pick an icon
-/// and a task, how long, the breaks, and which sites rest; the timeline shows the plan as you go.
-/// Return starts, Esc (or a click outside) closes.
+/// which sites rest; the timeline shows the plan as you go. Return starts, Esc (or a click outside) closes.
 struct FocusSetupOverlay: View {
     @Environment(Browser.self) private var browser
 
@@ -33,6 +32,7 @@ struct FocusSetupCard: View {
         VStack(alignment: .leading, spacing: 20) {
             header(hue: hue)
             taskSection(draft, hue: hue)
+            plannerSection(draft, hue: hue)
             durationSection(draft, hue: hue)
             breaksSection(draft, hue: hue)
             preview(draft, hue: hue)
@@ -50,7 +50,6 @@ struct FocusSetupCard: View {
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.primary.opacity(scheme == .dark ? 0.1 : 0.05)))
         .fontDesign(.rounded)
         // Sections opening and closing spring; typing doesn't animate.
-        .animation(FocusStyle.spring, value: [draft.customMinutes, draft.breakEvery > 0, draft.showsSites])
         .animation(FocusStyle.spring, value: draft.icon)
         .onAppear { if !snapshot { focusTask() } }
     }
@@ -101,12 +100,15 @@ struct FocusSetupCard: View {
                 Image(systemName: draft.icon)
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(hue.accent(scheme))
+                // With tasks ticked and nothing typed, they're the focus: the placeholder says so.
+                let placeholder = draft.tasks.isEmpty ? "What are you focusing on?" : FocusSession.label(typed: "", tasks: draft.tasks)
                 if snapshot {
-                    Text(draft.task.isEmpty ? "What are you focusing on?" : draft.task)
+                    Text(draft.task.isEmpty ? placeholder : draft.task)
                         .foregroundStyle(draft.task.isEmpty ? .tertiary : .primary)
+                        .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    TextField("What are you focusing on?", text: browser.focusDraft(\.task))
+                    TextField(placeholder, text: browser.focusDraft(\.task))
                         .textFieldStyle(.plain)
                         .focused($taskFocused)
                         .onSubmit { start(draft) }
@@ -312,3 +314,4 @@ struct FocusSetupCard: View {
         }
     }
 }
+

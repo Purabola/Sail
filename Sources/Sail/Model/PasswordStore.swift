@@ -29,6 +29,9 @@ final class PasswordStore {
     private static let keyService = "Sail password vault"
     /// A separate keychain file, used only by the self-test so it never touches your real Keychain.
     private let keychain: SecKeychain?
+    /// A throwaway store (SAIL_STATE_DIR) without that file: no Keychain at all, so a test page
+    /// with a password field can't reach the real vault key (or ask macOS for it).
+    private let noKeychain: Bool
     private let vaultURL: URL
     /// nil until first used (reading the key is what may ask macOS for permission, once).
     private var entries: [Entry]?
@@ -41,6 +44,7 @@ final class PasswordStore {
             SecKeychainOpen(path, &opened)
         }
         keychain = opened
+        noKeychain = opened == nil && ProcessInfo.processInfo.environment["SAIL_STATE_DIR"] != nil
         let directory = ProcessInfo.processInfo.environment["SAIL_STATE_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Sail", isDirectory: true)
@@ -77,6 +81,7 @@ final class PasswordStore {
     /// The vault key from the Keychain, created on first use.
     private func vaultKey() -> SymmetricKey? {
         if let key { return key }
+        guard !noKeychain else { return nil }
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: Self.keyService,
                                    kSecAttrAccount as String: "key"]
@@ -224,6 +229,7 @@ final class PasswordStore {
 
     /// How many logins are still in the old per-site Keychain items (reading names asks nothing).
     func legacyCount() -> Int {
+        guard !noKeychain else { return 0 }
         var query = legacyQuery
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         query[kSecReturnAttributes as String] = true
@@ -235,6 +241,7 @@ final class PasswordStore {
     /// Moves the old per-site items into the vault. macOS may ask once per item (each was saved
     /// by an older Sail); a moved item is deleted from the Keychain, one you deny stays.
     func moveLegacyIntoVault() -> (moved: Int, left: Int) {
+        guard !noKeychain else { return (0, 0) }
         var query = legacyQuery
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         query[kSecReturnAttributes as String] = true

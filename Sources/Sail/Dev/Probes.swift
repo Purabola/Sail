@@ -31,6 +31,7 @@ import PDFKit
 //                          SAIL_FILES_ICLOUD=<file>: also a file iCloud moved off the Mac)
 //   SAIL_FILES_LAUNCHED=<name> after a launch with a file (`open -n -a build/Sail.app --env … file`):
 //                          check a tab shows a file of that name, then quit
+//                          title would open (read-only: Spotlight and the Drive id attribute), then quit
 //   SAIL_FOCUS_NOW_OFFSET=<seconds>  shift focus time (try a break without waiting)
 //   SAIL_FOCUS_SKIP_CHALLENGE=1      a "Skip" button on the focus challenge
 //                          (these two, and the focus self-test, only with SAIL_STATE_DIR set elsewhere)
@@ -426,6 +427,7 @@ extension Browser {
     /// optionally puts the background ones to sleep, then prints "[bench] ready" for the script.
     func runBenchmark(urls: [URL], sleepAfter: Bool) {
         Task { @MainActor in
+            // The Tasks section with a realistic, generous load (no server in benchmark mode).
             for url in urls {
                 open(url)
                 try? await Task.sleep(for: .seconds(5))
@@ -1538,6 +1540,7 @@ extension Browser {
             await runUploadSelfTest(check)
             await runDownloadSelfTest(check)
             await runFileSelfTest(check)
+            await runPlannerSelfTest(check)
 
             // Focus mode (Dev/FocusProbes.swift).
             await runFocusSelfTest(check)

@@ -5,6 +5,7 @@ import Foundation
 /// so nothing ticks in the saved state and a quit or relaunch picks up exactly where it was.
 struct FocusSession: Codable, Equatable {
     var id = UUID()
+    /// What it's shown as: the typed focus, or else the picked tasks (`label`).
     var task: String
     /// An SF Symbol, like the Space icons (Sail has no emoji in its chrome).
     var icon: String
@@ -26,8 +27,8 @@ struct FocusSession: Codable, Equatable {
     var endedEarly = false
 
     init(task: String, icon: String, start: Date, focusMinutes: Int, breakEvery: Int?, breakMinutes: Int,
-         blocklist: [String]) {
         self.task = task
+        self.tasks = tasks
         self.icon = icon
         self.start = start
         self.focusMinutes = focusMinutes
@@ -176,6 +177,22 @@ struct FocusSession: Codable, Equatable {
         return text
     }
 
+    /// The typed focus if there is one, else the picked tasks: "Essay", "Essay and Lab report",
+    /// "Essay and 2 more"; with neither, "Focus".
+        let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { return typed }
+        switch tasks.count {
+        case 0: return "Focus"
+        case 1: return tasks[0].title
+        case 2: return "\(tasks[0].title) and \(tasks[1].title)"
+        default: return "\(tasks[0].title) and \(tasks.count - 1) more"
+        }
+    }
+
+    /// Whether the picked tasks are worth listing under the focus's name (not when the name is
+    /// just the one task).
+    var listsTasks: Bool { tasks.count > 1 || (tasks.count == 1 && task != tasks[0].title) }
+
     static let defaultBlocklist = ["youtube.com", "youtu.be", "reddit.com", "instagram.com", "tiktok.com",
                                    "x.com", "twitter.com", "facebook.com", "netflix.com", "twitch.tv"]
 }
@@ -228,17 +245,18 @@ struct FocusDraft: Equatable {
     var blocklist: [String] = FocusSession.defaultBlocklist
     /// Sites from Settings plus the one-offs added here, for the toggle chips.
     var offeredSites: [String] = FocusSession.defaultBlocklist
+    /// Last time's focus, filled in for you: ticking a task clears it if it's still unedited.
+    var prefilledTask = ""
     // Sheet state (this toolchain has no `@State`).
     var showsSites = false
     var customMinutes = false
     var newSite = ""
 
     func session(start: Date) -> FocusSession {
-        let task = task.trimmingCharacters(in: .whitespacesAndNewlines)
-        return FocusSession(task: task.isEmpty ? "Focus" : task, icon: icon, start: start,
-                            focusMinutes: min(max(minutes, 5), 240),
-                            breakEvery: breakEvery > 0 ? breakEvery : nil, breakMinutes: breakMinutes,
-                            blocklist: blocklist)
+        FocusSession(task: FocusSession.label(typed: task, tasks: tasks), icon: icon, start: start,
+                     focusMinutes: min(max(minutes, 5), 240),
+                     breakEvery: breakEvery > 0 ? breakEvery : nil, breakMinutes: breakMinutes,
+                     blocklist: blocklist, tasks: tasks)
     }
 }
 
@@ -257,10 +275,10 @@ enum FocusLog {
         var screenTime: FocusScreenTime?
 
         init(task: String, icon: String, start: Date, end: Date, focusedSeconds: TimeInterval,
-             unplannedBreaks: Int, endedEarly: Bool, screenTime: FocusScreenTime? = nil) {
             (self.task, self.icon, self.start, self.end) = (task, icon, start, end)
             (self.focusedSeconds, self.unplannedBreaks, self.endedEarly) = (focusedSeconds, unplannedBreaks, endedEarly)
             self.screenTime = screenTime
+            self.tasks = tasks
         }
 
         // Entries from an early build (an emoji, no icon) still count toward today.
@@ -283,7 +301,7 @@ enum FocusLog {
     static func entry(for session: FocusSession, at now: Date) -> Entry {
         Entry(task: session.task, icon: session.icon, start: session.start, end: min(session.end(), now),
               focusedSeconds: session.focusDone(at: now), unplannedBreaks: session.pauses.count,
-              endedEarly: session.endedEarly)
+              endedEarly: session.endedEarly, tasks: session.tasks)
     }
 
     /// Focus time from entries that started today (plus a running session's, by the same rule, so a

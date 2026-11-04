@@ -55,11 +55,13 @@ extension Browser {
         guard focus == nil else { return }
         commandBar = nil
         focusSetup = defaultFocusDraft(task: task, minutes: minutes)
+        // The task list shows what's cached at once; this only catches it up (never waited for).
     }
 
     func defaultFocusDraft(task: String? = nil, minutes: Int? = nil) -> FocusDraft {
         var draft = FocusDraft()
         draft.task = task ?? settings.focusLastTask
+        draft.prefilledTask = task == nil ? draft.task : ""
         draft.icon = settings.focusLastIcon
         draft.minutes = min(max(minutes ?? settings.focusMinutes, 10), 240)
         draft.customMinutes = !FocusStyle.durationChoices.contains(draft.minutes)
@@ -81,6 +83,7 @@ extension Browser {
     func startFocus(_ draft: FocusDraft) {
         guard focus == nil else { return }
         screenTime?.update()  // time until now is before the focus, not in it
+        var draft = draft
         let session = draft.session(start: focusClock())
         // The next focus starts the same way.
         settings.focusMinutes = session.focusMinutes
