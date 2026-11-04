@@ -30,6 +30,8 @@ struct SpaceRecord: Codable {
     var splits: [SplitRecord]?
     /// Optional so older save files still load (and pick the default).
     var showsFocusStart: Bool?
+    /// The Space's classes and their schedule (optional: older files have none).
+    var classes: ClassesRecord?
 }
 
 struct SplitRecord: Codable {

@@ -797,3 +797,120 @@ Downloads (and then sorted away by the download sorter).
 - **Fix**: the script does nothing while you're signed in (a `SAPISID` / `__Secure-3PAPISID` cookie is present; only the name is checked). Signed in, YouTube shows its ads; filter rules still block trackers there. Signed out, ad blocking works as before.
 
 Self-test adds: the script runs signed out and stays off with a dummy sign-in cookie.
+
+## 49. Classes: each class's sites below Pinned, on schedule
+
+A Space can have classes (⌘T "classes", Edit Space › Classes…, or right-click below Pinned). Each
+class has a name, an SF Symbol and a colour, when it meets, and its sites. While a class meets, a
+section between Pinned and Today shows its sites as rows that look like pinned tabs. When the
+period changes the section switches by itself.
+
+- *Per Space.* Sites are tabs, and tabs belong to a Space, which has a profile (Schoology is
+  signed in on the School profile). The schedule settings live with the classes
+  (`SpaceRecord.classes`, optional, so older files load). `ClassesRecord` never throws while
+  decoding: a bad class, meeting or site drops alone (`Lenient`), and odd values fall back.
+- *Sites are tabs kept for good.* A class site has `pinnedURL` set, so it behaves like a pinned tab:
+  it's asleep until clicked, ✕ unloads it, and the ↩ arrow goes back to the class's page. It is the
+  same tab every time the class comes round, never a duplicate. `Space.allTabs` includes every
+  class's sites, so close, find, sleep, focus blocking, splits and extensions all see them.
+  `Space.orderedTabs` (⌘1–9, next/previous tab) has Pinned, the class section's rows, then Today.
+- *Schedule* (`Model/Classes.swift`, pure). A meeting has days, a start and an end. Weekly
+  schedules use weekdays. Rotating schedules use A/B (up to six letters), counted by school days
+  (Monday to Friday, not days off) from "Today is A". Both day sets are stored, so switching
+  between the two kinds loses nothing. The sidebar's choice:
+  1. the class meeting now (if two overlap, the one that started later);
+  2. else one you just left, while the passing period is 15 minutes or less, until the next class
+     shows;
+  3. else one starting within the lead time (0/2/5/10 min, default 5).
+
+  The lead only fills free time; it never cuts into the class you're in.
+- *Clock.* No 1 Hz timer: one `.common`-mode one-shot timer to the next start, end or lead in any
+  Space, at most the next midnight. It refreshes on wake, screen wake, clock and time-zone
+  changes, a new day, and Sail becoming active (timers don't run during sleep). Every edit
+  refreshes too.
+- *Between classes* a slim row says "Next: Chemistry · 10:05 AM", "Tomorrow: …" or "Mon: …". Click
+  it to open that class early. Right-click it (or use its ••• menu) for:
+  - Show Class ▸
+  - No School Today/Tomorrow (the next school day once today's classes are over)
+  - Off Schedule Today: for a minimum day or finals. Nothing switches by itself; the row offers
+    today's classes in their usual order, and the header gets a → Next Class button.
+  - Today is ▸ A/B
+  - Edit Classes…
+- *Showing another class* (a sub, studying early): it holds while the schedule would still show
+  what it showed when you picked it, and only that day. So it ends when the next class starts, or
+  at midnight. The header's ↩ goes back to the schedule.
+- *Tabs moving.* Drag a tab onto the class (header, rows or the end) to move it in, or right-click
+  › Add to Class ▸, or ⌘T "Add Tab to <class>". The same site twice is refused. Drag a site out to
+  Today or Pinned, or Remove from <class>, to take it out. Pin/Unpin (⌘D) leaves class sites
+  alone. Move to Space opens a copy in the other Space and keeps the class site. If the bell goes
+  while you're on a class's site (or you pick one in ⌘T), it keeps a row in the section, with its
+  class's badge, until you switch away. A split of class sites stays drawn the same way.
+- *Editor* (`UI/ClassesEditor.swift`, a sheet like Edit Space; changes apply at once):
+  - *Week page*: Same every week / Rotating; Today is A/B; how early sites show; a timetable of
+    coloured blocks (click one to edit it, overlaps are flagged); days off as ranges ("Add Days
+    Off…" for a break); Pause.
+  - *Class page*: name, meeting rows, sites, icon and colour.
+    - A meeting row is day chips plus start and end. One row covers "Mon, Wed, Fri 8:25–9:55";
+      "Add Time" picks the days not covered yet. The 🕘 menu offers start–end pairs other classes
+      already use (the bell schedule).
+    - Times read as typed: "825", "8.25", "2:30p". Without am/pm, 1–6 o'clock is the afternoon,
+      and an end before the start gets 12 hours added.
+    - Sites: type an address, Add Open Tab ▸, or drag in the sidebar.
+
+  Done isn't Return, so Return stays with the text fields.
+- *Bell schedule* (`ClassSchedule.periods`, `BellPeriod`). The school's block schedule, where each
+  period meets at different times on Monday, Tuesday/Thursday and Wednesday/Friday, is built in
+  (`BellPeriod.school`, fixed ids): periods 1–7, plus Tutorial, Brunch and Lunch as breaks.
+  - A class picks its period (class page › Period) and meets whenever the period does, plus any
+    "Also meets" times of its own (a lab after school). `Space.meetings(of:)` / `classTimes`
+    combine the two, so the clock, ⌘T, the timetable and the overlap warnings all follow.
+  - Add Class (same-every-week schedules) takes the next free period and is named for it
+    ("Period 3") to rename; with no classes, "Add Period 1–7" makes one per period.
+  - Setting a class to None keeps its period's times as its own; setting it back doesn't double
+    them. Removing a period does the same for its class. "Use School Bell Schedule" restores it.
+  - Breaks no class takes are named between classes ("Lunch · until 2:10 PM" above "Next: …"),
+    but only once a class uses a period, so hand-timed classes never see them. They never show
+    or hide anything; their start and end only wake the clock.
+  - A file saved before bell schedules gets the school's; one saved with every period removed
+    stays empty.
+- *Rules from review* (a design review and an adversarial review of the code, each finding checked):
+  - A class picked during the next class's lead gives way when that class starts.
+  - A passing period is measured to the next class's start, not its lead, so a 25-minute lunch
+    doesn't hold the morning class.
+  - On a day off, "No School" and "Today is" move on to the next class day once that day's usual
+    classes are over. "Saturday is A" anchors the rotation on Monday.
+  - A typed end is read again when the start changes, and typed am/pm is taken as written. A
+    meeting saved ending before it starts stays that way (it never meets) instead of becoming a
+    one-minute class.
+  - Off schedule, "next" still follows the clock.
+  - Paused, a class site you have open keeps its row.
+  - A split drawn with a Today or Pinned pane stays there.
+  - Rename/reveal doesn't switch classes for a pane already on screen.
+  - Pin/Unpin and Add to Class act on the tab's own Space (a split can show another Space's tab).
+  - Moving a site out of a class resets its archive clock.
+  - ⌘T rows use class ids, not titles, so two classes can share a name; new classes get an
+    unused "Class N".
+  - Timetable blocks take clicks where they're drawn.
+- *Self-test.* `SAIL_CLASSES_TEST=1` runs these checks alone (also part of `SAIL_SELFTEST`), with
+  a fake clock and Pacific time. The pure checks:
+  - the lead, the passing period, lunch, a long lead not cutting in, the day after DST ends;
+  - Friday to Monday, a day off, an off-schedule day;
+  - A/B across a weekend and a day off, re-anchoring, three-day rotations, an anchor years ago;
+  - typed times, and garbled saved data.
+
+  The live checks run in a School Space:
+  - sites asleep until clicked, the one timer's fire date;
+  - the class switching with your page keeping its row, the same tabs reused;
+  - "Show" holding and ending, an evening pick lasting until midnight, off-schedule picking;
+  - No School, Pause;
+  - drag in and out, Add to Class with a duplicate, Pin and ✕, Move to Space, removing a site;
+  - ⌘T rows, the editor, a save round trip.
+
+  `SAIL_CLASSES_RELAUNCH=1` on the same state dir then checks, after a real relaunch, that the
+  classes, a split with a class site and the selected class site came back. Renders
+  (`SAIL_RENDER_FOCUS`): `classes-section`, `-selected`, `-picked`, `classes-next`,
+  `classes-tomorrow`, `classes-off-schedule`, `classes-editor-week`, `-class`, `-rotating`, and by
+  period: `classes-tutorial`, `classes-lunch`, `classes-editor-week-bells`, `-bells`, `-period`.
+  The bell checks: the preset's minutes match the table, periods 4/5 on each day, Monday's
+  5-minute passing, Tutorial and Brunch on Wednesday, Monday lunch, breaks only once used, saving;
+  live, Add Class by period, Brunch on Tuesday, None and back, removing a period, the reset.

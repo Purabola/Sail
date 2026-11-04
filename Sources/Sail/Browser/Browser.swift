@@ -196,6 +196,8 @@ final class Browser {
     @ObservationIgnored var focusSoundsEnabled = true
     /// Settings › Focus "add a site" field (this toolchain has no `@State`).
     let focusSiteField = FocusSiteField()
+    /// Classes: what each Space shows now, the timer to the next change, the editor (Browser+Classes.swift).
+    let classCenter = ClassCenter()
 
     init() {
         let env = ProcessInfo.processInfo.environment
@@ -223,6 +225,7 @@ final class Browser {
         if isBenchmark { screenTime.savesToDisk = false }
         // Before any tab wakes, so a restored tab on a resting site never loads.
         if !isBenchmark { restoreFocus(env) }
+        startClasses()
         hibernator = Hibernator(browser: self)
         archive = isBenchmark ? [] : store.loadArchive()
         startArchiving()
@@ -394,7 +397,7 @@ final class Browser {
     /// no other tab, the empty "No tab open" page. Tabs opened in the background and never looked
     /// at don't count as "last on".
     private func nextTabAfterClosing(in space: Space, closing: Tab) -> Tab? {
-        let candidates = (space.today + space.pinnedTabs.filter(\.isAwake)).filter { $0 !== closing }
+        let candidates = (space.today + (space.pinnedTabs + space.classRows).filter(\.isAwake)).filter { $0 !== closing }
         if let shown = candidates.filter({ $0.lastShown != nil }).max(by: { $0.lastShown! < $1.lastShown! }) {
             return shown
         }
@@ -420,7 +423,7 @@ final class Browser {
     }
 
     func selectTab(offset: Int) {
-        let tabs = space.allTabs
+        let tabs = space.orderedTabs
         guard !tabs.isEmpty else { return }
         let current = tabs.firstIndex { $0.id == space.selectedTabID } ?? 0
         activate(tabs[(current + offset + tabs.count) % tabs.count])
@@ -604,7 +607,7 @@ final class Browser {
                             pinned: space.pinned.map(Self.record(for:)), today: space.today.map(\.record),
                             selectedTabID: space.selectedTabID,
                             splits: space.splits.map { SplitRecord(id: $0.id, tabIDs: $0.tabIDs, layout: $0.layout) },
-                            showsFocusStart: space.showsFocusStart)
+                            showsFocusStart: space.showsFocusStart, classes: classesRecord(for: space))
             },
             currentSpaceID: currentSpaceID,
             settings: settings)
@@ -630,6 +633,7 @@ final class Browser {
                               showsFocusStart: record.showsFocusStart)
             space.pinned = record.pinned.map { node(from: $0, in: space) }
             space.today = record.today.map { makeTab(record: $0, in: space) }
+            restoreClasses(record.classes, in: space)
             space.selectedTabID = record.selectedTabID
             space.splits = (record.splits ?? []).map { SplitGroup(id: $0.id, tabIDs: $0.tabIDs, layout: $0.layout) }
             return space

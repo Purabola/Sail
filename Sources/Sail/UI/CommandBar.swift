@@ -236,13 +236,15 @@ extension Browser {
         if let tab = selectedTab {
             list += [
                 action("Copy URL", "link") { [unowned self] in copyCurrentURL() },
-                action(tab.isPinned ? "Unpin Tab" : "Pin Tab", "pin") { [unowned self] in togglePin(tab) },
                 action("Rename Tab", "pencil") { [unowned self] in startRename(tab) },
                 action("Reload", "arrow.clockwise") { tab.webView?.reload() },
                 action(tab.isMuted ? "Unmute Tab" : "Mute Tab", "speaker.slash") { tab.setMuted(!tab.isMuted) },
                 action("Picture in Picture", "pip.enter") { tab.pictureInPicture(true) },
                 action("Duplicate Tab", "square.on.square") { [unowned self] in duplicate(tab) },
             ]
+            if homeSpace(of: tab)?.schoolClass(of: tab) == nil {
+                list.append(action(tab.isPinned ? "Unpin Tab" : "Pin Tab", "pin") { [unowned self] in togglePin(tab) })
+            }
             for other in spaces where other !== space {
                 list.append(action("Move Tab to \(other.name)", "arrow.right.square") { [unowned self] in move(tab, toSpace: other) })
             }

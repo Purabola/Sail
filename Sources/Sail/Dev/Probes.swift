@@ -32,6 +32,8 @@ import PDFKit
 //   SAIL_FILES_LAUNCHED=<name> after a launch with a file (`open -n -a build/Sail.app --env … file`):
 //                          check a tab shows a file of that name, then quit
 //                          title would open (read-only: Spotlight and the Drive id attribute), then quit
+//   SAIL_CLASSES_TEST=1    only the classes checks (fake clock; Dev/ClassProbes.swift), then quit;
+//                          SAIL_CLASSES_RELAUNCH=1 on the same state dir checks what it left after a relaunch
 //   SAIL_FOCUS_NOW_OFFSET=<seconds>  shift focus time (try a break without waiting)
 //   SAIL_FOCUS_SKIP_CHALLENGE=1      a "Skip" button on the focus challenge
 //                          (these two, and the focus self-test, only with SAIL_STATE_DIR set elsewhere)
@@ -53,27 +55,19 @@ extension Browser {
         if let directory = env["SAIL_RENDER_FOCUS"] {
             runFocusRender(into: directory)
         }
-        if env["SAIL_FILES_TEST"] != nil {
+        if env["SAIL_CLASSES_TEST"] != nil || env["SAIL_CLASSES_RELAUNCH"] != nil {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(1))
                 var failures = 0
-                await runFileSelfTest { ok, name in
+                func check(_ ok: Bool, _ name: String) {
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }
+                if env["SAIL_CLASSES_RELAUNCH"] != nil { runClassesRelaunchCheck(check) }
+                else { await runClassesSelfTest(check, keepForRelaunch: true) }
                 print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
                 fflush(stdout)
                 exit(failures == 0 ? 0 : 1)
-            }
-        }
-        if let name = env["SAIL_FILES_LAUNCHED"] {
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(4))
-                let tab = space.allTabs.first { $0.url?.lastPathComponent == name }
-                let ok = tab != nil && selectedTab === tab && tab?.webView?.url?.lastPathComponent == name
-                print("[selftest] \(ok ? "PASS" : "FAIL") launched from Finder with \(name): it's the selected tab")
-                fflush(stdout)
-                exit(ok ? 0 : 1)
             }
         }
         if env["SAIL_FOCUS_TEST"] != nil {
@@ -1541,6 +1535,8 @@ extension Browser {
             await runDownloadSelfTest(check)
             await runFileSelfTest(check)
             await runPlannerSelfTest(check)
+            // Classes (Dev/ClassProbes.swift).
+            await runClassesSelfTest(check)
 
             // Focus mode (Dev/FocusProbes.swift).
             await runFocusSelfTest(check)

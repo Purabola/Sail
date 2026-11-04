@@ -90,6 +90,22 @@ struct SpaceEditor: View {
                     .foregroundStyle(.secondary)
             }
 
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Classes").font(.subheadline).foregroundStyle(.secondary)
+                    Text(space.classes.isEmpty ? "Sites that show below Pinned during each class."
+                         : "\(space.classes.count) \(space.classes.count == 1 ? "class" : "classes"), shown below Pinned on schedule.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(space.classes.isEmpty ? "Set Up Classes…" : "Edit Classes…") {
+                    browser.editingSpaceID = nil
+                    browser.markDirty()
+                    // After this sheet has gone: one sheet can't open while another closes.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { browser.openClassEditor(in: space) }
+                }
+            }
+
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("Show Start Focus in the sidebar", isOn: $space.showsFocusStart)
                 Text("A running focus always shows, in every Space.")

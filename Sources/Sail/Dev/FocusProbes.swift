@@ -156,6 +156,11 @@ extension Browser {
             uploadPasteboard.releaseGlobally()
             try? FileManager.default.removeItem(at: uploads.deletingLastPathComponent())
 
+            // Classes (Dev/ClassProbes.swift): the sidebar section and the editor.
+            renderClasses { name, width, height, background, view in
+                render(name, width: width, height: height, background: background) { view }
+            }
+
             // Nothing running, in a Space that keeps Start Focus in the sidebar.
             let showedStart = space.showsFocusStart
             space.showsFocusStart = true

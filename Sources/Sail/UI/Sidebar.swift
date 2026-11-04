@@ -11,6 +11,7 @@ struct Sidebar: View {
             ScrollView {
                 VStack(spacing: 2) {
                     PinnedSection()
+                    ClassSection()
                     TodayDivider()
                     NewTabRow()
                     TodaySection()
@@ -18,6 +19,8 @@ struct Sidebar: View {
                 .padding(.bottom, 8)
                 .animation(.easeOut(duration: 0.18), value: browser.space.today.map(\.id))
                 .animation(.easeOut(duration: 0.18), value: browser.space.pinnedTabs.map(\.id))
+                .animation(.easeOut(duration: 0.22), value: browser.space.classRows.map(\.id))
+                .animation(.easeOut(duration: 0.22), value: browser.space.shownClassID)
             }
             .scrollIndicators(.never)
             // Switching Spaces slides the list in from the direction of the new Space.
@@ -155,6 +158,8 @@ private struct PinnedSection: View {
             .tabDropTarget(id: pinnedEndID, browser: browser) { .pinned(folder: nil, index: browser.space.pinned.count) }
             .contextMenu {
                 Button("New Folder") { browser.newFolder() }
+                Divider()
+                ClassMenuItems()
             }
     }
 }
@@ -337,7 +342,7 @@ struct IconButton: View {
 }
 
 /// A tab in the sidebar. Tabs in a split view are drawn once, together, where the first one sits.
-private struct SidebarTab: View {
+struct SidebarTab: View {
     @Environment(Browser.self) private var browser
     let tab: Tab
     let dropTarget: () -> DropTarget

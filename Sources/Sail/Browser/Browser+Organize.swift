@@ -8,6 +8,8 @@ enum DropTarget {
     case today(index: Int)
     /// Pinned section: at the root (`folder` nil) or inside a folder, before `index`.
     case pinned(folder: Folder?, index: Int)
+    /// A class's sites (the section below Pinned), before `index`.
+    case classSite(SchoolClass, index: Int)
 }
 
 /// Sidebar organizing: moving tabs, folders, renaming, Spaces, profiles.
@@ -18,10 +20,14 @@ extension Browser {
 
     func move(_ tab: Tab, to target: DropTarget) {
         let space = self.space
+        if case .classSite(let item, let index) = target {
+            addTab(tab, to: item, at: index)
+            return
+        }
         guard let source = location(of: tab, in: space) else { return }
         var index: Int
         switch target {
-        case .today(let i), .pinned(_, let i): index = i
+        case .today(let i), .pinned(_, let i), .classSite(_, let i): index = i
         }
         // Removing from the same list first shifts later positions up by one.
         if source.sameList(as: target), source.index < index { index -= 1 }
@@ -29,6 +35,7 @@ extension Browser {
 
         switch target {
         case .today:
+            if case .schoolClass = source.list { tab.lastActive = .now }  // not archived the moment it lands
             tab.pinnedURL = nil
             space.today.insert(tab, at: min(max(index, 0), space.today.count))
         case .pinned(let folder, _):
@@ -38,6 +45,8 @@ extension Browser {
             } else {
                 space.pinned.insert(.tab(tab), at: min(max(index, 0), space.pinned.count))
             }
+        case .classSite:
+            break  // handled above
         }
         markDirty()
     }
@@ -53,10 +62,18 @@ extension Browser {
                 if case .folder(let f) = node, f.id == id { f } else { nil }
             }.first
             return .pinned(folder: folder, index: location.index)
+        case .schoolClass(let id):
+            guard let item = space.classes.first(where: { $0.id == id }) else { return .today(index: space.today.count) }
+            return .classSite(item, index: location.index)
         }
     }
 
     func togglePin(_ tab: Tab) {
+        // A class's site isn't unpinned by a stray shortcut; "Remove from <class>" takes it out.
+        if let item = homeSpace(of: tab)?.schoolClass(of: tab) {
+            showToast("\(tab.displayTitle) is a \(item.name) site", symbol: item.icon)
+            return
+        }
         tab.isPinned ? unpin(tab) : pin(tab)
     }
 
@@ -103,7 +120,7 @@ extension Browser {
 
     /// ⌘1…⌘8 pick that tab in sidebar order; ⌘9 picks the last one.
     func selectTab(number: Int) {
-        let tabs = space.allTabs
+        let tabs = space.orderedTabs
         guard !tabs.isEmpty else { return }
         let tab = number >= 9 ? tabs.last! : (tabs.indices.contains(number - 1) ? tabs[number - 1] : nil)
         if let tab { select(tab) }
@@ -164,7 +181,9 @@ extension Browser {
         guard spaces.count > 1 else { return }
         let alert = NSAlert()
         alert.messageText = "Delete \"\(space.name)\"?"
-        alert.informativeText = "Its pinned tabs, folders and Today tabs will be closed. This can't be undone."
+        alert.informativeText = space.classes.isEmpty
+            ? "Its pinned tabs, folders and Today tabs will be closed. This can't be undone."
+            : "Its pinned tabs, folders, Today tabs and classes (with their times and sites) will be closed. This can't be undone."
         alert.addButton(withTitle: "Delete Space")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
@@ -264,6 +283,11 @@ extension Browser {
     /// (cookies, logins); its back/forward history comes along.
     func move(_ tab: Tab, toSpace target: Space) {
         guard let source = spaces.first(where: { $0.allTabs.contains { $0 === tab } }), source !== target else { return }
+        // A class's site stays in its class; the other Space gets its own copy.
+        if source.schoolClass(of: tab) != nil, let url = tab.url {
+            open(url, inSpace: target)
+            return
+        }
         var record = tab.record
         record.lastActive = .now
         if tab.isPinned { record.pinnedURL = nil }
@@ -356,6 +380,14 @@ extension Browser {
                 folder.isExpanded = true
                 markDirty()
             }
+        }
+        // A site of a class not on screen: show that class.
+        // (Not when it has a row anyway, or its split is drawn elsewhere.)
+        let shown = space.shownTabs
+        let splitShown = space.split(containing: tab).map { space.tabs(in: $0).contains { pane in shown.contains { $0 === pane } } } ?? false
+        if let item = space.schoolClass(of: tab), space.shownClassID != item.id, !shown.contains(where: { $0 === tab }), !splitShown,
+           !space.classSchedule.paused {
+            showClass(item)
         }
     }
 
@@ -516,13 +548,16 @@ extension Browser {
                 return TabLocation(list: .folder(folder.id), index: i)
             }
         }
+        for item in space.classes {
+            if let i = item.tabs.firstIndex(where: { $0 === tab }) { return TabLocation(list: .schoolClass(item.id), index: i) }
+        }
         return nil
     }
 }
 
 fileprivate struct TabLocation {
     enum List: Equatable {
-        case today, pinnedRoot, folder(UUID)
+        case today, pinnedRoot, folder(UUID), schoolClass(UUID)
     }
     let list: List
     let index: Int
@@ -532,6 +567,7 @@ fileprivate struct TabLocation {
         case .today: list == .today
         case .pinned(nil, _): list == .pinnedRoot
         case .pinned(let folder?, _): list == .folder(folder.id)
+        case .classSite(let item, _): list == .schoolClass(item.id)
         }
     }
 }
