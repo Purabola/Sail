@@ -914,3 +914,12 @@ period changes the section switches by itself.
   The bell checks: the preset's minutes match the table, periods 4/5 on each day, Monday's
   5-minute passing, Tutorial and Brunch on Wednesday, Monday lunch, breaks only once used, saving;
   live, Add Class by period, Brunch on Tuesday, None and back, removing a period, the reset.
+
+## 50. Sign-ins inside embeds (FRCDesignApp in Onshape)
+
+- **Symptom**: the FRCDesignApp panel in Onshape showed "Failed to Authenticate in Safari … unless you manually disable 'Prevent cross-site tracking'", with that setting already off.
+- **What the app checks** (its source, frcdesign/FRCDesignApp `onshape-oauth.ts`): the whole OAuth round trip runs inside Onshape's iframe. `/auth/sign-in` stores the OAuth state in a cookie (`__Host-frc-design-app-login`, `SameSite=None; Secure; Partitioned`) and redirects to oauth.onshape.com, which comes back to `/auth/callback`. If the cookie isn't there, the app shows that page to any browser whose user agent looks like Safari (others get a generic cookie error). No Storage Access API and no popup are involved, and the user agent only picks which error page to show.
+- **Cause**: a third WebKit cookie switch. With tracking prevention and third-party cookie blocking both off, the store's *accept policy* was still "only from the main document's domain": a frame could send cookies it already had, but couldn't *set* one for a site never visited at the top level. The frame's Set-Cookie was dropped. Measured on the real server in a test store, before: no cookies stored in the frame at all; after: the login cookie is stored, then read and cleared by the callback.
+- **Fix**: `Profile.setPreventsCrossSiteTracking` also sets the accept policy (private `_setCookieAcceptPolicy:`): Always when the setting is off, the WebKit default when it's on. Like the other two switches, it applies to every profile at launch and when the setting changes.
+
+Self-test adds (`Dev/EmbedSignInProbes.swift`, alone with `SAIL_EMBED_SIGNIN_TEST=1`): a frame on localhost inside a 127.0.0.1 page signs in through a 127.0.0.1 "identity provider" and back. Under WebKit's default policy the callback finds no cookie (the failure); with Sail's setting it's signed in. `SAIL_FRAME_COOKIES=<url,…>` lists the cookies a test store holds after each page (names and attributes, never values).

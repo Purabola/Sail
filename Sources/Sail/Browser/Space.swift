@@ -36,6 +36,28 @@ final class Profile: Identifiable {
             unsafeBitCast(method_getImplementation(method), to: Blocking.self)(dataStore, selector, prevent, false, {})
         }
         dataStore.httpCookieStore.setCookiePolicy(.allow)
+        // And a third layer: the store's accept policy is "only from the main document's domain" by
+        // default, so a frame can't *set* a cookie for a site never visited at the top level; its
+        // Set-Cookie is dropped. Sign-ins that start inside an embed keep their state that way:
+        // FRCDesignApp in Onshape stores its OAuth state in a cookie as the frame leaves for
+        // Onshape's sign-in, finds none on return and shows "Failed to Authenticate in Safari".
+        setCookieAcceptPolicy(prevent ? .onlyFromMainDocumentDomain : .always)
+    }
+
+    /// WebKit's private cookie accept policy for this store (no public setter). Waits until the
+    /// network process has it.
+    func setCookieAcceptPolicyAndWait(_ policy: HTTPCookie.AcceptPolicy) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            setCookieAcceptPolicy(policy) { done.resume() }
+        }
+    }
+
+    func setCookieAcceptPolicy(_ policy: HTTPCookie.AcceptPolicy, then: @escaping () -> Void = {}) {
+        typealias Accept = @convention(c) (AnyObject, Selector, UInt, @escaping @convention(block) () -> Void) -> Void
+        let selector = Selector(("_setCookieAcceptPolicy:completionHandler:"))
+        let cookieStore = dataStore.httpCookieStore
+        guard let method = class_getInstanceMethod(type(of: cookieStore), selector) else { return then() }
+        unsafeBitCast(method_getImplementation(method), to: Accept.self)(cookieStore, selector, policy.rawValue, then)
     }
 
     var preventsCrossSiteTracking: Bool? {

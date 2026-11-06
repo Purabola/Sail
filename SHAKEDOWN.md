@@ -89,6 +89,7 @@ Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Ti
 ## Other windows and basics
 - [ ] Docs, Sheets, Slides tabs each show their own icon (after visiting each once).
 - [ ] Google Assignments (and other embeds) inside Schoology load and you're signed in.
+- [ ] FRCDesignApp inside an Onshape document signs in (no "Failed to Authenticate in Safari").
 - [ ] A "Sign in with Google" popup signs you in and closes back to the page.
 - [ ] In the Archive window, ⌘W closes the Archive window (not a browser tab). Same for the Space editor.
 - [ ] ⌘F, type, ⌘G / ⇧⌘G; switching tabs closes the find bar; ⌘F again refocuses it.

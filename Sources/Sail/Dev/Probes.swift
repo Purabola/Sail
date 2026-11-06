@@ -15,6 +15,9 @@ import PDFKit
 //   SAIL_DOCS_TEST=<doc url>  Google Docs text resolution (canvas pixels per CSS pixel; 2 on Retina)
 //   SAIL_DPR_TEST=1        pixel ratio pages see off-screen and on screen
 //   SAIL_LOGIN_TEST=<port> popup sign-in round trip (other site → callback → BroadcastChannel) on a local server
+//   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
+//                          Dev/EmbedSignInProbes.swift), then quit
+//   SAIL_FRAME_COOKIES=<url,url…>  open each page in turn and list the cookies stored (names, never values)
 //   SAIL_PORTAL_TEST=1       how far school-portal.example's Schoology sign-in popup gets (no credentials entered)
 //   SAIL_HTTP_TEST=<url>   a plain-http page loads (App Transport Security)
 //   SAIL_PRINT_TEST=<dir>  Export as PDF (pages, text) and window.print() reaching Sail
@@ -51,6 +54,18 @@ extension Browser {
         }
         if env["SAIL_SELFTEST"] != nil {
             runSelfTest()
+        }
+        if env["SAIL_EMBED_SIGNIN_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runEmbedSignInSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
         }
         if let directory = env["SAIL_RENDER_FOCUS"] {
             runFocusRender(into: directory)
@@ -414,6 +429,25 @@ extension Browser {
         if let script = env["SAIL_EVAL"] {
             if let url = env["SAIL_EVAL_URL"].flatMap(URL.init(string:)) { open(url) }
             runEvalProbe(script)
+        }
+        if let pages = env["SAIL_FRAME_COOKIES"] {
+            // Opens each page (comma-separated) in turn and lists the cookies the store then holds:
+            // names, domains and attributes, never values. Test stores only (SAIL_STATE_DIR).
+            Task { @MainActor in
+                let tab = open(URL(string: "about:blank")!)
+                for page in pages.split(separator: ",").compactMap({ URL(string: String($0)) }) {
+                    tab.load(page)
+                    try? await Task.sleep(for: .seconds(8))
+                    let cookies = await space.profile.dataStore.httpCookieStore.allCookies()
+                    print("[frame] after \(page.absoluteString): \(cookies.count) cookies")
+                    for cookie in cookies.sorted(by: { $0.name < $1.name }) {
+                        let extra = (cookie.properties ?? [:]).keys.map(\.rawValue).sorted().joined(separator: ",")
+                        print("[frame]   \(cookie.name) @\(cookie.domain) secure=\(cookie.isSecure) httpOnly=\(cookie.isHTTPOnly) sameSite=\(cookie.sameSitePolicy?.rawValue ?? "-") keys=\(extra)")
+                    }
+                }
+                fflush(stdout)
+                exit(0)
+            }
         }
     }
 
@@ -1533,6 +1567,7 @@ extension Browser {
             await runScreenTimeSelfTest(check)
             await runUploadSelfTest(check)
             await runDownloadSelfTest(check)
+            await runEmbedSignInSelfTest(check)
             await runFileSelfTest(check)
             await runPlannerSelfTest(check)
             // Classes (Dev/ClassProbes.swift).
