@@ -28,6 +28,8 @@ struct ClassSection: View {
                 ForEach(space.strayClassTabs) { tab in
                     if snapshot { ClassRowPreview(tab: tab) } else { SidebarTab(tab: tab) { browser.dropTarget(before: tab) } }
                 }
+                // Every other class, any time: packed up small until you open it.
+                if !space.drawerClasses.isEmpty { ClassDrawer() }
             }
             .padding(.top, 2)
             .padding(.bottom, 6)
@@ -420,5 +422,152 @@ struct ClassBadge: View {
                 .background(item.color.opacity(0.22), in: RoundedRectangle(cornerRadius: 4))
                 .help("A \(item.name) site")
         }
+    }
+}
+
+/// "Classes ›": every class's sites, whatever the time, as quick links. Closed it's one small
+/// row; open, a folder per class (click to list its sites). Clicking a site opens it as a new tab
+/// in Today (`openFromClassDrawer`); the drawer packs up when you switch to another tab.
+private struct ClassDrawer: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.focusSnapshot) private var snapshot
+
+    var body: some View {
+        let space = browser.space
+        VStack(spacing: 2) {
+            HStack(spacing: 5) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(space.classDrawerOpen ? 90 : 0))
+                Text("Classes")
+                    .font(.system(size: 11, weight: .semibold))
+                if !space.classDrawerOpen {
+                    Text("\(space.drawerClasses.count)")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 22)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    space.classDrawerOpen.toggle()
+                    if !space.classDrawerOpen { space.openClassFolders = [] }
+                }
+            }
+            .help(space.classDrawerOpen ? "Pack up the classes" : "Every class's sites, any time")
+            if space.classDrawerOpen {
+                ForEach(space.drawerClasses) { item in
+                    ClassFolderRow(item: item)
+                    if space.openClassFolders.contains(item.id) {
+                        ForEach(item.tabs) { tab in
+                            ClassLinkRow(tab: tab)
+                                .padding(.leading, 14)
+                        }
+                        if item.tabs.isEmpty {
+                            Text("No sites yet: drag a tab onto \(item.name)")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 38)
+                                .frame(height: 22)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 2)
+    }
+}
+
+/// One class in the drawer, like a pinned folder: its icon, name and site count. A tab dropped
+/// on it joins the class.
+private struct ClassFolderRow: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.focusSnapshot) private var snapshot
+    let item: SchoolClass
+
+    var body: some View {
+        let space = browser.space
+        let open = space.openClassFolders.contains(item.id)
+        let row = HStack(spacing: 8) {
+            Image(systemName: item.icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(item.color)
+                .frame(width: 18, height: 18)
+                .background(item.color.opacity(open ? 0.24 : 0.14), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            Text(item.name).lineLimit(1)
+            Spacer(minLength: 0)
+            if !open, !item.tabs.isEmpty {
+                Text("\(item.tabs.count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(open ? 90 : 0))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(.primary.opacity(browser.dropTargetID == dropID ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeOut(duration: 0.15)) {
+                if open { space.openClassFolders.remove(item.id) } else { space.openClassFolders.insert(item.id) }
+            }
+        }
+        .contextMenu {
+            Button("Show \(item.name) Now") { browser.showClass(item) }
+            Button("Edit \(item.name)…") { browser.openClassEditor(selecting: item) }
+        }
+        .help(nextText(space))
+        if snapshot {
+            row
+        } else {
+            row.tabDropTarget(id: dropID, browser: browser) { .classSite(item, index: item.tabs.count) }
+        }
+    }
+
+    /// "Chemistry · next Tue 10:05 AM".
+    private func nextText(_ space: Space) -> String {
+        browser.nextMeeting(of: item, in: space).map { "\(item.name) · next \(browser.classTimeText($0))" } ?? item.name
+    }
+
+    /// Its own drop id (the class id is the header's, and the end zone's is another).
+    private var dropID: UUID {
+        var bytes = item.id.uuid
+        bytes.14 ^= 0xFF
+        return UUID(uuid: bytes)
+    }
+}
+
+/// A site in the Classes drawer: a link, not a tab. Click to open it in a new tab in Today.
+private struct ClassLinkRow: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Favicon(url: tab.url ?? tab.pinnedURL, isLoading: false)
+            Text(tab.displayTitle).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+            Image(systemName: "arrow.up.forward")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .font(.system(size: 12.5))
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .contentShape(Rectangle())
+        .onTapGesture { browser.openFromClassDrawer(tab) }
+        .contextMenu {
+            Button("Open in New Tab") { browser.openFromClassDrawer(tab) }
+            Button("Remove from Class") { browser.deleteClassSite(tab) }
+        }
+        .help("Open \(tab.displayTitle) in a new tab")
     }
 }
