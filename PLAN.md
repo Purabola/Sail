@@ -914,3 +914,33 @@ period changes the section switches by itself.
   The bell checks: the preset's minutes match the table, periods 4/5 on each day, Monday's
   5-minute passing, Tutorial and Brunch on Wednesday, Monday lunch, breaks only once used, saving;
   live, Add Class by period, Brunch on Tuesday, None and back, removing a period, the reset.
+
+## 50. PDF tools
+WebKit's own viewer shows PDFs (local files and links). It already did find and printing, and
+still does both. What was missing:
+- *Go to Page* (Edit › Go to Page…, ⌥⌘G as in Preview, or "Go to Page" in ⌘T on a PDF tab): a
+  bar where the find bar goes, "Page [  ] of N". Enter jumps, Escape closes, a page past the end
+  says "No such page". It jumps by replacing the URL's fragment with `#page=N`, which the viewer
+  follows within the page. `location.replace` adds no Back steps, and replacing it with `#` first
+  makes the same page work again after you scroll away. The tab's URL keeps `#page=N`, so a
+  restored tab opens at that page. Outside a PDF the shortcut only shows a toast.
+- *Page count:* read from the file for a local PDF. A web PDF is fetched again with the tab's
+  cookies, so a signed-in site's file works too. If it can't be read, the bar shows no count and
+  takes any page.
+- *Recognising a PDF:* WebKit's `_isDisplayingPDF`, checked at commit and finish, falling back to
+  the main frame's response type. `Tab.isPDF`.
+- *Export as PDF…* on a PDF tab saves the original file under its own name, not a re-print.
+- *Zoom* (⌘+ / ⌘−) works on local files. It used to do nothing, because the level is remembered
+  per site and a file has no site. Now it zooms and nothing is remembered.
+- *A PDF loaded in a background tab* (two dropped at once, the first one) was laid out as a
+  sliver and stayed that way. Resizing, zooming or jumping didn't fix it; only a reload did. So a
+  PDF that finishes loading outside the window is reloaded once when it joins the window.
+- *Find* and *Print* needed no change: `WKWebView.find` searches the PDF's text, and WebKit's print
+  operation prints every page.
+- *Not possible:* showing the page you're on. WebKit doesn't expose it.
+- *Testing.* `SAIL_PDF_TEST=1` runs these checks alone. They're also part of `SAIL_FILES_TEST` and
+  the full self-test. They cover: a web page isn't a PDF and a PDF is; Go to Page in a page only
+  shows the toast; the bar opens with the page count; page 9 and page 0 are refused; a jump lands
+  (snapshots differ, no Back steps); page 1 then page 3 again; the bar closes on a tab switch;
+  find hits and misses; a print to file has every page and its text; Export's bytes and file name;
+  zoom on a file isn't remembered; a background-loaded PDF is full size when shown.

@@ -19,6 +19,8 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     var willNavigateMainFrame: ((URL?, WKWebView) -> Void)?
     var didCommit: ((WKWebView) -> Void)?
     var didFinish: ((WKWebView) -> Void)?
+    /// The main frame's last response type ("application/pdf"…).
+    var mainFrameMIME: String?
     var didStartDownload: ((WKDownload) -> Void)?
 
     /// You pressed Print in Google Docs/Slides, or a frame asked for a PDF "not as an attachment"
@@ -168,6 +170,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 .split(separator: ";").first { $0.contains("frame-ancestors") }.map(String.init) ?? "-"
             navigationLog.log("frame response \(http.statusCode) \(logged(http.url), privacy: .public) \(mime, privacy: .public), x-frame-options \(xfo, privacy: .public), \(ancestors.trimmingCharacters(in: .whitespaces), privacy: .public)")
         }
+        if navigationResponse.isForMainFrame { mainFrameMIME = mime }
         let isPage = mime.isEmpty || mime.hasPrefix("text/") || mime.contains("html") || mime.contains("xml")
         // The PDF a frame asked for to print (after redirects, so the request is remembered).
         if !navigationResponse.isForMainFrame, mime == "application/pdf", let url = navigationResponse.response.url,

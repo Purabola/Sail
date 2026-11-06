@@ -17,6 +17,11 @@ final class Tab: NSObject, Identifiable {
     private(set) var webView: WKWebView?
     var isAwake: Bool { webView != nil }
     var isLoading = false
+    /// Showing a PDF in WebKit's viewer (Go to Page works then).
+    var isPDF = false
+    /// A PDF that finished loading outside the window (a background tab) is laid out as a sliver
+    /// and stays that way; it's reloaded once when it joins the window.
+    @ObservationIgnored var pdfLoadedOffscreen = false
     /// The last page load failed (offline, unknown site, bad certificate…): shown over the page.
     var loadError: LoadError?
     /// The resting site this tab was kept from during focus (shown as a page over the tab until
@@ -106,13 +111,15 @@ final class Tab: NSObject, Identifiable {
         }
         delegate.didCommit = { [weak self] webView in
             self?.hasCommittedPage = true
+            self?.updateIsPDF(webView)
             self?.browser?.applyZoom(to: webView)
             self?.resetMedia()
             self?.resetLogins()
             if let self, self.browser?.visibleTabs.contains(where: { $0 === self }) == true { self.browser?.screenTime?.update() }
         }
-        delegate.didFinish = { [weak self] _ in
+        delegate.didFinish = { [weak self] webView in
             guard let self else { return }
+            updateIsPDF(webView)
             self.browser?.recordVisit(self)
             if isMuted { setMuted(true) }  // a muted tab stays muted on its next page
         }
@@ -257,6 +264,7 @@ final class Tab: NSObject, Identifiable {
         webView.removeFromSuperview()
         self.webView = nil
         isLoading = false
+        isPDF = false
     }
 
     func load(_ url: URL) {
@@ -299,6 +307,13 @@ final class Tab: NSObject, Identifiable {
                 MainActor.assumeIsolated { self?.canGoForward = wv.canGoForward }
             },
         ]
+    }
+
+    private func updateIsPDF(_ webView: WKWebView) {
+        let shown = Browser.displaysPDF(webView, mime: delegate.mainFrameMIME)
+        if isPDF != shown { isPDF = shown }
+        pdfLoadedOffscreen = shown && webView.window == nil
+        if !shown, browser?.selectedTab === self { browser?.closeGoToPage() }
     }
 
     private func changed(_ properties: WKWebExtension.TabChangedProperties) {
@@ -345,6 +360,14 @@ struct LoadError: Equatable {
 /// Adds "Open Link in <Space>" to a link's right-click menu, for every other Space (any profile).
 final class SailWebView: WKWebView {
     weak var tab: Tab?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, let tab, tab.pdfLoadedOffscreen, tab.webView === self, !isLoading {
+            tab.pdfLoadedOffscreen = false
+            reload()
+        }
+    }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)

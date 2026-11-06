@@ -212,6 +212,7 @@ extension Browser {
         }
 
         for tab in space.allTabs where tab.url?.isFileURL == true { close(tab, discard: true) }
+        await runPDFSelfTest(check)
     }
 
     private static func waitUntilLoaded(_ tabs: [Tab]) async {
