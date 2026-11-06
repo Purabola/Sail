@@ -321,6 +321,40 @@ extension Browser {
         refreshClasses()
         check(paused && school.shownClassID == biology.id, "classes: pausing hides the section")
 
+        // The Classes drawer: quick links to every other class's sites, packed up until opened.
+        tick(at("2026-11-02", 9))
+        let chemSite = chemistry.tabs[0]
+        let packed = !school.classDrawerOpen && school.drawerClasses.map(\.id) == [chemistry.id, lit.id]
+        school.classDrawerOpen = true
+        school.openClassFolders = [chemistry.id]
+        let todayBefore = school.today.count
+        let launched = openFromClassDrawer(chemSite)
+        check(packed && launched.map { tab in school.today.last === tab && selectedTab === tab } == true
+              && launched?.url?.host() == "example.org" && chemistry.tabs.first === chemSite && !chemSite.isAwake
+              && school.today.count == todayBefore + 1 && !school.classRows.contains { $0 === chemSite },
+              "classes: a drawer site opens as a new tab in Today; the class keeps its site")
+        check(school.classDrawerOpen && school.openClassFolders == [chemistry.id] && school.shownClassID == biology.id,
+              "classes: the drawer stays open after opening a site from it, and the schedule's class stays")
+        check(openFromClassDrawer(chemSite) === launched && school.today.count == todayBefore + 1,
+              "classes: opening the same site again goes to the tab already open")
+        if let launched { close(launched, discard: true) }
+        // A site in a split: the new tab takes its place there.
+        let partner = open(URL(string: "https://example.com/notes")!)
+        addToSplit(chemSite, alongside: partner)
+        let splitCopy = openFromClassDrawer(chemSite)
+        let split = splitCopy.flatMap { school.split(containing: $0) }
+        check(split.map { $0.tabIDs == [partner.id, splitCopy!.id] } == true && school.split(containing: chemSite) == nil
+              && selectedTab === splitCopy && splitCopy?.url?.path == "/chem",
+              "classes: a drawer site that was in a split opens in its place there; the split stays")
+        select(partner)
+        check(!school.classDrawerOpen && school.openClassFolders.isEmpty, "classes: switching to another tab packs the drawer up")
+        if let splitCopy { close(splitCopy, discard: true) }
+        close(partner, discard: true)
+        school.classDrawerOpen = true
+        tick(at("2026-11-02", 10, 1))
+        check(school.drawerClasses.map(\.id) == [biology.id, lit.id], "classes: the drawer always lists the classes not showing above it")
+        school.classDrawerOpen = false
+
         // Tabs in and out of a class.
         tick(at("2026-11-02", 10, 10))
         let page = open(URL(string: "https://example.com/lab")!)
@@ -508,6 +542,12 @@ extension Browser {
         clock = Self.classTestDate("2026-11-02", 11, 50)
         refreshClasses()
         render("classes-next", 234, nil, .sidebar, sidebar(AnyView(ClassSection())))
+        // The Classes drawer, opened, with Chemistry's folder open.
+        school.classDrawerOpen = true
+        school.openClassFolders = [school.classes[1].id]
+        render("classes-drawer", 234, nil, .sidebar, sidebar(AnyView(ClassSection())))
+        school.classDrawerOpen = false
+        school.openClassFolders = []
         // After school: tomorrow.
         clock = Self.classTestDate("2026-11-02", 17, 0)
         refreshClasses()

@@ -103,6 +103,19 @@ extension Space {
         return visible.filter { tab in schoolClass(of: tab).map { $0.id != shownClassID } ?? false }
     }
 
+    /// The classes in the Classes drawer: every class but the one showing above it.
+    var drawerClasses: [SchoolClass] {
+        classSchedule.paused ? [] : classes.filter { $0.id != shownClassID }
+    }
+
+    /// Switching to another tab packs the drawer up (you've moved on). Opening a site from the
+    /// drawer keeps it open (`openFromClassDrawer`), so you can open several.
+    func packUpClassDrawer() {
+        guard classDrawerOpen || !openClassFolders.isEmpty else { return }
+        classDrawerOpen = false
+        openClassFolders = []
+    }
+
     /// The rows of the class section, top to bottom.
     var classRows: [Tab] { (shownClass?.tabs ?? []) + strayClassTabs }
 
@@ -528,18 +541,8 @@ extension Browser {
     /// The site already in this class at the same address (scheme, `www.`, a fragment and a trailing
     /// slash aside), so adding it twice reuses it.
     func classSite(matching url: URL, in item: SchoolClass) -> Tab? {
-        func key(_ url: URL?) -> String? {
-            guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-            parts.scheme = nil
-            parts.fragment = nil
-            if let host = parts.host?.lowercased() { parts.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host }
-            var path = parts.path
-            while path.hasSuffix("/") { path.removeLast() }
-            parts.path = path
-            return parts.string
-        }
-        let wanted = key(url)
-        return item.tabs.first { key($0.pinnedURL ?? $0.url) == wanted }
+        let wanted = Self.siteKey(url)
+        return item.tabs.first { Self.siteKey($0.pinnedURL ?? $0.url) == wanted }
     }
 
     /// Adds a typed address (or a copy of an open tab's page) to a class as a sleeping site.
@@ -583,6 +586,53 @@ extension Browser {
             showToast(when.map { "Added to \(item.name) · \($0)" } ?? "Added to \(item.name)", symbol: item.icon)
         }
         markDirty()
+    }
+
+    /// A site in the Classes drawer, clicked: a new tab in Today at the page the site was last on,
+    /// and the class keeps its site. If that site was in a split, the new tab takes its place
+    /// there (the split comes along) and the site goes back to sleep. A tab already open on that
+    /// page is reused instead of opening another.
+    @discardableResult
+    func openFromClassDrawer(_ site: Tab) -> Tab? {
+        guard let space = spaces.first(where: { $0.classTabs.contains { $0 === site } }),
+              let url = site.url ?? site.pinnedURL else { return nil }
+        let drawer = (space.classDrawerOpen, space.openClassFolders)
+        defer {
+            space.classDrawerOpen = drawer.0
+            space.openClassFolders = drawer.1
+        }
+        let splits = spaces.flatMap(\.splits).filter { $0.tabIDs.contains(site.id) }
+        if splits.isEmpty, let open = (space.pinnedTabs + space.today).first(where: { Self.siteKey($0.url) == Self.siteKey(url) }) {
+            if space !== self.space { switchSpace(to: space) }
+            select(open)
+            return open
+        }
+        if space !== self.space { switchSpace(to: space) }
+        let tab = makeTab(url: url, in: space)
+        if site.customTitle != nil { tab.customTitle = site.customTitle }
+        tab.title = site.title
+        space.today.append(tab)
+        extensions.controller.didOpenTab(tab)
+        // The split keeps its place, with the new tab where the site was.
+        for split in splits { split.tabIDs = split.tabIDs.map { $0 == site.id ? tab.id : $0 } }
+        for owner in spaces where owner.selectedTabID == site.id { owner.selectedTabID = tab.id }
+        activate(tab)
+        if site.isAwake { site.sleep() }
+        markDirty()
+        return tab
+    }
+
+    /// An address without the parts that don't change the page (scheme, `www.`, a fragment, a
+    /// trailing slash), to tell whether two tabs are on the same page.
+    static func siteKey(_ url: URL?) -> String? {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = nil
+        parts.fragment = nil
+        if let host = parts.host?.lowercased() { parts.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host }
+        var path = parts.path
+        while path.hasSuffix("/") { path.removeLast() }
+        parts.path = path
+        return parts.string
     }
 
     /// Takes a site out of its class; the tab moves to the top of Today (like Unpin).
