@@ -858,6 +858,15 @@ period changes the section switches by itself.
     - Sites: type an address, Add Open Tab ▸, or drag in the sidebar.
 
   Done isn't Return, so Return stays with the text fields.
+- *Classes drawer.* Below the section (the class showing, or the Next line) a small "Classes ›"
+  row opens to a folder per other class (`Space.drawerClasses`), each listing its sites as quick
+  links. Clicking one (`openFromClassDrawer`) opens a new tab in Today at the page that site was
+  last on; the class keeps its site. A site that was in a split hands its place in the split to
+  the new tab, so the split comes along, and the site goes back to sleep. A tab already open on
+  that page is reused. Opening from the drawer keeps it open (to open several); switching to any
+  other tab packs it up (`Space.selectedTabID` didSet → `packUpClassDrawer`). Not saved: it
+  starts packed up. A tab dropped on a folder joins that class; right-click a folder for Show Now
+  and Edit, a link for Remove from Class.
 - *Bell schedule* (`ClassSchedule.periods`, `BellPeriod`). The school's block schedule, where each
   period meets at different times on Monday, Tuesday/Thursday and Wednesday/Friday, is built in
   (`BellPeriod.school`, fixed ids): periods 1–7, plus Tutorial, Brunch and Lunch as breaks.
@@ -910,7 +919,7 @@ period changes the section switches by itself.
   classes, a split with a class site and the selected class site came back. Renders
   (`SAIL_RENDER_FOCUS`): `classes-section`, `-selected`, `-picked`, `classes-next`,
   `classes-tomorrow`, `classes-off-schedule`, `classes-editor-week`, `-class`, `-rotating`, and by
-  period: `classes-tutorial`, `classes-lunch`, `classes-editor-week-bells`, `-bells`, `-period`.
+  period: `classes-tutorial`, `classes-lunch`, `classes-drawer`, `classes-editor-week-bells`, `-bells`, `-period`.
   The bell checks: the preset's minutes match the table, periods 4/5 on each day, Monday's
   5-minute passing, Tutorial and Brunch on Wednesday, Monday lunch, breaks only once used, saving;
   live, Add Class by period, Brunch on Tuesday, None and back, removing a period, the reset.

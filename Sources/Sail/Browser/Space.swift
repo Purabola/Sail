@@ -128,7 +128,10 @@ final class Space: Identifiable {
     var showsFocusStart: Bool
     var pinned: [PinnedNode] = []
     var today: [Tab] = []
-    var selectedTabID: Tab.ID?
+    var selectedTabID: Tab.ID? {
+        // Opening a tab outside the Classes drawer packs it up again (Browser+Classes.swift).
+        didSet { if selectedTabID != oldValue { packUpClassDrawer() } }
+    }
     var splits: [SplitGroup] = []
     /// Classes (Browser+Classes.swift): their sites show below Pinned while the class meets.
     var classes: [SchoolClass] = []
@@ -136,6 +139,10 @@ final class Space: Identifiable {
     /// The class the sidebar shows (set by `Browser.refreshClasses`), and one picked by hand.
     var shownClassID: UUID?
     var classOverride: ClassOverride?
+    /// The Classes drawer below the class section, and which class folders in it are open. Not
+    /// saved: it starts packed up.
+    var classDrawerOpen = false
+    var openClassFolders: Set<UUID> = []
 
     init(id: UUID, name: String, icon: String, colorHex: String, profile: Profile, archiveAfter: ArchiveInterval,
          showsFocusStart: Bool? = nil) {
