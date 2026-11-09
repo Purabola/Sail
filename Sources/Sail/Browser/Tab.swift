@@ -161,6 +161,7 @@ final class Tab: NSObject, Identifiable {
                 webView?.interactionState = savedState
             }
         } else if let url {
+            (webView as? SailWebView)?.noteUserIntent()  // a tab you opened or selected loading its page
             load(url, in: webView)
         }
         savedState = nil
@@ -265,6 +266,7 @@ final class Tab: NSObject, Identifiable {
             savedState = nil
             wake()
         } else {
+            (webView as? SailWebView)?.noteUserIntent()
             load(url, in: webView)
         }
     }
@@ -342,9 +344,36 @@ struct LoadError: Equatable {
     }
 }
 
+extension LoadError {
+    /// A page answered with an HTTP error and nothing WebKit can show (Reddit's rate limit is a 429
+    /// with an empty application/octet-stream body). Shown instead of saving that body as a download.
+    init(status: Int, url: URL?) {
+        self.url = url
+        let host = url?.host() ?? "This site"
+        switch status {
+        case 429:
+            (title, detail, symbol) = ("\(host) is busy", "The site says too many pages were asked for too quickly (429). Wait a moment, then try again.", "hourglass")
+        case 500...:
+            (title, detail, symbol) = ("\(host) is having trouble", "The site answered with an error (\(status)). Try again in a moment.", "exclamationmark.triangle")
+        default:
+            (title, detail, symbol) = ("Can't open this page", "\(host) answered with an error (\(status)).", "exclamationmark.triangle")
+        }
+    }
+}
+
 /// Adds "Open Link in <Space>" to a link's right-click menu, for every other Space (any profile).
+/// Also remembers when you last clicked or typed in the page: only then may it start a download.
 final class SailWebView: WKWebView {
     weak var tab: Tab?
+    /// Your last click or key press in this page, or Sail loading a page in it for you.
+    var lastUserInput: Date?
+
+    func noteUserIntent() { lastUserInput = .now }
+
+    override func mouseDown(with event: NSEvent) { noteUserIntent(); super.mouseDown(with: event) }
+    override func rightMouseDown(with event: NSEvent) { noteUserIntent(); super.rightMouseDown(with: event) }
+    override func otherMouseDown(with event: NSEvent) { noteUserIntent(); super.otherMouseDown(with: event) }
+    override func keyDown(with event: NSEvent) { noteUserIntent(); super.keyDown(with: event) }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)

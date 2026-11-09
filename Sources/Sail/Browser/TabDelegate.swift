@@ -27,6 +27,10 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     /// that tells them apart.
     private var printRequestedAt: Date?
     private var printNextDownload = false
+    /// The next download is a PDF sent as octet-stream, fetched to be shown in the tab.
+    private var viewNextDownload = false
+    /// The error page for a response refused as a download (an HTTP error with nothing to show).
+    private var refusedResponseError: LoadError?
 
     /// "Don't show more dialogs from this page" was ticked; resets when the page changes.
     private var dialogsSuppressed = false
@@ -70,7 +74,12 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         if navigationAction.shouldPerformDownload {
-            decisionHandler(.download)
+            // <a download>: only from a page you've been using (not one that saves files by itself).
+            let intended = MainActor.assumeIsolated { userActedRecently(in: webView) }
+            if !intended {
+                navigationLog.log("refused download (no click or key press in the page) \(logged(navigationAction.request.url), privacy: .public)")
+            }
+            decisionHandler(intended ? .download : .cancel)
             return
         }
         // mailto:, zoommtg:, msteams:, slack:… belong to other apps: WebKit can't load them.
@@ -152,7 +161,8 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         }
     }
 
-    /// Files the page can't display, or that the server marks as attachments, are downloaded.
+    /// Files the page can't display, or that the server marks as attachments, are downloaded, when
+    /// you asked for them (see `responseDecision`).
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
@@ -187,13 +197,104 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             refuseLocalFile(file, in: webView)
             return
         }
-        if disposition.hasPrefix("attachment")
-            || (navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType && !isPage) {
-            navigationLog.log("download \(logged(navigationResponse.response.url), privacy: .public): \(mime, privacy: .public), disposition \(disposition.isEmpty ? "-" : "set", privacy: .public), main frame \(navigationResponse.isForMainFrame)")
+        // A PDF you open from a page (Schoology's assignments) is shown in the tab, even when the
+        // server calls it an attachment or sends it as octet-stream: downloading it saved a new copy
+        // on every click. <a download> links still download (decided before this, from the link).
+        if navigationResponse.isForMainFrame, let url = navigationResponse.response.url,
+           Self.opensAsPDF(mime: mime, disposition: disposition, url: url,
+                           status: (navigationResponse.response as? HTTPURLResponse)?.statusCode ?? 200,
+                           length: navigationResponse.response.expectedContentLength) {
+            // Fetched (with the page's cookies), then loaded as a PDF: WebKit shows an attachment it's
+            // told to allow as a sandboxed document, and can't show octet-stream at all.
+            navigationLog.log("view pdf in the tab (\(mime, privacy: .public)) \(logged(url), privacy: .public)")
+            viewNextDownload = true
             decisionHandler(.download)
-        } else {
+            return
+        }
+        let unshowable = !navigationResponse.canShowMIMEType && !isPage
+        guard disposition.hasPrefix("attachment") || unshowable else {
+            decisionHandler(.allow)
+            return
+        }
+        let main = navigationResponse.isForMainFrame
+        let status = (navigationResponse.response as? HTTPURLResponse)?.statusCode ?? 200
+        let what = "\(logged(navigationResponse.response.url)): \(status) \(mime), disposition \(disposition.isEmpty ? "-" : "set"), main frame \(main)"
+        switch Self.responseDecision(isMainFrame: main, status: status,
+                                     length: navigationResponse.response.expectedContentLength,
+                                     attachment: disposition.hasPrefix("attachment"), unshowable: unshowable,
+                                     userActed: MainActor.assumeIsolated { userActedRecently(in: webView) }) {
+        case .download:
+            navigationLog.log("download \(what, privacy: .public)")
+            decisionHandler(.download)
+        case .showError:
+            // An error with nothing to show (Reddit's rate limit: 429, an empty octet-stream). Saving it gave
+            // a 0-byte file named after the page; say what the site answered instead.
+            navigationLog.log("not downloading an error response \(what, privacy: .public)")
+            // WebKit then reports the load as interrupted, which would clear it: kept until then.
+            refusedResponseError = LoadError(status: status, url: navigationResponse.response.url)
+            decisionHandler(.cancel)
+            MainActor.assumeIsolated {
+                guard let tab, tab.webView === webView else { return }
+                tab.loadError = refusedResponseError
+            }
+        case .cancel:
+            navigationLog.log("not downloading \(what, privacy: .public)")
+            decisionHandler(.cancel)
+        case .allow:
             decisionHandler(.allow)
         }
+    }
+
+    /// A PDF that would otherwise download, to be shown in the tab instead: one typed as a PDF but
+    /// sent as an attachment, or one sent as octet-stream but named .pdf. Google's own downloads
+    /// (Docs/Slides/Sheets → Download → PDF, Drive) are downloads you chose from a menu, so they
+    /// stay downloads.
+    nonisolated static func opensAsPDF(mime: String, disposition: String, url: URL, status: Int, length: Int64) -> Bool {
+        guard (200..<300).contains(status), status != 204, length != 0, !url.isFileURL else { return false }
+        let host = url.host()?.lowercased() ?? ""
+        if host == "google.com" || host.hasSuffix(".google.com") || host.hasSuffix(".googleusercontent.com") { return false }
+        if mime == "application/pdf" { return disposition.hasPrefix("attachment") }
+        let generic: Set<String> = ["application/octet-stream", "binary/octet-stream", "application/x-download",
+                                    "application/force-download", "application/download", "application/x-pdf",
+                                    "application/unknown", ""]
+        guard generic.contains(mime) else { return false }
+        let named = disposition.range(of: #"filename\*?=[^;]*\.pdf\b"#, options: .regularExpression) != nil
+            || (!disposition.contains("filename") && url.pathExtension.lowercased() == "pdf")
+        return named
+    }
+
+    enum ResponseDecision { case download, showError, cancel, allow }
+
+    /// What to do with a response that's an attachment or that WebKit can't show. Only something you
+    /// asked for downloads: a real file (a success with a body) in a page you've clicked or typed in
+    /// lately (or that Sail opened for you). An error page or empty body never becomes a file; in a
+    /// frame, or without your doing, it's dropped quietly.
+    nonisolated static func responseDecision(isMainFrame: Bool, status: Int, length: Int64, attachment: Bool,
+                                             unshowable: Bool, userActed: Bool) -> ResponseDecision {
+        // A frame downloads only what the server marks as an attachment (Drive's hidden-frame
+        // downloads); any other file a frame can't show is dropped.
+        guard attachment || (isMainFrame && unshowable) else { return unshowable ? .cancel : .allow }
+        let failed = !(200..<300).contains(status) || status == 204 || status == 205
+        if failed { return isMainFrame && unshowable ? .showError : (unshowable ? .cancel : .allow) }
+        if length == 0 || !userActed { return isMainFrame || unshowable ? .cancel : .allow }
+        return .download
+    }
+
+    /// How long after your last click or key press a page can still start a download: long enough
+    /// for one a site prepares first (Drive zipping a folder), not for a page left open to save files.
+    static let userIntentWindow: TimeInterval = 300
+
+    /// You clicked or typed in this page (or in the page that opened it) lately, or Sail loaded it for you.
+    @MainActor private func userActedRecently(in webView: WKWebView) -> Bool {
+        let recent = { (date: Date?) in date.map { Date.now.timeIntervalSince($0) < Self.userIntentWindow } ?? false }
+        if recent((webView as? SailWebView)?.lastUserInput) { return true }
+        var opener = tab?.opener
+        for _ in 0..<4 {
+            guard let current = opener else { break }
+            if recent((current.webView as? SailWebView)?.lastUserInput) { return true }
+            opener = current.opener
+        }
+        return false
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -202,6 +303,14 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        if viewNextDownload {
+            viewNextDownload = false
+            MainActor.assumeIsolated {
+                guard let tab else { return }
+                PDFViewDownload.start(download, url: navigationResponse.response.url, tab: tab)
+            }
+            return
+        }
         if printNextDownload {
             printNextDownload = false
             MainActor.assumeIsolated {
@@ -293,9 +402,11 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 return
             }
         }
+        let refused = refusedResponseError
+        refusedResponseError = nil
         MainActor.assumeIsolated {
             guard let tab, tab.webView === webView else { return }
-            tab.loadError = LoadError(error, url: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? webView.url)
+            tab.loadError = LoadError(error, url: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? webView.url) ?? refused
         }
         navigationLog.error("load failed \(logged(webView.url), privacy: .public): \(error.localizedDescription, privacy: .public) (\((error as NSError).domain, privacy: .public) \((error as NSError).code))")
     }
@@ -540,6 +651,63 @@ extension TabDelegate {
     static func isPrintSource(_ url: URL) -> Bool {
         let host = url.host() ?? ""
         return printFromAnySite || host == "docs.google.com" || host.hasSuffix(".googleusercontent.com")
+    }
+}
+
+/// Fetches a PDF a server sent as octet-stream into a temporary file, then shows it in the tab
+/// (loaded as a PDF, at its own address) and deletes the file. If it isn't a PDF after all, it's
+/// downloaded the usual way.
+@MainActor
+final class PDFViewDownload: NSObject, WKDownloadDelegate {
+    private static var running: Set<PDFViewDownload> = []
+    private let url: URL?
+    private weak var tab: Tab?
+    private weak var webView: WKWebView?
+    private var file: URL?
+
+    private init(url: URL?, tab: Tab) {
+        self.url = url
+        self.tab = tab
+        webView = tab.webView
+    }
+
+    static func start(_ download: WKDownload, url: URL?, tab: Tab) {
+        let viewer = PDFViewDownload(url: url, tab: tab)
+        running.insert(viewer)
+        download.delegate = viewer
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String) async -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Sail PDF \(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        file = folder.appendingPathComponent("view.pdf")
+        return file
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        if let file, let data = try? Data(contentsOf: file), let tab, let webView, tab.webView === webView {
+            if data.starts(with: Data("%PDF".utf8)) {
+                webView.load(data, mimeType: "application/pdf", characterEncodingName: "",
+                             baseURL: url ?? URL(string: "about:blank")!)
+            } else if let url {
+                navigationLog.log("not a pdf after all; downloading \(url.host() ?? "", privacy: .public)")
+                webView.startDownload(using: URLRequest(url: url)) { [weak tab] download in
+                    tab?.browser?.downloads.track(download)
+                }
+            }
+        }
+        finish()
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        navigationLog.log("pdf for the tab failed: \(error.localizedDescription, privacy: .public)")
+        finish()
+    }
+
+    private func finish() {
+        if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        Self.running.remove(self)
     }
 }
 

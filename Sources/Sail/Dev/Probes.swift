@@ -15,6 +15,8 @@ import PDFKit
 //   SAIL_DOCS_TEST=<doc url>  Google Docs text resolution (canvas pixels per CSS pixel; 2 on Retina)
 //   SAIL_DPR_TEST=1        pixel ratio pages see off-screen and on screen
 //   SAIL_LOGIN_TEST=<port> popup sign-in round trip (other site → callback → BroadcastChannel) on a local server
+//   SAIL_DOWNLOAD_POLICY_TEST=1  only the download policy checks (which responses may become downloads;
+//                          Dev/DownloadPolicyProbes.swift; needs SAIL_STATE_DIR), then quit
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
 //   SAIL_FRAME_COOKIES=<url,url…>  open each page in turn and list the cookies stored (names, never values)
@@ -54,6 +56,18 @@ extension Browser {
         }
         if env["SAIL_SELFTEST"] != nil {
             runSelfTest()
+        }
+        if env["SAIL_DOWNLOAD_POLICY_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runDownloadPolicySelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
         }
         if env["SAIL_EMBED_SIGNIN_TEST"] != nil {
             Task { @MainActor in
@@ -1567,6 +1581,7 @@ extension Browser {
             await runScreenTimeSelfTest(check)
             await runUploadSelfTest(check)
             await runDownloadSelfTest(check)
+            await runDownloadPolicySelfTest(check)
             await runEmbedSignInSelfTest(check)
             await runFileSelfTest(check)
             await runPlannerSelfTest(check)
