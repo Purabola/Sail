@@ -261,6 +261,11 @@ final class Space: Identifiable {
         config.preferences.isElementFullscreenEnabled = true
         // Also off by default in WKWebView (Safari turns it on): picture-in-picture for videos.
         WebKitInternals.set(config.preferences, "_setAllowsPictureInPictureMediaPlayback:", true)
+        // Screen sharing (getDisplayMedia: Meet's Present, Zoom on the web). Already WebKit's
+        // default; set so it stays on. Sail asks per site first (TabDelegate, Screen sharing).
+        WebKitInternals.set(config.preferences, "_setScreenCaptureEnabled:", true)
+        // Pages' positions (navigator.geolocation) come from Sail (Location.swift).
+        Location.shared.provide(for: config)
         if profile.preventsCrossSiteTracking == false {
             config.userContentController.addUserScript(Self.storageAccessScript)
         }

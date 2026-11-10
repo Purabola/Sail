@@ -124,6 +124,8 @@ final class Browser {
     @ObservationIgnored var sidebarDragStart: Double?
     /// Camera/microphone answers per "site kind", for this run of Sail only.
     @ObservationIgnored var mediaPermissions: [String: WKPermissionDecision] = [:]
+    /// Screen-sharing answers per "site screen" (which picker, or Don't Allow), for this run only.
+    @ObservationIgnored var screenSharePermissions: [String: TabDelegate.ScreenShareAnswer] = [:]
     /// Import from Arc: the parsed plan (preview), or an error, or the result.
     var arcImportPlan: ArcImport?
     var arcImportError: String?
