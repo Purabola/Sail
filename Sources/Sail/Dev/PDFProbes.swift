@@ -87,6 +87,41 @@ extension Browser {
         check(data == (try? Data(contentsOf: pdf)) && Browser.pdfFileName(for: tab) == "Chapter 4 Reading.pdf",
               "Export as PDF saves the original file (got \(data?.count ?? -1) bytes, name \(Browser.pdfFileName(for: tab)))")
 
+        // The viewer's own download button: WebKit hands the PDF to the UI delegate, which saves it
+        // into Downloads (the test store's own folder) and lists it. The hook is called directly
+        // (the button bar sometimes isn't there yet in a test launch), then the button itself is
+        // pressed when it is.
+        if let webView = tab.webView, let delegate = webView.uiDelegate as? NSObject, let original = try? Data(contentsOf: pdf) {
+            let hook = Selector(("_webView:saveDataToFile:suggestedFilename:mimeType:originatingURL:"))
+            func newDownload(after before: UUID?) async -> (item: Downloads.Item?, data: Data?) {
+                for _ in 0..<50 where downloads.items.first?.id == before { try? await Task.sleep(for: .milliseconds(100)) }
+                let item = downloads.items.first.flatMap { $0.id == before ? nil : $0 }
+                let data = item?.destination.flatMap { try? Data(contentsOf: $0) }
+                if let file = item?.destination { try? FileManager.default.removeItem(at: file) }
+                return (item, data)
+            }
+            var before = downloads.items.first?.id
+            if delegate.responds(to: hook) {
+                typealias Save = @convention(c) (NSObject, Selector, WKWebView, NSData, NSString, NSString, NSURL?) -> Void
+                let save = unsafeBitCast(delegate.method(for: hook), to: Save.self)
+                save(delegate, hook, webView, original as NSData, "" as NSString, "application/pdf" as NSString, nil)
+            }
+            let direct = await newDownload(after: before)
+            check(direct.item?.state == .finished && direct.item?.filename == "Chapter 4 Reading.pdf" && direct.data == original
+                  && direct.item?.destination?.deletingLastPathComponent().standardizedFileURL == downloads.folder.standardizedFileURL,
+                  "the PDF viewer's download hook saves the PDF to Downloads under its name (got \(direct.item?.filename ?? "nothing"))")
+            let save = Selector(("performPDFSaveToPDF"))
+            if let bar = webView.subviews.first(where: { "\(type(of: $0))" == "WKPDFHUDView" }), bar.responds(to: save) {
+                before = downloads.items.first?.id
+                bar.perform(save)
+                let pressed = await newDownload(after: before)
+                check(pressed.item?.state == .finished && pressed.data == original,
+                      "pressing the PDF viewer's download button saves the PDF (got \(pressed.item?.filename ?? "nothing"))")
+            } else {
+                print("[selftest] note: no PDF button bar in this launch; only the hook was checked")
+            }
+        }
+
         // Zoom works on a local file (nothing to remember it under).
         let levels = settings.zoomLevels
         zoom(step: 1)

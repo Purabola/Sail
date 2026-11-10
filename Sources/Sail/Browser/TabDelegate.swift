@@ -483,6 +483,23 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         }
     }
 
+    /// The PDF viewer's download button: WebKit hands over the file's bytes and leaves saving them
+    /// to the app (Safari puts them in Downloads). Without this the button did nothing.
+    @objc(_webView:saveDataToFile:suggestedFilename:mimeType:originatingURL:)
+    func webView(_ webView: WKWebView, saveDataToFile data: Data, suggestedFilename: String?, mimeType: String?,
+                 originatingURL: URL?) {
+        MainActor.assumeIsolated {
+            guard let tab, let browser = tab.browser else { return }
+            var name = (suggestedFilename ?? "").trimmingCharacters(in: .whitespaces)
+            if name.isEmpty { name = Browser.pdfFileName(for: tab) }
+            if mimeType == "application/pdf", !name.lowercased().hasSuffix(".pdf") { name += ".pdf" }
+            navigationLog.log("save data \(data.count) bytes from \(logged(originatingURL), privacy: .public)")
+            if browser.downloads.save(data, suggestedFilename: name, from: [originatingURL, webView.url]) == nil {
+                browser.showToast("Couldn't save \(name) to Downloads", symbol: "exclamationmark.triangle.fill")
+            }
+        }
+    }
+
     /// window.print() from the page (WebKit asks through these internal callbacks; older and newer
     /// WebKit use different ones).
     @objc(_webView:printFrame:)

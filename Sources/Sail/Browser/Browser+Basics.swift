@@ -34,9 +34,11 @@ extension Browser {
         if step == 0 {
             next = 1
         } else if step > 0 {
-            next = Self.zoomSteps.first { $0 > current + 0.001 } ?? Self.zoomSteps.last!
+            // WebKit can report 100% as 0.9999999999999999 (a PDF): steps are 0.05+ apart, so a
+            // looser margin keeps ⌘+ from "stepping" to the level it's already at.
+            next = Self.zoomSteps.first { $0 > current + 0.01 } ?? Self.zoomSteps.last!
         } else {
-            next = Self.zoomSteps.last { $0 < current - 0.001 } ?? Self.zoomSteps.first!
+            next = Self.zoomSteps.last { $0 < current - 0.01 } ?? Self.zoomSteps.first!
         }
         webView.pageZoom = next
         guard let site else { return }
