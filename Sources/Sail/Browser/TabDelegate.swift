@@ -553,6 +553,17 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     // MARK: Camera and microphone
 
+    /// Who a permission sheet names, and the start of the key its answer is remembered under.
+    /// WebKit passes the tab's site; the one asking may be a frame in it (Edpuzzle in Schoology).
+    /// Name both, so the answer is for that pair only. A sandboxed frame has no site of its own,
+    /// so it's never mistaken for the page.
+    static func siteAsking(_ origin: WKSecurityOrigin, _ frame: WKFrameInfo) -> String {
+        let frameHost = frame.securityOrigin.host
+        if frame.isMainFrame || frameHost == origin.host { return origin.host }
+        if frameHost.isEmpty { return "a sandboxed frame in \(origin.host)" }
+        return "\(frameHost) (in \(origin.host))"
+    }
+
     /// Asks once per site and kind (camera, microphone, both) while Sail is open.
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
@@ -563,18 +574,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             case .microphone: "microphone"
             default: "camera and microphone"
             }
-            // WebKit passes the tab's site; the one asking may be a frame in it (Edpuzzle in
-            // Schoology). Name both, and remember the answer for that pair only. A sandboxed frame
-            // has no site of its own, so it's never mistaken for the page.
-            let frameHost = frame.securityOrigin.host
-            let who: String
-            if frame.isMainFrame || frameHost == origin.host {
-                who = origin.host
-            } else if frameHost.isEmpty {
-                who = "a sandboxed frame in \(origin.host)"
-            } else {
-                who = "\(frameHost) (in \(origin.host))"
-            }
+            let who = Self.siteAsking(origin, frame)
             let key = "\(who) \(what)"
             if let remembered = browser?.mediaPermissions[key] {
                 decisionHandler(remembered)
