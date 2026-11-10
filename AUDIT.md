@@ -136,20 +136,21 @@ Next in line: private window/profile, history import from Arc/Chrome, AppleScrip
 
 - **After batch 2 (2026-10-21 → 26)**: A#14 downloads (right-click Download Image, frame attachments, persistent list; Save As/resume still open), A#5 passwords made workable without Apple's entitlement (encrypted vault, one Keychain approval, autofill, account menu; passkeys still impossible), verification codes from Messages/Mail, B6/B13 data safety follow-ups, PiP fixes, YouTube redirect sign-in, pages saved as .html, Speedometer 41 → 53 (page scripts listen only on login/code fields), white flash, blocker re-apply, "Make Default" button (A: default browser), cross-Space split view, closing returns to the last tab. See PLAN.md §26–39.
 
-## Remaining (2026-10-26)
+- **After 2026-10-26** (PLAN.md §41–52): A#12 local files done (§47: address-bar paths, Finder drops, Open With); downloads no longer save on their own (§45 note: a page downloads only soon after you use it; Reddit's empty 429 shows an error page; Schoology PDFs open in the tab); the PDF viewer's download button works (§51); sign-ins inside embeds (§50); video full screen recovers after tab switches and closes (§52).
+
+## Remaining (2026-10-26, updated 2026-11-10)
 
 | From | Item | Impact |
 |---|---|---|
 | A#5 | Passkeys / security keys, Apple Pay, Passwords-app AutoFill — need Apple's entitlement; keep Safari for these | High (not fixable here) |
-| A#6 | Website notifications (private WebKit hooks; no Web Push) | Med–High |
-| A#7 | Screen sharing in Meet/Zoom web — untested | Med–High |
+| A#6 | Website notifications (private WebKit hooks; no Web Push) — being built (2026-11-10) | Med–High |
+| A#7 | Screen sharing in Meet/Zoom web — being built (2026-11-10) | Med–High |
 | A#9 | Right-click menu: Open in Split View / Space, Save Image As… | Medium |
 | A#10 | Per-site panel: remembered permissions, clear site data | Medium |
-| A#12 | Local files: Open With Sail, drops from Finder/other apps | Medium |
 | A#14 | Downloads: Save As / ask where, resume failed downloads | Medium |
-| A#15 | Location access | Medium |
+| A#15 | Location access — being built (2026-11-10) | Medium |
 | — | Private window, history import, AppleScript, translation | Low–Med |
-| B | Low items still open: ⇧⌘T duplicate after Archive restore, history keeps sign-in tokens in URLs, favicon cache pruning, Arc import twice duplicates, sidebar re-render on hover (perf) | Low |
+| B | Low items still open: ⇧⌘T duplicate after Archive restore, history keeps sign-in tokens in URLs, favicon cache pruning, Arc import twice duplicates, sidebar re-render on hover (perf), Settings › Clear History has no confirmation, peek sidebar closes at a fixed 262 pt, VERSION fixed at 0.1.0 | Low |
 | Test | DRM video (Netflix/Spotify), Meet "Present", Gmail notifications, Maps location — check before deleting Chrome/Arc | — |
 
 Measured notes: Speedometer 3.1 Sail 53.3 vs Safari 55 (blocker ≈ 2 points; corner clipping and inspector 0). Load times match Safari within network noise. WebKit's macOS 27 `webView:willSubmitForm:` isn't called for third-party apps yet.
@@ -159,5 +160,5 @@ Measured notes: Speedometer 3.1 Sail 53.3 vs Safari 55 (blocker ≈ 2 points; co
 1. **Data safety + daily blockers (small):** B1 ⌘W, B2 state reset, B6 save starvation, B4/B5 sleep protection, B7 http passwords, A#1 external apps, A#3 address bar, A#4 inspector.
 2. **Annoyances:** B3 divider, B8 split sleep, B9–B12 blocker, B14–B19 UI/window issues, A#2 error pages, A#11 tab actions, A#13 search engines.
 3. **Test on real sites before deleting Chrome/Arc:** Netflix/Spotify (DRM), Meet "Present" (screen share), Gmail notifications, a maps "find me".
-4. **Bigger features:** context menu, site panel, downloads, local files, private window, history import, AppleScript.
+4. **Bigger features:** context menu, site panel, downloads (Save As, resume), private window, history import, AppleScript.
 5. **Accept, keep Safari for:** passkeys, Apple Pay, Passwords-app AutoFill.

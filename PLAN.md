@@ -2,7 +2,7 @@
 
 **Motto: Radical Simplicity.** Everything you use daily in Arc, nothing you don't, and the smallest memory footprint WebKit allows.
 
-Status (2026-10-26): **v1 done and the daily browser.** Everything through section 39 is on `main`. See "Current status" at the end for what works, what's left, and how to test.
+Status (2026-11-10): **v1 done and the daily browser.** Everything through section 52 is on `main`. See "Current status" (section 40) for what works, what's left, and how to test.
 
 ---
 
@@ -139,6 +139,8 @@ Easels, Arc Max / any AI, auto tab tidying, Peek, Boosts, Notes, Live Folders, L
 
 Kagi as a second search engine, scriptlet blocking for specific sites (YouTube), tab snapshots while asleep, import from Arc/Chrome, Picture-in-Picture automation.
 
+(2026-11-10: all built except tab snapshots while asleep. Kagi: §19; YouTube scriptlets: §41; Arc import: Phase 4; PiP automation: §34/§39. Chrome import isn't built.)
+
 ## 6. Known risks
 
 - **No developer account:** ad-hoc signed builds work on this Mac. Family/friends must allow the app once in System Settings → Privacy & Security, and updates are manual. Passkeys and Passwords-app AutoFill inside a third-party browser may require Apple-issued entitlements; test early in Phase 0.
@@ -192,7 +194,7 @@ Sleep rules: a background tab stays awake if the camera/mic is in use or a video
 (macOS 27's Keychain Access no longer has the Certificate Assistant menu, so this is done with a script.)
 
 Notes:
-- Extensions now load from `~/Library/Application Support/Sail/Extensions` (none by default). The project's `Extensions/uBOLite` copy is no longer used and can be deleted.
+- Extensions now load from `~/Library/Application Support/Sail/Extensions` (none by default). The project's `Extensions/uBOLite` copy is no longer used and can be deleted (still on disk 2026-11-10, untracked, 43 MB).
 - The packaged app stores website data under `~/Library/WebKit/com.example.sail`, so logins from the proof of concept (`~/Library/WebKit/Sail`) don't carry over.
 
 ## 9. Phase 1 results
@@ -492,19 +494,26 @@ Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch s
 - **Closing a tab** goes back to the tab you were last on in that Space (`Tab.lastShown`, stamped when you leave a tab or Space), not the next one in the list. Background-opened tabs you never looked at don't count; sleeping pinned tabs still never open by themselves; no other tab → the empty page. Self-test: "closing a tab goes back to the tab you were last on".
 
 
-## 40. Current status (2026-10-26)
+## 40. Current status (2026-10-26, updated 2026-11-10)
 
 **Where it stands.** Sail is the daily browser (set as default). Release app ≈ 5.7 MB (system WebKit); Speedometer 3.1 ≈ 53 vs Safari 55 on this Mac; Sail's own process ~40 MB. Everything below is on `main`.
 
 **Built since v1** (sections 14–39): passwords in an encrypted vault with one Keychain approval and Arc-style autofill (account menu, "Auto-filled" pill); verification codes from Messages and Mail; split view (side by side / stacked / grid, drag onto tabs or page edges, across Spaces and profiles, corner buttons); print and Export as PDF; light/dark for Sail and sites; Esc ×2 leaves full screen; downloads that always save, with history; error pages; tab actions (duplicate, move to Space, close below); search engines and keywords; app links (Zoom, Mail…); Web Inspector; data-safety work (state can't be wiped, throttled background saves); PiP only for videos with sound, PiP "back to tab", auto-PiP on Space/app switch; closing returns to the last tab; symbol Space icons; Make Default button; speed and flash fixes; leftover site data cleanup.
 
+
 **Known limits (need Apple entitlements; Safari stays the fallback):** passkeys/security keys, Apple Pay, iCloud Keychain / Passwords-app sync and its AutoFill.
 
-**Still open** (details in AUDIT.md "Remaining"): website notifications, screen sharing in Meet/Zoom web (untested), right-click menu additions, per-site permissions panel, Save As / resumable downloads, location access, private window, history import, AppleScript, translation, multiple windows (deliberately out), YouTube ad scriptlets (deliberately out). Untested on real sites: DRM video (Netflix, Spotify), Meet screen share, Gmail notifications, Maps location.
+**Still open** (details in AUDIT.md "Remaining"): website notifications, screen sharing in Meet/Zoom web (untested), right-click menu additions, per-site permissions panel, Save As / resumable downloads, location access, private window, history import, AppleScript, translation, multiple windows (deliberately out). Untested on real sites: DRM video (Netflix, Spotify), Meet screen share, Gmail notifications, Maps location. (2026-11-10: screen sharing, notifications and location are being built in a separate session.)
+
+**Also open (2026-11-10):**
+- YouTube ads: the weekly-refreshed key/selector file and the "Block YouTube ads" switch from §41 aren't built, so a YouTube change needs a new build. Signed in, YouTube shows its ads (§48).
+- The upload chooser can't pick several recent files at once (§44).
+- Focus decisions waiting on the owner (§42): blocking embedded frames, a focus clock that ignores Mac time changes, remembering the pill's display.
+- Hand checks: SHAKEDOWN.md is unticked, and its Round 6 covers sections 42–52.
 
 **How to test.** `SAIL_SELFTEST=1` with a throwaway `SAIL_STATE_DIR` (see Dev/Probes.swift header for every hook): foreground launches pass everything; background launches fail only the window-only checks (focus, PiP). Password test: throwaway keychain + fake CSV (`SAIL_TEST_KEYCHAIN`, `SAIL_PASSWORD_TEST`). Hand checks: SHAKEDOWN.md. Performance switches: `SAIL_NO_PAGE_SCRIPTS`, `SAIL_NO_BLOCKER`, `SAIL_NO_MASK`, `SAIL_NO_INSPECT`; timings `SAIL_LOAD_TIMING`, `SAIL_DOM_BENCH`; energy `scripts/energy-log.swift` + `scripts/energy-report.py`.
 
-## 41. Plan: YouTube ads (researched 2026-10-26, not built)
+## 41. Plan: YouTube ads (researched 2026-10-26; the page script is built, the refreshed key file and Settings switch aren't)
 
 **Why the current blocker can't do it.** WebKit content rules block requests by URL. YouTube
 serves ads from the same hosts as the video (`youtube.com`, `googlevideo.com`), and is rolling out
@@ -738,6 +747,19 @@ the real name throughout (`Item.filename`); `Item.destination` is the partial fi
 - *Self-test.* An in-process `NWListener` sends half the file and waits, so the check sees
   "Setup.dmg.crdownload" mid-way, then "Setup.dmg"; a second download goes to "Setup 2.dmg" and
   is cancelled half-way. Everything is in a temporary folder (`Downloads(folder:)`).
+
+**Unwanted downloads stop (2026-11-09, commit b6d947f).** Some pages saved files on their own:
+- *Reddit's rate limit* answers with an empty HTTP 429 sent as `application/octet-stream`, which
+  WebKit can't show, so Sail saved a 0-byte file named after the post. An error status with
+  nothing to show now gets an error page instead.
+- *A page can start a download only soon after you use it:* within 5 minutes of a click or key
+  press in it, or of Sail opening it. Otherwise a frame's attachment, an `<a download>` or a file
+  page is cancelled quietly. A frame's other files that can't be shown are always dropped.
+- *Schoology's assignment PDFs* (sent as attachments, or as octet-stream behind a signed redirect)
+  open in the tab rather than saving a new copy on every click. `<a download>`, Google's
+  Download → PDF and print PDFs work as before.
+- *Self-test:* `SAIL_DOWNLOAD_POLICY_TEST=1` replays each case against a local server
+  (Dev/DownloadPolicyProbes.swift).
 
 ## 47. Local files: the address bar, sidebar drops, Finder
 

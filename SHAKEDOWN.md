@@ -2,7 +2,17 @@
 
 Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Tick what works; note anything odd next to it (what you did, what you saw). Everything here was fixed or built but **can only be confirmed by hand**.
 
-## Round 5: since the audit (new)
+## Round 6: since November (PLAN.md §42–52)
+- [ ] Focus: Start Focus (sidebar card or ⌘T "focus") with a task and minutes; resting sites show the resting page; a planned break opens them; the summary shows where the time went.
+- [ ] Screen Time (Window › Screen Time): today's time by site and Space looks right.
+- [ ] Uploads: a page's file button first offers the clipboard and the newest files (1–3), and Return opens Finder.
+- [ ] Downloads: a file shows as "name.crdownload" until done; Reddit and other pages no longer save files when you open them; a Schoology assignment PDF opens in the tab (no new copy in Downloads).
+- [ ] Classes: during a class its sites show below Pinned and switch at the bell; between classes the "Next:" row; the Classes › drawer lists the other classes' sites; Edit Space › Classes… edits periods and sites.
+- [ ] Local files: dragging a PDF from Finder onto the sidebar opens it as a tab; Finder › Open With › Sail works.
+- [ ] PDF: ⌥⌘G goes to a page; the viewer's download button saves the PDF; ⌘+ / ⌘− zoom a local PDF.
+- [ ] YouTube full screen: in and out several times; switching tabs, ⌘W or Esc during full screen never leaves a gray page.
+
+## Round 5: since the audit
 - [ ] Passwords: Settings → Passwords shows no "old format" bar (all moved). A login page fills by itself (pill "Auto-filled"); with two accounts, clicking the field shows the account menu.
 - [ ] Verification codes: with Full Disk Access on, focusing a code field shows a pill with the code from Messages/Mail; Fill and Copy work; it disappears after a minute, on a new page, or with Esc.
 - [ ] Downloads: right-click an image → Download Image saves it; the Downloads button is always in the sidebar and remembers recent files after relaunch.
@@ -103,5 +113,4 @@ Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Ti
 - [ ] Dark and light mode both look right (System Settings → Appearance).
 
 ## Not built yet (known)
-- Reordering folders.
-- See AUDIT.md "Remaining" for everything else.
+- See AUDIT.md "Remaining".
