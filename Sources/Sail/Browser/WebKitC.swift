@@ -8,7 +8,11 @@ import WebKit
 /// needs it stays off instead of crashing.
 ///
 /// On Cocoa a WebKit C "Ref" is the API object's Objective-C wrapper, so a WKProcessPool is its
-/// WKContextRef, and every Ref is released with WKRelease.
+/// WKContextRef, and every Ref is released with WKRelease. On macOS 27 every
+/// WKWebViewConfiguration() gets a process pool of its own (none is `_sharedProcessPool`), so
+/// there's no one context for all tabs: notifications and location attach to each tab's
+/// configuration in Space.makeConfiguration, before its web view exists (popups share their
+/// opener's pool).
 enum WebKitC {
     typealias Ref = OpaquePointer
 
@@ -19,11 +23,6 @@ enum WebKitC {
             return nil
         }
         return unsafeBitCast(pointer, to: type)
-    }
-
-    /// The WKContextRef of the process pool every Sail web view uses.
-    @MainActor static var context: Ref? {
-        OpaquePointer(Unmanaged.passUnretained(WKWebViewConfiguration().processPool).toOpaque())
     }
 
     static let release = function("WKRelease", as: (@convention(c) (Ref?) -> Void).self)
