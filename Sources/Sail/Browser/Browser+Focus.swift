@@ -276,7 +276,8 @@ extension Browser {
                 if visible.contains(where: { $0 === tab }) {
                     if tab.isAudible || tab.isPlayingVideo { tab.setPaused(true) }
                     webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
-                    webView.closeAllMediaPresentations {}  // no picture in picture or full screen
+                    // No full screen (left the way Esc leaves it) and no picture in picture.
+                    if !tab.leaveVideoFullScreen() { webView.closeAllMediaPresentations {} }
                 } else {
                     tab.sleep()
                 }

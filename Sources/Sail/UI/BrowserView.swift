@@ -169,7 +169,7 @@ struct WebViewHost: NSViewRepresentable {
     func updateNSView(_ container: WebViewContainer, context: Context) {
         container.webView = webView
         container.verifySoon()
-        guard webView.superview !== container else { return }
+        guard !container.holdsPage else { return }
         container.claim()
         if takesFocus {
             DispatchQueue.main.async { [weak webView] in
@@ -182,14 +182,80 @@ struct WebViewHost: NSViewRepresentable {
     }
 }
 
-/// Holds a tab's web view on screen. A web view can only be in one place, and when the layout
-/// changes (e.g. a split becomes a single tab) old and new holders briefly coexist and SwiftUI may
-/// update or destroy them in any order. So: whichever holder is on screen claims its page, a holder
-/// that leaves the screen or is destroyed while holding a page announces it, and an on-screen holder
+/// A tab's own view around its web view, made with the web view and kept as long as it lives
+/// (Tab.pageHolder). Holders on screen (WebViewContainer) come and go with SwiftUI's layout; this
+/// doesn't. That matters for video full screen: WebKit moves the web view into its own window,
+/// leaves a placeholder where it was, and saves that spot's layout constraints. On the way out it
+/// puts the web view back in the placeholder's place and re-activates those constraints. When the
+/// spot was a SwiftUI holder, a tab switch, a split or a sidebar change during full screen left
+/// the page in a holder no longer on screen (a gray page that stayed gray until relaunch), and a
+/// holder freed meanwhile crashed Sail (constraints to a freed view). Here the spot is always this
+/// view, which is alive and wherever the tab is shown: the page comes back by itself.
+final class PageHolder: NSView {
+    private weak var webView: WKWebView?
+    private var fullscreenWatch: NSKeyValueObservation?
+
+    init(_ webView: WKWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+        attach(webView)
+        // WebKit doesn't always hand the page back: after a tab switch (the holder off screen) the
+        // web view came back nowhere. So once full screen is over, make sure it's here.
+        fullscreenWatch = webView.observe(\.fullscreenState) { [weak self] webView, _ in
+            guard webView.fullscreenState == .notInFullscreen else { return }
+            DispatchQueue.main.async { self?.reattachSoon() }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func attach(_ webView: WKWebView) {
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            webView.topAnchor.constraint(equalTo: topAnchor),
+            webView.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    /// After WebKit has finished putting things back (it moves the page itself first).
+    private func reattachSoon() {
+        for delay in [0.05, 0.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.reattach() }
+        }
+    }
+
+    /// The page back in here, filling it, with nothing over it (WebKit's full-screen placeholder,
+    /// a snapshot of the page, would otherwise stay on top). Only outside full screen.
+    func reattach() {
+        guard let webView, webView.fullscreenState == .notInFullscreen else { return }
+        for view in subviews where view !== webView { view.removeFromSuperview() }
+        if webView.superview !== self {
+            webView.removeFromSuperview()
+            attach(webView)
+        } else if !constraints.contains(where: { $0.isActive && ($0.firstItem === webView || $0.secondItem === webView) }) {
+            webView.removeFromSuperview()
+            attach(webView)
+        }
+        if webView.isHidden { webView.isHidden = false }
+        if let window, webView.window === window { WebKitInternals.setOffscreenScale(webView, inWindow: true) }
+    }
+}
+
+/// Holds a tab's page on screen. A page can only be in one place, and when the layout changes
+/// (e.g. a split becomes a single tab) old and new holders briefly coexist and SwiftUI may update
+/// or destroy them in any order. So: whichever holder is on screen claims its page, a holder that
+/// leaves the screen or is destroyed while holding a page announces it, and an on-screen holder
 /// re-checks shortly after changes that its page really is attached. The page never ends up blank.
+/// What moves between holders is the tab's PageHolder, never the web view itself.
 final class WebViewContainer: NSView {
     private static let released = Notification.Name("SailWebViewReleased")
     var webView: WKWebView?
+    /// What goes in here: the tab's PageHolder, or the web view itself for one without.
+    private var page: NSView? { (webView as? SailWebView)?.holder ?? webView }
+    var holdsPage: Bool { page != nil && page?.superview === self }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -206,36 +272,37 @@ final class WebViewContainer: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     deinit {
-        if let webView, webView.superview === self {
+        if let page, page.superview === self {
             DispatchQueue.main.async {
-                NotificationCenter.default.post(name: WebViewContainer.released, object: webView)
+                NotificationCenter.default.post(name: WebViewContainer.released, object: page)
             }
         }
     }
 
     func claim() {
-        guard let webView, webView.superview !== self else { return }
-        // A video in full screen: WebKit has moved the page into its own full-screen window and
-        // puts it back itself afterwards. Taking it back here broke full screen (YouTube).
-        guard webView.fullscreenState == .notInFullscreen else { return }
+        guard let page, page.superview !== self else { return }
+        // A bare web view in WebKit's full-screen window stays there: WebKit puts it back itself.
+        if page === webView, webView?.fullscreenState != .notInFullscreen { return }
+        // Even during video full screen: the web view is then in WebKit's window and its
+        // placeholder in the PageHolder, which moves here with it. WebKit puts the page back in
+        // the holder, wherever it is by then.
         subviews.forEach { $0.removeFromSuperview() }
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(webView)
-        WebKitInternals.setOffscreenScale(webView, inWindow: window != nil)
-        NSLayoutConstraint.activate([
-            webView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            webView.topAnchor.constraint(equalTo: topAnchor),
-            webView.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
+        (page as? PageHolder)?.reattach()
+        page.translatesAutoresizingMaskIntoConstraints = true
+        page.autoresizingMask = [.width, .height]
+        page.frame = bounds
+        addSubview(page)
+        if let webView, webView.superview === page || page === webView {
+            WebKitInternals.setOffscreenScale(webView, inWindow: window != nil)
+        }
     }
 
     /// After the current burst of layout changes settles, make sure our page is on screen.
     func verifySoon() {
         for delay in [0.0, 0.3] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, window != nil, let webView, webView.window == nil else { return }
-                claim()
+                guard let self, window != nil, let page else { return }
+                if page.window == nil { claim() } else if holdsPage { (page as? PageHolder)?.reattach() }
             }
         }
     }
@@ -251,12 +318,12 @@ final class WebViewContainer: NSView {
         super.viewDidMoveToWindow()
         if window != nil {
             claim()
-            if let webView, webView.superview === self { WebKitInternals.setOffscreenScale(webView, inWindow: true) }
+            if holdsPage, let webView, webView.window === window { WebKitInternals.setOffscreenScale(webView, inWindow: true) }
             verifySoon()
-        } else if let webView, webView.superview === self {
+        } else if let page, page.superview === self {
             // Leaving the screen while holding the page: let a holder that's still on screen take it.
             DispatchQueue.main.async {
-                NotificationCenter.default.post(name: Self.released, object: webView)
+                NotificationCenter.default.post(name: Self.released, object: page)
             }
         }
     }
@@ -276,7 +343,7 @@ final class WebViewContainer: NSView {
     override func cancelOperation(_ sender: Any?) {}
 
     @objc private func otherHolderLeft(_ note: Notification) {
-        guard window != nil, let released = note.object as? WKWebView, released === webView,
+        guard window != nil, let released = note.object as? NSView, released === page,
               released.window == nil else { return }
         claim()
     }

@@ -351,6 +351,23 @@ extension Tab {
     /// Sail's own button is refused. Safari uses WebKit's internal toggle for this; so does Sail when
     /// it's available (not public API, so it's looked up at run time and skipped if Apple removes it),
     /// with the page script as a fallback.
+    /// Ends video full screen the way Esc does: WebKit's full-screen window asks the page to
+    /// leave, and WebKit animates the page back into its holder. (`closeAllMediaPresentations`
+    /// takes WebKit's teardown path instead: the page didn't come back, and the browser window
+    /// could stay behind WebKit's empty full-screen Space.) False when not in full screen.
+    @discardableResult
+    func leaveVideoFullScreen() -> Bool {
+        guard let webView, webView.fullscreenState == .enteringFullscreen || webView.fullscreenState == .inFullscreen else {
+            return false
+        }
+        if let window = webView.window, !window.isBrowserWindow {
+            window.cancelOperation(nil)
+        } else {
+            webView.evaluateJavaScript("document.exitFullscreen && document.exitFullscreen()", in: nil, in: .defaultClient)
+        }
+        return true
+    }
+
     func pictureInPicture(_ enter: Bool) {
         guard let webView else { return }
         if let until = videoReturningUntil, until > .now { return }

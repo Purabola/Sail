@@ -17,6 +17,10 @@ import PDFKit
 //   SAIL_LOGIN_TEST=<port> popup sign-in round trip (other site → callback → BroadcastChannel) on a local server
 //   SAIL_DOWNLOAD_POLICY_TEST=1  only the download policy checks (which responses may become downloads;
 //                          Dev/DownloadPolicyProbes.swift; needs SAIL_STATE_DIR), then quit
+//   SAIL_FULLSCREEN_TEST=1 only the video full-screen checks (enter/exit loops, Esc, tab switch, ⌘W,
+//                          sleep, splits, a full-screen window; Dev/FullscreenProbes.swift), then quit.
+//                          Needs the window in front. SAIL_FULLSCREEN_VERBOSE=1 prints more;
+//                          SAIL_FULLSCREEN_YOUTUBE=<watch url> also YouTube's own button (network)
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
 //   SAIL_FRAME_COOKIES=<url,url…>  open each page in turn and list the cookies stored (names, never values)
@@ -63,6 +67,19 @@ extension Browser {
             Task { @MainActor in
                 var failures = 0
                 await runDownloadPolicySelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_FULLSCREEN_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runFullscreenSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }
@@ -1614,6 +1631,9 @@ extension Browser {
                       "focus sites from the Start Focus sheet are remembered (got \(next.blocklist), offered \(next.offeredSites))")
                 (settings.focusBlocklist, settings.focusOfferedSites) = saved
             }
+
+            // Video full screen (Dev/FullscreenProbes.swift).
+            await runFullscreenSelfTest(check)
 
             // Screen Time (Dev/ScreenTimeProbes.swift).
             await runScreenTimeSelfTest(check)

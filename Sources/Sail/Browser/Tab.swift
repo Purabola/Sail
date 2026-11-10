@@ -15,6 +15,9 @@ final class Tab: NSObject, Identifiable {
     var lastActive: Date
 
     private(set) var webView: WKWebView?
+    /// The view the web view lives in for as long as it lives (see PageHolder): the holders on
+    /// screen show this, never the web view directly.
+    @ObservationIgnored private(set) var pageHolder: PageHolder?
     var isAwake: Bool { webView != nil }
     var isLoading = false
     /// Showing a PDF in WebKit's viewer (Go to Page works then).
@@ -244,6 +247,9 @@ final class Tab: NSObject, Identifiable {
             installMediaWatcher(on: webView)
             installPasswordWatcher(on: webView)
         }
+        let holder = PageHolder(webView)
+        webView.holder = holder
+        pageHolder = holder
         self.webView = webView
         observe(webView)
     }
@@ -259,13 +265,35 @@ final class Tab: NSObject, Identifiable {
         // WebKit keeps a released page's process running for 10–20 s, so sound would carry on
         // after the tab is gone. Stop all media now, then close the page (as Safari does).
         webView.pauseAllMediaPlayback()
+        let holder = pageHolder
+        if webView.fullscreenState == .notInFullscreen {
+            Self.closePage(webView, holder: holder)
+        } else {
+            // In video full screen: leave it first (the way Esc does) and close the page once
+            // WebKit is out. Closing it in full screen took WebKit's teardown path, which left its
+            // empty full-screen Space over the window. The tab is asleep from now on either way.
+            leaveVideoFullScreen()
+            Task { @MainActor in
+                for _ in 0..<40 where webView.fullscreenState != .notInFullscreen {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                try? await Task.sleep(for: .milliseconds(100))  // WebKit finishes handing the page back
+                Self.closePage(webView, holder: holder)
+            }
+        }
+        pageHolder = nil
+        self.webView = nil
+        isLoading = false
+        isPDF = false
+    }
+
+    /// Stops a page for good: no picture in picture, then the page closed (WebKit's `_close`).
+    private static func closePage(_ webView: WKWebView, holder: PageHolder?) {
         webView.closeAllMediaPresentations()
         let close = Selector(("_close"))
         if webView.responds(to: close) { webView.perform(close) }
         webView.removeFromSuperview()
-        self.webView = nil
-        isLoading = false
-        isPDF = false
+        holder?.removeFromSuperview()
     }
 
     func load(_ url: URL) {
@@ -380,6 +408,8 @@ extension LoadError {
 /// Also remembers when you last clicked or typed in the page: only then may it start a download.
 final class SailWebView: WKWebView {
     weak var tab: Tab?
+    /// The tab's PageHolder (the tab keeps it).
+    weak var holder: PageHolder?
     /// Your last click or key press in this page, or Sail loading a page in it for you.
     var lastUserInput: Date?
 

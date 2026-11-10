@@ -101,6 +101,11 @@ final class Browser {
     @ObservationIgnored var usedCodes: Set<String> = []
     /// Tabs whose video Sail floated in picture-in-picture (put back when you return).
     @ObservationIgnored var autoPictureInPictureTabs: Set<UUID> = []
+    /// A tab or Space switch waiting for a video to leave full screen (afterLeavingVideoFullScreen).
+    @ObservationIgnored var switchAfterFullScreen: UUID?
+    @ObservationIgnored var switchAfterFullScreenOverride = false
+    /// Tabs closing once their video has left full screen (close).
+    @ObservationIgnored var closingAfterFullScreen: Set<UUID> = []
     /// Saved passwords (macOS Keychain). The self-test points it at a throwaway keychain file.
     @ObservationIgnored let passwords = PasswordStore(
         testKeychainPath: ProcessInfo.processInfo.environment["SAIL_TEST_KEYCHAIN"])
@@ -309,6 +314,11 @@ final class Browser {
     /// Every tab switch goes through here: the old tab starts its sleep countdown,
     /// the new one wakes, and extensions hear about it (chrome.tabs.onActivated).
     func activate(_ tab: Tab?) {
+        let showing = tab.map { tab in space.split(containing: tab).map { space.tabs(in: $0) } ?? [tab] } ?? []
+        if afterLeavingVideoFullScreen(keeping: showing, then: { [weak self, weak tab] in
+            guard let self, tab == nil || self.space.allTabs.contains(where: { $0 === tab }) else { return }
+            self.activate(tab)
+        }) { return }
         let previous = selectedTab
         if isFinding && tab !== previous { closeFind() }
         if isGoingToPage && tab !== previous { closeGoToPage() }
@@ -375,6 +385,23 @@ final class Browser {
     /// download), so it isn't offered by ⇧⌘T. Works for a tab in any Space.
     func close(_ tab: Tab, discard: Bool = false) {
         guard let space = spaces.first(where: { $0.allTabs.contains { $0 === tab } }) else { return }
+        // A video in full screen (⌘W in it): sound stops now, full screen ends the way Esc ends
+        // it, and the tab closes once WebKit has put the page back (2 s at most).
+        if let webView = tab.webView, webView.fullscreenState != .notInFullscreen, !closingAfterFullScreen.contains(tab.id) {
+            closingAfterFullScreen.insert(tab.id)
+            webView.pauseAllMediaPlayback()
+            tab.leaveVideoFullScreen()
+            Task { @MainActor [weak self, weak tab] in
+                for _ in 0..<40 where tab?.webView?.fullscreenState ?? .notInFullscreen != .notInFullscreen {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, let tab else { return }
+                self.close(tab, discard: discard)
+                self.closingAfterFullScreen.remove(tab.id)
+            }
+            return
+        }
         let isCurrentSpace = space === self.space
         let wasSelected = space.selectedTabID == tab.id
         let splitMates = space.split(containing: tab).map { space.tabs(in: $0).filter { $0 !== tab } } ?? []
@@ -445,6 +472,10 @@ final class Browser {
     }
 
     func switchSpace(to newSpace: Space) {
+        if afterLeavingVideoFullScreen(keeping: [], then: { [weak self, weak newSpace] in
+            guard let self, let newSpace, self.spaces.contains(where: { $0 === newSpace }) else { return }
+            self.switchSpace(to: newSpace)
+        }) { return }
         let previous = selectedTab
         if isFinding { closeFind() }
         if isGoingToPage { closeGoToPage() }
@@ -473,6 +504,43 @@ final class Browser {
             tab.pictureInPicture(true)
             autoPictureInPictureTabs.insert(tab.id)
         }
+    }
+
+    /// A tab or Space switch (from the keyboard or a menu) while a video on screen is full
+    /// screen: full screen ends first, and the switch happens once WebKit has put the page back
+    /// (or after 2 s). Switching at once left WebKit returning the page to a spot no longer on
+    /// screen: the page came back nowhere, and the window could stay behind WebKit's empty
+    /// full-screen Space. Returns false when no video on screen is full screen (switch now).
+    /// Only the latest switch asked for meanwhile happens.
+    func afterLeavingVideoFullScreen(keeping showing: [Tab], then: @escaping () -> Void) -> Bool {
+        guard !switchAfterFullScreenOverride else { return false }
+        let fullscreen = visibleTabs.filter { tab in
+            !showing.contains { $0 === tab } && tab.webView.map { $0.fullscreenState != .notInFullscreen } == true
+        }
+        guard !fullscreen.isEmpty else {
+            switchAfterFullScreen = nil  // this switch replaces one still waiting
+            return false
+        }
+        let token = UUID()
+        switchAfterFullScreen = token
+        for tab in fullscreen { tab.leaveVideoFullScreen() }
+        Task { @MainActor [weak self] in
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(50))
+                if fullscreen.allSatisfy({ $0.webView.map { $0.fullscreenState == .notInFullscreen } ?? true }) { break }
+            }
+            try? await Task.sleep(for: .milliseconds(100))  // WebKit finishes putting the page back
+            guard let self, self.switchAfterFullScreen == token else { return }
+            self.switchAfterFullScreen = nil
+            // Still full screen after 2 s: switch anyway (the holder puts the page back later).
+            for tab in fullscreen where tab.webView.map({ $0.fullscreenState != .notInFullscreen }) == true {
+                print("[fullscreen] \(tab.url?.host() ?? "a page") still full screen after 2 s; switching anyway")
+            }
+            self.switchAfterFullScreenOverride = true
+            defer { self.switchAfterFullScreenOverride = false }
+            then()
+        }
+        return true
     }
 
     /// The PiP window's "back to tab" button: show that tab (in its Space), with the video in place.

@@ -962,3 +962,63 @@ still does both. What was missing:
   (snapshots differ, no Back steps); page 1 then page 3 again; the bar closes on a tab switch;
   find hits and misses; a print to file has every page and its text; Export's bytes and file name;
   zoom on a file isn't remembered; a background-loaded PDF is full size when shown.
+
+## 52. Video full screen that always comes back
+
+- **Symptom**: YouTube full screen was "very inconsistent": sometimes the page went gray and
+  stayed gray until Sail was quit and reopened.
+- **How WebKit does it** (macOS 27): for element full screen it moves the WKWebView into its own
+  window (`WebCoreFullScreenWindow`, a Space of its own), leaves a placeholder where the web view
+  was, and saves *that spot's* layout constraints. Leaving, it puts the web view back in the
+  placeholder's place and re-activates the saved constraints.
+- **Causes, reproduced with a local `<video>` page in a test store:**
+  - The spot was Sail's `WebViewContainer`, a SwiftUI holder that comes and goes with the layout.
+    A tab switch during full screen made the container show the other tab (removing the
+    placeholder), so WebKit put the page back *nowhere*: no window, no superview. Since §34,
+    `claim()` refused to take a web view back while `fullscreenState` wasn't `.notInFullscreen`,
+    and nothing looked again when full screen ended: the gray holder background, for good.
+  - A layout change during full screen that replaced the container (sidebar hidden, the tab
+    joining or leaving a split) crashed Sail on the way out: WebKit re-activated constraints to
+    the freed container (`EXC_BAD_ACCESS` in `-[WKFullScreenWindowController
+    _continueExitingFullscreenAfterPostingNotificationAndExitImmediately:]`).
+  - ⌘W in full screen took the "other window" branch of `closeFrontmost()` and asked WebKit's
+    full-screen window to close itself, rather than closing the tab.
+- **Fix**:
+  - Each tab has a `PageHolder` (BrowserView.swift), a plain view made with its web view and kept
+    as long as it lives (`Tab.pageHolder`). Containers on screen show the holder, never the web
+    view itself, so WebKit's placeholder and saved constraints always belong to a live view that
+    moves with the tab. The page comes back wherever the tab is shown, and `claim()` no longer
+    needs the full-screen guard.
+  - The holder watches `fullscreenState`: when full screen ends it makes sure the web view is back
+    in it, pinned, with nothing left on top (WebKit's placeholder), in case WebKit didn't.
+    Containers check the same thing whenever they update.
+  - A tab or Space switch while a video on screen is full screen ends full screen first and
+    switches once WebKit has put the page back (2 s at most; only the latest switch asked for
+    meanwhile happens). Switching at once sent WebKit back to a spot no longer on screen. Full
+    screen is ended the way Esc ends it (`Tab.leaveVideoFullScreen`: `cancelOperation:` to
+    WebKit's window), not with `closeAllMediaPresentations`, which takes WebKit's teardown path:
+    the page didn't come back and the browser window stayed covered (occluded, so the page was
+    "hidden" and refused full screen again). Focus mode blocking a resting site that's full
+    screen uses the same exit. Auto picture in picture then floats a still-playing video as for
+    any switch.
+  - ⌘W in WebKit's full-screen window closes that tab (as in Safari). That window is closable,
+    so the old branch really closed WebKit's window out from under the page.
+  - Closing a tab in full screen (⌘W, its close button) stops its sound at once, leaves full
+    screen the Esc way, and closes the tab once WebKit is out (2 s at most). Putting one to sleep
+    any other way (Unload, archive, a class switch) makes the tab asleep at once but keeps the
+    page and its holder until WebKit is out, then closes it. Closing a page *in* full screen
+    (`closeAllMediaPresentations` + `_close`, as before) left WebKit's empty full-screen Space up
+    over the window. The hibernator never sleeps a page in full screen.
+- **Self-test** (`Dev/FullscreenProbes.swift`; alone with `SAIL_FULLSCREEN_TEST=1`, also in the
+  full self-test; needs a real window, which it floats above other apps while it runs): a player
+  `<div>` with a `<video>` goes full screen with the Fullscreen API, and after each case the page
+  must be in the browser window, in its holder, laid out at the holder's size, visible, painting
+  (animation frames), out of full screen, with no WebKit full-screen window left. Cases: in and
+  out 5 times; Esc; ⌃Tab during full screen (and full screen again after coming back); ⌘W (the
+  next tab and the ⇧⌘T-reopened one whole); sleep during full screen and wake; the sidebar and a
+  split changing meanwhile; in a split pane and the split ending meanwhile; inside a full-screen
+  browser window (page exit, then Esc), window still full screen after. `SAIL_FULLSCREEN_YOUTUBE=<watch
+  url>` adds YouTube itself (signed out, in a test store): in with its own button three times, out by
+  the button, Esc and a tab switch. The runs need nobody using the Mac and no screensaver: a
+  covered window makes the page "hidden", and WebKit then refuses full screen. `SAIL_FULLSCREEN_VERBOSE=1` prints what the page holder chain and
+  windows look like when a check fails.

@@ -46,7 +46,9 @@ final class Hibernator {
 
     private func sleepUnlessPlaying(_ tab: Tab) {
         Task { @MainActor in
-            guard let webView = tab.webView, await !isInUse(tab, webView) else { return }
+            // Never a page in video full screen (WebKit's window is showing it).
+            guard let webView = tab.webView, webView.fullscreenState == .notInFullscreen,
+                  await !isInUse(tab, webView) else { return }
             // It may have come on screen while we were checking.
             guard !browser.visibleTabs.contains(where: { $0 === tab }) else { return }
             tab.sleep()
