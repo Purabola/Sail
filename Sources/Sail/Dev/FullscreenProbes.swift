@@ -22,6 +22,30 @@ extension Browser {
         window?.makeKeyAndOrderFront(nil)
         defer { window?.level = level }
         let verbose = ProcessInfo.processInfo.environment["SAIL_FULLSCREEN_VERBOSE"] != nil
+        // Why the app stops, if it does (a window closing, AppKit terminating).
+        var watchers: [NSObjectProtocol] = []
+        if verbose {
+            let center = NotificationCenter.default
+            watchers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
+                let closing = note.object.map { String(describing: type(of: $0)) } ?? "?"
+                print("[fullscreen] window closing: \(closing); visible: \(NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" })")
+            })
+            watchers.append(center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+                // A Quit Apple Event says who sent it.
+                var sender = "not an Apple Event"
+                if let event = NSAppleEventManager.shared().currentAppleEvent {
+                    let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value ?? 0
+                    let app = NSRunningApplication(processIdentifier: pid)
+                    sender = "Apple Event from pid \(pid) \(app?.bundleIdentifier ?? "?") \(app?.executableURL?.path ?? "")"
+                }
+                print("[fullscreen] app terminating (\(sender)):\n" + Thread.callStackSymbols.prefix(12).joined(separator: "\n"))
+                fflush(stdout)
+            })
+            atexit { print("[fullscreen] process exiting"); fflush(stdout) }
+            NSAppleEventManager.shared().setEventHandler(QuitLogger.shared, andSelector: #selector(QuitLogger.quit(_:reply:)),
+                                                         forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
+        }
+        defer { watchers.forEach(NotificationCenter.default.removeObserver) }
 
         func open(_ name: String) async -> Tab {
             let tab = self.open(URL(string: page.absoluteString + "?\(name)")!)
@@ -182,6 +206,9 @@ extension Browser {
             }
             try? await Task.sleep(for: .seconds(1))
             let windowFull = window.styleMask.contains(.fullScreen)
+            if !windowFull, verbose {
+                print("[fullscreen] window didn't go full screen: app active \(NSApp.isActive), key \(window.isKeyWindow), main \(window.isMainWindow), level \(window.level.rawValue), behavior \(window.collectionBehavior.rawValue), occlusion visible \(window.occlusionState.contains(.visible)), sheet \(window.attachedSheet != nil)")
+            }
             var rounds = 0
             var problem: String?
             for _ in 1...2 {
@@ -421,4 +448,25 @@ enum FullscreenTestPage {
     window.__enter = () => { window.__enterResult = 'pending'; document.getElementById('player').requestFullscreen().then(() => window.__enterResult = 'ok', e => window.__enterResult = 'refused:' + e.name); };
     </script></body></html>
     """
+}
+
+/// Development: who sends Sail a Quit Apple Event during the full-screen test (the test app was
+/// quit from outside several times). Logs the sender, then quits as usual.
+final class QuitLogger: NSObject {
+    static let shared = QuitLogger()
+    @objc func quit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value ?? 0
+        let app = NSRunningApplication(processIdentifier: pid)
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/ps")
+        task.arguments = ["-o", "pid=,ppid=,command=", "-p", String(pid)]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        try? task.run()
+        task.waitUntilExit()
+        let line = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        print("[fullscreen] Quit Apple Event from pid \(pid) \(app?.bundleIdentifier ?? "?"): \(line)")
+        fflush(stdout)
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+    }
 }
