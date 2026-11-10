@@ -231,6 +231,7 @@ final class Browser {
         currentSpaceID = state.currentSpaceID
         extensions = ExtensionManager(folder: store.directory.appendingPathComponent("Extensions", isDirectory: true))
         extensions.attach(to: self)
+        SiteNotifications.install(for: self)  // website notifications, before any web view exists
         restore(state)
         // Before restoring the focus: one that ended while Sail was closed gets its summary.
         screenTime = ScreenTimeTracker(browser: self, log: isBenchmark ? ScreenTimeLog() : store.loadScreenTime())

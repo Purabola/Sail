@@ -23,6 +23,8 @@ import PDFKit
 //                          SAIL_FULLSCREEN_YOUTUBE=<watch url> also YouTube's own button (network)
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
+//   SAIL_NOTIFICATIONS_TEST=1  only the website notifications checks (permission sheet, delivery to a stand-in
+//                          for Notification Center, clicks, Settings; Dev/NotificationProbes.swift), then quit
 //   SAIL_FRAME_COOKIES=<url,url…>  open each page in turn and list the cookies stored (names, never values)
 //   SAIL_PORTAL_TEST=1       how far school-portal.example's Schoology sign-in popup gets (no credentials entered)
 //   SAIL_HTTP_TEST=<url>   a plain-http page loads (App Transport Security)
@@ -92,6 +94,18 @@ extension Browser {
             Task { @MainActor in
                 var failures = 0
                 await runEmbedSignInSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_NOTIFICATIONS_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runNotificationSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }
@@ -1640,6 +1654,7 @@ extension Browser {
             await runUploadSelfTest(check)
             await runDownloadSelfTest(check)
             await runDownloadPolicySelfTest(check)
+            await runNotificationSelfTest(check)
             await runEmbedSignInSelfTest(check)
             await runFileSelfTest(check)
             await runPlannerSelfTest(check)

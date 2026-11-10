@@ -264,6 +264,9 @@ final class Space: Identifiable {
         if profile.preventsCrossSiteTracking == false {
             config.userContentController.addUserScript(Self.storageAccessScript)
         }
+        // Website notifications: this configuration's own process pool gets Sail's provider.
+        SiteNotifications.shared?.attach(to: config)
+        config.userContentController.addUserScript(SiteNotifications.permissionsQueryScript)
         return config
     }
 }
