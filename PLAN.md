@@ -935,6 +935,14 @@ still does both. What was missing:
 - *A PDF loaded in a background tab* (two dropped at once, the first one) was laid out as a
   sliver and stayed that way. Resizing, zooming or jumping didn't fix it; only a reload did. So a
   PDF that finishes loading outside the window is reloaded once when it joins the window.
+- *The viewer's download button* did nothing. WebKit's PDF button bar (`WKPDFHUDView`: zoom,
+  Open in Preview, download) passes the file's bytes to the UI delegate's
+  `_webView:saveDataToFile:suggestedFilename:mimeType:originatingURL:` and leaves saving to the
+  app, as Safari does. Sail had no such method. Now it saves the PDF into Downloads under a free
+  name (through a .crdownload, as with any download) and lists it in Downloads. If the save fails,
+  a toast says so.
+- *⌘+ on a PDF* sometimes did nothing: WebKit can report 100% as 0.9999999999999999, and the
+  0.001 margin stepped "up" to 1.0. The margin is now 0.01 (the steps are at least 0.05 apart).
 - *Find* and *Print* needed no change: `WKWebView.find` searches the PDF's text, and WebKit's print
   operation prints every page.
 - *Not possible:* showing the page you're on. WebKit doesn't expose it.
@@ -943,4 +951,6 @@ still does both. What was missing:
   shows the toast; the bar opens with the page count; page 9 and page 0 are refused; a jump lands
   (snapshots differ, no Back steps); page 1 then page 3 again; the bar closes on a tab switch;
   find hits and misses; a print to file has every page and its text; Export's bytes and file name;
-  zoom on a file isn't remembered; a background-loaded PDF is full size when shown.
+  zoom on a file isn't remembered; a background-loaded PDF is full size when shown; the download
+  hook saves the original bytes into the test store's Downloads under the file's name; and when
+  the button bar is there (not always in a test launch), pressing its download action does too.

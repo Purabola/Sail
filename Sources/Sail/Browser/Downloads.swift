@@ -101,6 +101,29 @@ final class Downloads: NSObject, WKDownloadDelegate {
         save()
     }
 
+    /// A file a page hands over whole (the PDF viewer's download button): written to the folder
+    /// under a free name, through a .crdownload like any download, and listed as finished.
+    @discardableResult
+    func save(_ data: Data, suggestedFilename: String, from urls: [URL?]) -> URL? {
+        let destination = uniqueURL(in: folder, for: Self.fitting(suggestedFilename))
+        let partial = destination.appendingPathExtension(Self.partialExtension)
+        guard (try? data.write(to: partial, options: .atomic)) != nil else { return nil }
+        let final = Self.uniqueURL(in: folder, for: destination.lastPathComponent, taken: [], ownPartial: partial.path)
+        guard (try? FileManager.default.moveItem(at: partial, to: final)) != nil else {
+            try? FileManager.default.removeItem(at: partial)
+            return nil
+        }
+        Self.noteWhereFrom(final, urls)
+        let item = Item(filename: final.lastPathComponent)
+        item.destination = final
+        item.state = .finished
+        item.progress = 1
+        items.insert(item, at: 0)
+        isShowingList = true
+        save()
+        return final
+    }
+
     func reveal(_ item: Item) {
         guard let url = item.destination else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
