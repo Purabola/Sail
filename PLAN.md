@@ -1030,5 +1030,8 @@ still does both. What was missing:
   browser window (page exit, then Esc), window still full screen after. `SAIL_FULLSCREEN_YOUTUBE=<watch
   url>` adds YouTube itself (signed out, in a test store): in with its own button three times, out by
   the button, Esc and a tab switch. The runs need nobody using the Mac and no screensaver: a
-  covered window makes the page "hidden", and WebKit then refuses full screen. `SAIL_FULLSCREEN_VERBOSE=1` prints what the page holder chain and
+  covered window makes the page "hidden", and WebKit then refuses full screen. The owner's
+  Vorssaint app (`com.vorssaint.utils`) sends a test copy of Sail a Quit Apple Event partway
+  through some runs (the test then stops with no summary). With SAIL_FULLSCREEN_VERBOSE=1 the
+  test logs who sent a quit, and why the window didn't take full screen when it doesn't. `SAIL_FULLSCREEN_VERBOSE=1` prints what the page holder chain and
   windows look like when a check fails.
