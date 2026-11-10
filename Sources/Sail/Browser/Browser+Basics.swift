@@ -26,7 +26,9 @@ extension Browser {
 
     /// ⌘+ / ⌘− step through the levels; ⌘0 (`step` 0) resets to 100%.
     func zoom(step: Int) {
-        guard let tab = selectedTab, let webView = tab.webView, let site = ContentBlocker.siteKey(tab.url) else { return }
+        guard let tab = selectedTab, let webView = tab.webView else { return }
+        // A local file (a PDF, say) has no site to remember a level for, but still zooms.
+        let site = ContentBlocker.siteKey(tab.url)
         let current = webView.pageZoom
         let next: Double
         if step == 0 {
@@ -37,6 +39,7 @@ extension Browser {
             next = Self.zoomSteps.last { $0 < current - 0.001 } ?? Self.zoomSteps.first!
         }
         webView.pageZoom = next
+        guard let site else { return }
         settings.zoomLevels[site] = next == 1 ? nil : next
         markDirty()
     }
@@ -51,6 +54,7 @@ extension Browser {
 
     func showFind() {
         guard selectedTab?.webView != nil else { return }
+        if isGoingToPage { closeGoToPage() }
         isFinding = true
         findFocusRequest += 1
     }
@@ -85,7 +89,7 @@ extension Browser {
             for delay in [30, 120, 250, 400, 600, 800] {
                 try? await Task.sleep(for: .milliseconds(delay))
                 // One of Sail's own text boxes is open: leave focus with it.
-                if commandBar != nil || renamingID != nil || isFinding || focusSetup != nil || focusChallenge != nil
+                if commandBar != nil || renamingID != nil || isFinding || isGoingToPage || focusSetup != nil || focusChallenge != nil
                 // A resting site's page stays without the keyboard (Space would play its video).
                 if selectedTab?.focusBlockedURL != nil { return }
                 guard let webView = selectedTab?.webView, let window = webView.window else { continue }
@@ -97,8 +101,6 @@ extension Browser {
             }
         }
     }
-
-    // MARK: Print
 
     // MARK: Default browser
 
@@ -210,6 +212,7 @@ extension Browser {
     /// File → Export as PDF…: the page as a paginated PDF, like the print sheet's "Save as PDF".
     func exportPDF() {
         guard let tab = selectedTab, let webView = tab.webView, let window = webView.window else { return }
+        if tab.isPDF { return exportOriginalPDF(of: tab, webView: webView, window: window) }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = Self.fileName(for: tab) + ".pdf"

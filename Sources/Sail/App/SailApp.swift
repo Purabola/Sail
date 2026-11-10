@@ -104,6 +104,7 @@ struct SailApp: App {
                 MenuButton(.find, browser) { if !browser.focusOverlayOpen { browser.showFind() } }
                 MenuButton(.findNext, browser) { browser.find() }
                 MenuButton(.findPrevious, browser) { browser.find(backwards: true) }
+                MenuButton(.goToPage, browser) { if !browser.focusOverlayOpen { browser.showGoToPage() } }
             }
             CommandGroup(replacing: .printItem) {
                 MenuButton(.exportPDF, browser) { browser.exportPDF() }

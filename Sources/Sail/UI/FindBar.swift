@@ -33,6 +33,51 @@ struct FindBar: View {
     }
 }
 
+/// ⌥⌘G bar in a PDF, where the find bar goes: type a page, Enter jumps to it, Escape closes.
+struct PageBar: View {
+    @Environment(Browser.self) private var browser
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc.text").foregroundStyle(.secondary)
+            Text("Page").foregroundStyle(.secondary)
+            TextField(browser.pdfPageCount.map { "1–\($0)" } ?? "", text: Bindable(browser).pageText)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.center)
+                .frame(width: 54)
+                .padding(.vertical, 2)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                .focused($focused)
+                .onSubmit { go() }
+                .onChange(of: browser.pageText) { _, text in
+                    let digits = text.filter(\.isNumber)
+                    if digits != text { browser.pageText = digits }
+                    browser.pageInvalid = false
+                }
+                .onExitCommand { browser.closeGoToPage() }
+            if let count = browser.pdfPageCount {
+                Text("of \(count)").foregroundStyle(.secondary).monospacedDigit()
+            }
+            if browser.pageInvalid {
+                Text("No such page").font(.caption).foregroundStyle(.red)
+            }
+            IconButton(symbol: "arrow.right", help: "Go (Return)") { go() }
+            IconButton(symbol: "xmark", help: "Close (Esc)") { browser.closeGoToPage() }
+        }
+        .padding(.leading, 10)
+        .padding(.vertical, 2)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.primary.opacity(0.1)))
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+        .padding(14)
+        .focusOnAppear($focused)
+        .onChange(of: browser.pageFocusRequest) { _, _ in focused = true }
+    }
+
+    private func go() { browser.goToTypedPage() }
+}
+
 /// Bottom-of-sidebar button that appears once something downloads, with the list in a popover.
 struct DownloadsButton: View {
     @Environment(Browser.self) private var browser

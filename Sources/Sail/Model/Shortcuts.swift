@@ -5,7 +5,7 @@ import AppKit
 /// value is what's saved, so don't rename a case.
 enum ShortcutID: String, CaseIterable {
     case newTab, openLocation, reopenClosedTab, closeTab, exportPDF, print, importArc, importPasswords
-    case copyURL, find, findNext, findPrevious
+    case copyURL, find, findNext, findPrevious, goToPage
     case zoomIn, zoomOut, actualSize, toggleDarkMode, webInspector
     case pinTab, renameTab, newFolder, addSplit, removeFromSplit, switchSplitLayout, nextTab, previousTab
     case back, forward, reload, toggleSidebar
@@ -28,6 +28,7 @@ enum ShortcutID: String, CaseIterable {
         case .find: "Find…"
         case .findNext: "Find Next"
         case .findPrevious: "Find Previous"
+        case .goToPage: "Go to Page…"
         case .zoomIn: "Zoom In"
         case .zoomOut: "Zoom Out"
         case .actualSize: "Actual Size"
@@ -63,7 +64,7 @@ enum ShortcutID: String, CaseIterable {
     var group: String {
         switch self {
         case .newTab, .openLocation, .reopenClosedTab, .closeTab, .exportPDF, .print, .importArc, .importPasswords: "File"
-        case .copyURL, .find, .findNext, .findPrevious: "Edit"
+        case .copyURL, .find, .findNext, .findPrevious, .goToPage: "Edit"
         case .zoomIn, .zoomOut, .actualSize, .toggleDarkMode, .webInspector: "View"
         case .pinTab, .renameTab, .newFolder, .addSplit, .removeFromSplit, .switchSplitLayout, .nextTab, .previousTab: "Tabs"
         case .back, .forward, .reload, .toggleSidebar: "Navigate"
@@ -86,6 +87,7 @@ enum ShortcutID: String, CaseIterable {
         case .find: ShortcutBinding("f")
         case .findNext: ShortcutBinding("g")
         case .findPrevious: ShortcutBinding("g", [.command, .shift])
+        case .goToPage: ShortcutBinding("g", [.command, .option])  // as in Preview
         // ⌘= is what you press for ⌘+ on most keyboards (no Shift needed).
         case .zoomIn: ShortcutBinding("=")
         case .zoomOut: ShortcutBinding("-")

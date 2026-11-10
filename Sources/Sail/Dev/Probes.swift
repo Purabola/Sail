@@ -34,6 +34,8 @@ import PDFKit
 //   SAIL_FOCUS_TEST=1      only the focus part of the self-test (quicker), then quit
 //   SAIL_FILES_TEST=1      only the local files checks (address bar paths, drops, Finder's open event;
 //                          SAIL_FILES_ICLOUD=<file>: also a file iCloud moved off the Mac)
+//   SAIL_PDF_TEST=1        only the PDF checks (Go to Page, find, print, Export as PDF, zoom; also run
+//                          by SAIL_FILES_TEST and the full self-test)
 //   SAIL_FILES_LAUNCHED=<name> after a launch with a file (`open -n -a build/Sail.app --env … file`):
 //                          check a tab shows a file of that name, then quit
 //                          title would open (read-only: Spotlight and the Drive id attribute), then quit
@@ -83,6 +85,42 @@ extension Browser {
         }
         if let directory = env["SAIL_RENDER_FOCUS"] {
             runFocusRender(into: directory)
+        }
+        if env["SAIL_PDF_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runPDFSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_FILES_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runFileSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if let name = env["SAIL_FILES_LAUNCHED"] {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                let tab = space.allTabs.first { $0.url?.lastPathComponent == name }
+                let ok = tab != nil && selectedTab === tab && tab?.webView?.url?.lastPathComponent == name
+                print("[selftest] \(ok ? "PASS" : "FAIL") launched from Finder with \(name): it's the selected tab")
+                fflush(stdout)
+                exit(ok ? 0 : 1)
+            }
         }
         if env["SAIL_CLASSES_TEST"] != nil || env["SAIL_CLASSES_RELAUNCH"] != nil {
             Task { @MainActor in

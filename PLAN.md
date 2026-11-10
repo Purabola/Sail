@@ -932,3 +932,33 @@ period changes the section switches by itself.
 - **Fix**: `Profile.setPreventsCrossSiteTracking` also sets the accept policy (private `_setCookieAcceptPolicy:`): Always when the setting is off, the WebKit default when it's on. Like the other two switches, it applies to every profile at launch and when the setting changes.
 
 Self-test adds (`Dev/EmbedSignInProbes.swift`, alone with `SAIL_EMBED_SIGNIN_TEST=1`): a frame on localhost inside a 127.0.0.1 page signs in through a 127.0.0.1 "identity provider" and back. Under WebKit's default policy the callback finds no cookie (the failure); with Sail's setting it's signed in. `SAIL_FRAME_COOKIES=<url,…>` lists the cookies a test store holds after each page (names and attributes, never values).
+
+## 51. PDF tools
+WebKit's own viewer shows PDFs (local files and links). It already did find and printing, and
+still does both. What was missing:
+- *Go to Page* (Edit › Go to Page…, ⌥⌘G as in Preview, or "Go to Page" in ⌘T on a PDF tab): a
+  bar where the find bar goes, "Page [  ] of N". Enter jumps, Escape closes, a page past the end
+  says "No such page". It jumps by replacing the URL's fragment with `#page=N`, which the viewer
+  follows within the page. `location.replace` adds no Back steps, and replacing it with `#` first
+  makes the same page work again after you scroll away. The tab's URL keeps `#page=N`, so a
+  restored tab opens at that page. Outside a PDF the shortcut only shows a toast.
+- *Page count:* read from the file for a local PDF. A web PDF is fetched again with the tab's
+  cookies, so a signed-in site's file works too. If it can't be read, the bar shows no count and
+  takes any page.
+- *Recognising a PDF:* WebKit's `_isDisplayingPDF`, checked at commit and finish, falling back to
+  the main frame's response type. `Tab.isPDF`.
+- *Export as PDF…* on a PDF tab saves the original file under its own name, not a re-print.
+- *Zoom* (⌘+ / ⌘−) works on local files. It used to do nothing, because the level is remembered
+  per site and a file has no site. Now it zooms and nothing is remembered.
+- *A PDF loaded in a background tab* (two dropped at once, the first one) was laid out as a
+  sliver and stayed that way. Resizing, zooming or jumping didn't fix it; only a reload did. So a
+  PDF that finishes loading outside the window is reloaded once when it joins the window.
+- *Find* and *Print* needed no change: `WKWebView.find` searches the PDF's text, and WebKit's print
+  operation prints every page.
+- *Not possible:* showing the page you're on. WebKit doesn't expose it.
+- *Testing.* `SAIL_PDF_TEST=1` runs these checks alone. They're also part of `SAIL_FILES_TEST` and
+  the full self-test. They cover: a web page isn't a PDF and a PDF is; Go to Page in a page only
+  shows the toast; the bar opens with the page count; page 9 and page 0 are refused; a jump lands
+  (snapshots differ, no Back steps); page 1 then page 3 again; the bar closes on a tab switch;
+  find hits and misses; a print to file has every page and its text; Export's bytes and file name;
+  zoom on a file isn't remembered; a background-loaded PDF is full size when shown.

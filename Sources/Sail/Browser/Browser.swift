@@ -137,6 +137,13 @@ final class Browser {
     var findFoundMatch = true
     /// Bumped by ⌘F so an already-open find bar takes focus again.
     var findFocusRequest = 0
+    /// Go to Page (⌥⌘G) in a PDF: the typed page and the PDF's page count once it's known.
+    var isGoingToPage = false
+    var pageText = ""
+    var pdfPageCount: Int?
+    var pageFocusRequest = 0
+    /// The typed number isn't a page of this PDF.
+    var pageInvalid = false
     @ObservationIgnored var histories: [UUID: History] = [:]
     @ObservationIgnored var historyCache: (query: String, profile: UUID, results: [History.Entry])?
     /// Sidebar shown temporarily because the mouse touched the left edge while it's hidden.
@@ -278,7 +285,7 @@ final class Browser {
     /// Tabs on screen right now: the selected tab, or every pane of its split. These never sleep.
     /// False while one of Sail's own text fields is in use, so a page doesn't steal its focus.
     var pageMayTakeFocus: Bool {
-        commandBar == nil && renamingID == nil && !isFinding && focusSetup == nil && focusChallenge == nil
+        commandBar == nil && renamingID == nil && !isFinding && !isGoingToPage && focusSetup == nil && focusChallenge == nil
     }
 
     var visibleTabs: [Tab] {
@@ -304,6 +311,7 @@ final class Browser {
     func activate(_ tab: Tab?) {
         let previous = selectedTab
         if isFinding && tab !== previous { closeFind() }
+        if isGoingToPage && tab !== previous { closeGoToPage() }
         if settings.autoPictureInPicture, let previous, tab !== previous,
            !(tab.map { space.split(containing: $0)?.tabIDs.contains(previous.id) ?? false } ?? false) {
             floatPlayingVideos([previous])
@@ -439,6 +447,7 @@ final class Browser {
     func switchSpace(to newSpace: Space) {
         let previous = selectedTab
         if isFinding { closeFind() }
+        if isGoingToPage { closeGoToPage() }
         if settings.autoPictureInPicture { floatPlayingVideos(visibleTabs) }  // leaving them behind
         visibleTabs.forEach { $0.lastActive = .now; $0.lastShown = .now }
         // Which way the tab list slides: toward the new Space's position in the Space bar.

@@ -24,6 +24,10 @@ struct BrowserView: View {
                     if browser.isFinding { FindBar().transition(.opacity.combined(with: .move(edge: .top))) }
                 }
                 .animation(.easeOut(duration: 0.15), value: browser.isFinding)
+                .overlay(alignment: .topTrailing) {
+                    if browser.isGoingToPage { PageBar().transition(.opacity.combined(with: .move(edge: .top))) }
+                }
+                .animation(.easeOut(duration: 0.15), value: browser.isGoingToPage)
                 .overlay { SplitDropZones() }
                 .overlay(alignment: .top) { SavePasswordBar() }
                 .overlay(alignment: .bottomLeading) { LinkPreview() }

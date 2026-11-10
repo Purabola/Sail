@@ -242,6 +242,9 @@ extension Browser {
                 action("Picture in Picture", "pip.enter") { tab.pictureInPicture(true) },
                 action("Duplicate Tab", "square.on.square") { [unowned self] in duplicate(tab) },
             ]
+            if tab.isPDF {
+                list.append(action("Go to Page", "doc.text.magnifyingglass") { [unowned self] in showGoToPage() })
+            }
             if homeSpace(of: tab)?.schoolClass(of: tab) == nil {
                 list.append(action(tab.isPinned ? "Unpin Tab" : "Pin Tab", "pin") { [unowned self] in togglePin(tab) })
             }
