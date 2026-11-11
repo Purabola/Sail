@@ -501,9 +501,10 @@ final class Browser {
 
     /// Auto picture-in-picture (Settings): playing videos you stop seeing float in a small window,
     /// whether you switch tab, Space or app. Not for a video that's full screen (it stays put).
-    func floatPlayingVideos(_ tabs: [Tab]) {
+    func floatPlayingVideos(_ tabs: [Tab], playing: Set<UUID>? = nil) {
         // Not a resting site's video: picture in picture would be a way around the block.
-        for tab in tabs where tab.isPlayingVideo && tab.focusBlockedURL == nil
+        // `playing`: the tabs that were playing a moment ago (a hidden page can stop reporting it).
+        for tab in tabs where (playing?.contains(tab.id) ?? tab.isPlayingVideo) && tab.focusBlockedURL == nil
             && tab.webView?.fullscreenState == .notInFullscreen {
             tab.pictureInPicture(true)
             autoPictureInPictureTabs.insert(tab.id)
@@ -582,9 +583,9 @@ final class Browser {
     @ObservationIgnored var testActsInactive = false
     private var appIsActive: Bool { NSApp.isActive && !testActsInactive }
 
-    private func floatIfWindowHidden() {
+    private func floatIfWindowHidden(playing: Set<UUID>? = nil) {
         guard settings.autoPictureInPicture, !appIsActive, !browserWindowShowing else { return }
-        floatPlayingVideos(visibleTabs)
+        floatPlayingVideos(visibleTabs, playing: playing)
     }
 
     private func returnFloatedVideos() {
@@ -608,7 +609,11 @@ final class Browser {
                 if self.browserWindowShowing {
                     self.returnFloatedVideos()
                 } else {
-                    self.floatIfWindowHidden()
+                    // Occlusion flickers while windows move (and while another app's window comes
+                    // forward): float only if the window is still hidden a moment later, so a
+                    // flicker doesn't flip picture in picture on and off (PLAN.md 56).
+                    let playing = Set(self.visibleTabs.filter(\.isPlayingVideo).map(\.id))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.floatIfWindowHidden(playing: playing) }
                 }
             }
         }

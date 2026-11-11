@@ -261,6 +261,7 @@ final class Space: Identifiable {
         config.preferences.isElementFullscreenEnabled = true
         // Also off by default in WKWebView (Safari turns it on): picture-in-picture for videos.
         WebKitInternals.set(config.preferences, "_setAllowsPictureInPictureMediaPlayback:", true)
+        PiPGuard.install()  // WebKit's picture-in-picture exit can't crash Sail (PLAN.md 56)
         // Live Text on paused videos stays on: turning WebKit's TextRecognitionInVideosEnabled
         // off made it end the page's process as soon as a video paused (the page still sends
         // the analysis message). The black full screen it caused is repaired in PageHolder.

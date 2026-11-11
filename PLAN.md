@@ -1127,3 +1127,36 @@ change of the browser window). It comes back into the page when the window shows
 comes back in front. Tab and Space switches inside Sail still float as before. Self-test:
 `SAIL_PIP_FOCUS_TEST` (another app in front with the window visible: stays; minimized: floats;
 restored: back).
+
+## 56. Picture in picture crashing Sail
+
+**Status: fixed (2026-11-10).** Sail aborted (Sail-2026-11-10-211952.ips: an uncaught
+`NSInternalInconsistencyException`, "dismissViewController:: Error: maybe this view controller
+was not presented?") inside `-[WebVideoPresentationInterfaceMacObjC exitPIP]`, called by WebKit
+when the page's process tells it to leave picture in picture. The fullscreen log just before
+shows Sail toggling the YouTube tab's PiP on, off and on within 330 ms (app switches through
+Vorssaint and 1.1.1.1 at 21:19:24, before section 55's change), then off again at 21:19:41;
+the page's next exit came 8 s later. WebKit's `exitPIP` dismisses its video view whenever its
+own PiP state says "entered" (2), even when that view is no longer presented by the PiP view
+controller, and AppKit's assertion throws.
+
+Fixes:
+- **One PiP change at a time** (`Tab.pictureInPicture`): after Sail turns PiP on or off, a new
+  request waits until that change has finished (1 s, plus up to 1 s more for WebKit to reach
+  it), and only the latest request asked for meanwhile happens. On/off/on in 400 ms is just "on".
+- **Exit guard** (`Browser/PiPGuard.swift`): `exitPIP` is wrapped. When the state says entered but
+  the video view isn't presented by the PiP view controller (the crash's case), it marks the PiP
+  as closing and calls WebKit's own `pipDidClose:` instead of dismissing (the page gets its
+  video back inline). All other exits go to WebKit unchanged. If the class, method or ivars
+  change in a later WebKit, the guard isn't installed.
+- Auto PiP on a window occlusion change waits 0.3 s and floats only if the window is still
+  hidden (occlusion flickers while windows move); the videos that were playing when it was
+  hidden are the ones that float (a hidden page can stop reporting playback).
+- The hibernator never sleeps a tab whose video is in PiP.
+
+Self-test `SAIL_PIP_CRASH_TEST` (~30 s, needs the network for MDN's sample video): rapid
+on/off/on/off/on settles on "on" with WebKit's PiP whole; the crash's half-open PiP (WebKit's
+video-view controller swapped for one the PiP never presented) followed by the page leaving
+PiP while its tab is hidden, which the guard catches (with `SAIL_PIP_NO_GUARD=1` the same run
+aborts with the owner's exception in `exitPIP`); and closing, sleeping and navigating a tab
+whose video is in PiP.
