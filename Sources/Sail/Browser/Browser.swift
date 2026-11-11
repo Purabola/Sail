@@ -253,6 +253,7 @@ final class Browser {
             if let backup = self?.store.unreadableBackup { Self.reportUnreadableState(backup) }
         }
         blocker.onChange = { [unowned self] in
+            FullscreenDiagnostics.shared.noteNearFullscreen("[sail] content blocker rules changed; re-applying to every tab")
             blockerRevision += 1
             for tab in allTabs {
                 if let webView = tab.webView {
@@ -263,6 +264,7 @@ final class Browser {
         blocker.start()
 
         watchAppSwitches()
+        if !isBenchmark { FullscreenDiagnostics.shared.start(browser: self) }
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -314,6 +316,7 @@ final class Browser {
     /// Every tab switch goes through here: the old tab starts its sleep countdown,
     /// the new one wakes, and extensions hear about it (chrome.tabs.onActivated).
     func activate(_ tab: Tab?) {
+        FullscreenDiagnostics.shared.noteNearFullscreen("[sail] activate \(tab.map { FullscreenDiagnostics.host($0) } ?? "no tab") (was \(selectedTab.map { FullscreenDiagnostics.host($0) } ?? "none"))")
         let showing = tab.map { tab in space.split(containing: tab).map { space.tabs(in: $0) } ?? [tab] } ?? []
         if afterLeavingVideoFullScreen(keeping: showing, then: { [weak self, weak tab] in
             guard let self, tab == nil || self.space.allTabs.contains(where: { $0 === tab }) else { return }
@@ -472,6 +475,7 @@ final class Browser {
     }
 
     func switchSpace(to newSpace: Space) {
+        FullscreenDiagnostics.shared.noteNearFullscreen("[sail] switch Space to \(newSpace.name)")
         if afterLeavingVideoFullScreen(keeping: [], then: { [weak self, weak newSpace] in
             guard let self, let newSpace, self.spaces.contains(where: { $0 === newSpace }) else { return }
             self.switchSpace(to: newSpace)

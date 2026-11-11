@@ -157,6 +157,7 @@ final class Tab: NSObject, Identifiable {
 
     func wake() {
         guard webView == nil else { return }
+        FullscreenDiagnostics.shared.noteNearFullscreen("[sail] tab waking: \(FullscreenDiagnostics.host(self))")
         makeWebView(configuration: makeConfiguration())
         if let savedState {
             if let url, url.isFileURL, Browser.isEvicted(url) {
@@ -252,11 +253,13 @@ final class Tab: NSObject, Identifiable {
         pageHolder = holder
         self.webView = webView
         observe(webView)
+        FullscreenDiagnostics.shared.watch(webView, tab: self)
     }
 
     /// Frees the page process. Keeps everything needed to come back to the same spot.
     func sleep() {
         guard let webView else { return }
+        FullscreenDiagnostics.shared.noteNearFullscreen("[sail] tab going to sleep: \(FullscreenDiagnostics.host(self)) (\(FullscreenDiagnostics.describe(webView)))")
         savedState = Self.history(webView) ?? savedState  // savedState: history waiting for iCloud
         removeMediaWatcher(from: webView)
         removePasswordWatcher(from: webView)

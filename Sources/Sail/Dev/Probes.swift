@@ -21,6 +21,9 @@ import PDFKit
 //                          sleep, splits, a full-screen window; Dev/FullscreenProbes.swift), then quit.
 //                          Needs the window in front. SAIL_FULLSCREEN_VERBOSE=1 prints more;
 //                          SAIL_FULLSCREEN_YOUTUBE=<watch url> also YouTube's own button (network)
+//   SAIL_FULLSCREEN_EXPERIMENT=1  what each suspect does to a video in full screen (app switch, picture in
+//                          picture, GPU or page process killed; Dev/FullscreenBlackProbes.swift), printed, then quit.
+//                          SAIL_FSX_HOLD=<s>: only enter, press ⌃⌥⌘M (Mark Full-Screen Problem), hold, leave
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
 //   SAIL_FRAME_COOKIES=<url,url…>  open each page in turn and list the cookies stored (names, never values)
@@ -86,6 +89,14 @@ extension Browser {
                 print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
                 fflush(stdout)
                 exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_FULLSCREEN_EXPERIMENT"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                await runFullscreenExperiment()
+                fflush(stdout)
+                exit(0)
             }
         }
         if env["SAIL_EMBED_SIGNIN_TEST"] != nil {

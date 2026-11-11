@@ -230,6 +230,30 @@ extension Browser {
                   "video full screen inside a full-screen window: twice (page exit, Esc), window stays full screen, page whole after leaving it too (window \(windowFull), \(rounds)/2 \(problem ?? ""), still \(stillFull), after \(afterWindow ?? "ok"))")
         }
 
+        // 9. The page's process ending during full screen (a crash, or macOS ending it for
+        // memory, which shows as a black page): WebKit ends full screen, no full-screen window is
+        // left, Sail reloads the page, and it's whole and can go full screen again.
+        select(tab)
+        try? await Task.sleep(for: .milliseconds(600))
+        if await FullscreenProbe.enter(tab), let pid = tab.webView?.value(forKey: "_webProcessIdentifier") as? Int32, pid > 0 {
+            kill(pid, SIGKILL)
+            let left = await FullscreenProbe.waitUntilInline(tab)
+            let noLeftover = await FullscreenProbe.waitForNoFullscreenWindow()
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(150))
+                if let newPID = tab.webView?.value(forKey: "_webProcessIdentifier") as? Int32, newPID > 0, newPID != pid,
+                   tab.title.hasPrefix("fullscreen test"), tab.webView?.isLoading == false { break }
+            }
+            try? await Task.sleep(for: .milliseconds(800))
+            let problem = await FullscreenProbe.problem(tab, browser: self)
+            let again = await FullscreenProbe.enter(tab)
+            if again { await FullscreenProbe.exitFromPage(tab) }
+            check(left && noLeftover && problem == nil && again,
+                  "video full screen: the page's process ending during it leaves no full-screen window and the page reloads whole (left \(left), no leftover \(noLeftover), reloaded \(problem ?? "ok"), again \(again))")
+        } else {
+            check(false, "video full screen: the page's process ending during it (didn't enter: \(FullscreenProbe.describe(tab)))")
+        }
+
         close(other, discard: true)
         close(tab, discard: true)
 

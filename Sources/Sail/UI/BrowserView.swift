@@ -231,8 +231,12 @@ final class PageHolder: NSView {
     /// a snapshot of the page, would otherwise stay on top). Only outside full screen.
     func reattach() {
         guard let webView, webView.fullscreenState == .notInFullscreen else { return }
-        for view in subviews where view !== webView { view.removeFromSuperview() }
+        for view in subviews where view !== webView {
+            FullscreenDiagnostics.shared.noteNearFullscreen("[holder] removing \(type(of: view)) left over in the page holder")
+            view.removeFromSuperview()
+        }
         if webView.superview !== self {
+            FullscreenDiagnostics.shared.noteNearFullscreen("[holder] putting the page back (it was in \(webView.superview.map { String(describing: type(of: $0)) } ?? "nothing"))")
             webView.removeFromSuperview()
             attach(webView)
         } else if !constraints.contains(where: { $0.isActive && ($0.firstItem === webView || $0.secondItem === webView) }) {
@@ -286,6 +290,7 @@ final class WebViewContainer: NSView {
         // Even during video full screen: the web view is then in WebKit's window and its
         // placeholder in the PageHolder, which moves here with it. WebKit puts the page back in
         // the holder, wherever it is by then.
+        FullscreenDiagnostics.shared.noteNearFullscreen("[holder] a holder on screen takes the page (\(FullscreenDiagnostics.describe(webView)))")
         subviews.forEach { $0.removeFromSuperview() }
         (page as? PageHolder)?.reattach()
         page.translatesAutoresizingMaskIntoConstraints = true

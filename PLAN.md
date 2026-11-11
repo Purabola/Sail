@@ -1057,3 +1057,42 @@ still does both. What was missing:
   through some runs (the test then stops with no summary). With SAIL_FULLSCREEN_VERBOSE=1 the
   test logs who sent a quit, and why the window didn't take full screen when it doesn't. `SAIL_FULLSCREEN_VERBOSE=1` prints what the page holder chain and
   windows look like when a check fails.
+
+## 54. Video full screen going black: diagnostics
+
+**Status: diagnostics in use; cause not found yet.** The owner reports YouTube full screen
+"blacking out randomly" even with section 52 in.
+
+What was checked (2026-11-10):
+- Crash reports and the unified log: no WebContent or GPU process crash or jetsam kill in the
+  owner's own Sail for as far back as the log goes (the four `reason=Crash` page terminations
+  that day were test copies). So a crashed page isn't the usual cause.
+- The owner's session at 17:14–17:17: one 2-minute full screen, then quick out/in cycles at
+  17:16:21–17:16:40 (5 s, 6 s, 1 s), after the video's renderer was swapped and playback paused
+  at 17:16:19. WebKit's own log shows nothing wrong (no visibility change, no process event).
+- An experiment probe (`SAIL_FULLSCREEN_EXPERIMENT`, Dev/FullscreenBlackProbes.swift) put a local
+  video in full screen and tried each suspect: re-activating the tab, app switch notifications,
+  Sail's picture-in-picture call, killing the GPU process, killing the page process. None broke
+  it. Killing the page process ends full screen cleanly (WebKit takes the page back, no window is
+  left) and Sail reloads it; that's now a self-test (check 9 of `SAIL_FULLSCREEN_TEST`).
+- Window captures (`CGWindowListCreateImage`) of WebKit's full-screen window are always black:
+  the video layer isn't in them. A real screenshot showed the video playing. So "black" can't be
+  detected from inside Sail by looking at pixels.
+
+Diagnostics (Browser/FullscreenDiagnostics.swift), on by default for now:
+- `~/Library/Logs/Sail/fullscreen.log` (`SAIL_STATE_DIR/fullscreen.log` for test copies; rotates
+  at 20 MB): full-screen state changes with where the page is; once a second during full screen
+  and for 10 s after, the page's window, WebKit's full-screen windows, the browser window
+  (occluded, other Space, key); every 2 s the video as the page sees it (playing, frames reaching
+  the screen in 0.5 s, dropped frames, what element covers its center, YouTube's player classes
+  and error text); app, Space, display sleep, lock, screen and memory-pressure events; and Sail's
+  own actions that could touch the page (tab switch, sleep/wake, picture in picture, leaving full
+  screen, the page holder moving the page, content blocker reloads, focus blocks, page process
+  ending with the reason via `_webView:webContentProcessDidTerminateWithReason:`).
+- Help › Mark Full-Screen Problem (⌃⌥⌘M, works from inside full screen): a dump of every window,
+  the view chain, the page, and a picture of Sail's windows on screen (in `fullscreen-shots/`).
+- Off with `defaults write com.example.sail SailFullscreenDiagnostics -bool NO`.
+
+Next: the owner runs it until it happens, presses ⌃⌥⌘M, and the log plus WebKit's unified log
+for that minute (`log show --start … --predicate 'process == "Sail" OR process CONTAINS "WebKit"'`)
+say what changed.

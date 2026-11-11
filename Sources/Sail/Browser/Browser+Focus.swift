@@ -274,6 +274,7 @@ extension Browser {
                 if tab.focusBlockedURL == nil { tab.focusBlockedURL = url }
                 guard let webView = tab.webView else { continue }
                 if visible.contains(where: { $0 === tab }) {
+                    FullscreenDiagnostics.shared.note("[sail] focus block covers the tab on screen: \(FullscreenDiagnostics.host(tab))")
                     if tab.isAudible || tab.isPlayingVideo { tab.setPaused(true) }
                     webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
                     // No full screen (left the way Esc leaves it) and no picture in picture.

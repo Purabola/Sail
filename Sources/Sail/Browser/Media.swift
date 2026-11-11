@@ -360,6 +360,7 @@ extension Tab {
         guard let webView, webView.fullscreenState == .enteringFullscreen || webView.fullscreenState == .inFullscreen else {
             return false
         }
+        FullscreenDiagnostics.shared.note("[sail] leaving video full screen for \(FullscreenDiagnostics.host(self)) (\(FullscreenDiagnostics.describe(webView)))")
         if let window = webView.window, !window.isBrowserWindow {
             window.cancelOperation(nil)
         } else {
@@ -370,6 +371,7 @@ extension Tab {
 
     func pictureInPicture(_ enter: Bool) {
         guard let webView else { return }
+        FullscreenDiagnostics.shared.note("[sail] picture in picture \(enter ? "on" : "off") for \(FullscreenDiagnostics.host(self)) (\(FullscreenDiagnostics.describe(webView)))")
         if let until = videoReturningUntil, until > .now { return }
         if !enter { sailEndedPictureInPictureAt = .now }
         let toggle = Selector(("_togglePictureInPicture"))

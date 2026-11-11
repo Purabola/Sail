@@ -36,6 +36,7 @@ final class Hibernator {
         let tabs = backgroundAwakeTabs()
         guard !tabs.isEmpty else { return }
         print("[hibernator] \(reason): putting \(tabs.count) background tab(s) to sleep")
+        FullscreenDiagnostics.shared.note("[sail] hibernator (\(reason)): \(tabs.count) background tab(s) to sleep")
         tabs.forEach(sleepUnlessPlaying)
     }
 
