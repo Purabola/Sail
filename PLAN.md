@@ -1136,6 +1136,9 @@ recording Notification Center, so nothing real is captured, located or posted):
   Focus drops; a service worker's notification and click; the timed sleep skips an allowed
   site's tab; a click after its tab went to another site opens the notification's site.
 - Sheets need the window on screen; without it those checks print SKIP.
+- Full self-test after all of it (2026-11-10, installed build): 448 checks pass; the only skips
+  are two older checks that need the window in front. A run while the screen was locked failed
+  only the window checks (focus, PiP, full screen, downloads, PDF), as expected.
 
 **Not verified** (needs the real thing, not a test): macOS's real screen/window picker and the
 Screen Recording prompt; real CoreLocation fixes and the Location Services prompt; real banners in
