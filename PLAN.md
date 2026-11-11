@@ -1058,10 +1058,29 @@ still does both. What was missing:
   test logs who sent a quit, and why the window didn't take full screen when it doesn't. `SAIL_FULLSCREEN_VERBOSE=1` prints what the page holder chain and
   windows look like when a check fails.
 
-## 54. Video full screen going black: diagnostics
+## 54. Video full screen going black
 
-**Status: diagnostics in use; cause not found yet.** The owner reports YouTube full screen
-"blacking out randomly" even with section 52 in.
+**Status: fixed (2026-11-10).** The owner reported YouTube full screen "blacking out randomly"
+even with section 52 in.
+
+**Cause:** pausing a video in full screen (you, or YouTube buffering) makes WebKit start Live
+Text on the paused frame: VisionKit's `VKCImageAnalysisOverlayView` goes into the web view, and
+as it does WebKit's layer host (`WKFlippedView`, the view that shows the page's layers) shrinks
+to 0×0. It never grows back, so the full-screen Space stays black even after the video plays
+again, until you leave full screen. The page itself is fine the whole time (frames keep being
+presented). Found with the diagnostics below: the owner's mark showed the 0×0 layer host and the
+overlay; a YouTube test (pause, resume) reproduced it and real screenshots showed black.
+
+**Fix:** PageHolder watches the layer host while its page is full screen (frame-change
+notification, plus a 0.5 s check in case WebKit swaps the view) and puts it back to the web
+view's size, logged as `[repair]` in the full-screen log. Turning Live Text in videos off
+instead (WebKit's `TextRecognitionInVideosEnabled` feature flag) does not work: WebKit then ends
+the page's process the moment a video pauses (the page still sends the analysis message, and
+the app treats it as invalid). Self-tests: check 9 collapses the layer host by hand and expects it
+back at once; the YouTube check (`SAIL_FULLSCREEN_YOUTUBE`) pauses and resumes in full screen and
+expects the layers to fill the screen.
+
+### How it was found
 
 What was checked (2026-11-10):
 - Crash reports and the unified log: no WebContent or GPU process crash or jetsam kill in the
@@ -1093,6 +1112,6 @@ Diagnostics (Browser/FullscreenDiagnostics.swift), on by default for now:
   the view chain, the page, and a picture of Sail's windows on screen (in `fullscreen-shots/`).
 - Off with `defaults write com.example.sail SailFullscreenDiagnostics -bool NO`.
 
-Next: the owner runs it until it happens, presses ⌃⌥⌘M, and the log plus WebKit's unified log
-for that minute (`log show --start … --predicate 'process == "Sail" OR process CONTAINS "WebKit"'`)
-say what changed.
+For a future problem: press ⌃⌥⌘M when it happens, then read the log plus WebKit's unified log
+for that minute (`log show --start … --predicate 'process == "Sail" OR process CONTAINS "WebKit"'`).
+Samples now include the web view's own subviews (layer host size, overlays).

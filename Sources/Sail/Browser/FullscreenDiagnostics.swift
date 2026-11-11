@@ -296,6 +296,8 @@ final class FullscreenDiagnostics {
         if webView.isHiddenOrHasHiddenAncestor { text += " HIDDEN" }
         if webView.alphaValue < 1 { text += " alpha \(webView.alphaValue)" }
         if webView.layer == nil { text += " NO LAYER" }
+        // WebKit's own views inside it: the layer host (WKFlippedView) and overlays like Live Text.
+        text += " [" + webView.subviews.map { "\(type(of: $0)) \(Int($0.frame.width))×\(Int($0.frame.height))\($0.isHidden ? " hidden" : "")" }.joined(separator: ", ") + "]"
         if let pid = webView.value(forKey: "_webProcessIdentifier") as? Int32 { text += " pid \(pid)" }
         return text
     }

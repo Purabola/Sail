@@ -14,6 +14,10 @@ extension Browser {
         window?.level = .floating
         window?.orderFrontRegardless()
         window?.makeKeyAndOrderFront(nil)
+        if let address = ProcessInfo.processInfo.environment["SAIL_FSX_YOUTUBE"], let url = URL(string: address) {
+            await youTubePauseExperiment(url)
+            return
+        }
         let tab = open(URL(string: page.absoluteString + "?x")!)
         for _ in 0..<40 {
             try? await Task.sleep(for: .milliseconds(150))
@@ -111,6 +115,45 @@ extension Browser {
             await report("after WebContent kill, back")
         }
         close(tab, discard: true)
+    }
+}
+
+extension Browser {
+    /// YouTube in full screen, paused and resumed: what WebKit's views inside the page do.
+    /// Writes "[fsx-step] <name>" to stdout at each step so a screenshot can be taken from outside.
+    func youTubePauseExperiment(_ url: URL) async {
+        let video = open(url)
+        for _ in 0..<80 {
+            try? await Task.sleep(for: .milliseconds(250))
+            if (try? await video.webView?.evaluateJavaScript("!!document.querySelector('#movie_player video') && document.querySelector('#movie_player video').readyState >= 3")) as? Bool == true { break }
+        }
+        _ = try? await video.webView?.evaluateJavaScript("document.querySelector('#movie_player video').play(); 1")
+        try? await Task.sleep(for: .seconds(3))
+        _ = try? await video.webView?.evaluateJavaScript("document.querySelector('.ytp-fullscreen-button').click(); 1")
+        guard await FullscreenProbe.waitForFullscreen(video) else {
+            print("[fsx] YouTube didn't enter full screen (\(FullscreenProbe.describe(video)))")
+            return
+        }
+        func step(_ name: String, wait: Double) async {
+            print("[fsx-step] \(name) \(FullscreenDiagnostics.describe(video.webView))")
+            fflush(stdout)
+            FullscreenDiagnostics.shared.note("[fsx-step] \(name)")
+            FullscreenDiagnostics.shared.mark()
+            try? await Task.sleep(for: .seconds(wait))
+        }
+        await step("playing", wait: 3)
+        _ = try? await video.webView?.evaluateJavaScript("document.querySelector('#movie_player video').pause(); 1")
+        try? await Task.sleep(for: .seconds(1))
+        await step("paused 1s", wait: 3)
+        await step("paused 4s", wait: 3)
+        _ = try? await video.webView?.evaluateJavaScript("document.querySelector('#movie_player video').play(); 1")
+        try? await Task.sleep(for: .seconds(1))
+        await step("playing again 1s", wait: 3)
+        await step("playing again 4s", wait: 1)
+        FullscreenProbe.pressEscape()
+        _ = await FullscreenProbe.waitUntilInline(video)
+        await step("inline", wait: 1)
+        print("[fsx] done")
     }
 }
 
