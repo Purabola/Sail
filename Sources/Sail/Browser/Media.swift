@@ -360,6 +360,7 @@ extension Tab {
         guard let webView, webView.fullscreenState == .enteringFullscreen || webView.fullscreenState == .inFullscreen else {
             return false
         }
+        FullscreenDiagnostics.shared.note("[sail] leaving video full screen for \(FullscreenDiagnostics.host(self)) (\(FullscreenDiagnostics.describe(webView)))")
         if let window = webView.window, !window.isBrowserWindow {
             window.cancelOperation(nil)
         } else {
@@ -368,9 +369,43 @@ extension Tab {
         return true
     }
 
+    /// How long a picture-in-picture change takes to finish (WebKit's animation is ~0.5 s).
+    static let pictureInPictureSettle: TimeInterval = 1.0
+
+    var isInPictureInPicture: Bool {
+        webView.flatMap { WebKitInternals.get($0, "_isPictureInPictureActive") } ?? false
+    }
+
     func pictureInPicture(_ enter: Bool) {
         guard let webView else { return }
+        PiPGuard.install()
+        FullscreenDiagnostics.shared.note("[sail] picture in picture \(enter ? "on" : "off") for \(FullscreenDiagnostics.host(self)) (\(FullscreenDiagnostics.describe(webView)))")
         if let until = videoReturningUntil, until > .now { return }
+        // One change at a time: a change asked for while the last one is still animating waits,
+        // and only the latest one asked for meanwhile happens (on, off, on in 300 ms is just "on").
+        if let settles = pictureInPictureSettlesAt, settles > .now {
+            let waiting = pictureInPicturePending != nil
+            pictureInPicturePending = enter
+            FullscreenDiagnostics.shared.note("[sail] picture in picture \(enter ? "on" : "off") waits for the last change to finish")
+            if !waiting {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(max(0, settles.timeIntervalSinceNow)))
+                    // WebKit can take longer than the animation: wait (up to 1 s more) for it to
+                    // reach what was asked last.
+                    for _ in 0..<10 {
+                        guard let self, let asked = self.pictureInPictureRequested, self.webView != nil else { break }
+                        if self.isInPictureInPicture == asked { break }
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    guard let self, let next = self.pictureInPicturePending else { return }
+                    self.pictureInPicturePending = nil
+                    self.pictureInPictureSettlesAt = nil
+                    self.pictureInPicture(next)
+                }
+            }
+            return
+        }
+        pictureInPicturePending = nil
         if !enter { sailEndedPictureInPictureAt = .now }
         let toggle = Selector(("_togglePictureInPicture"))
         if webView.responds(to: toggle) {
@@ -380,11 +415,15 @@ extension Tab {
             let active = WebKitInternals.get(webView, "_isPictureInPictureActive") ?? false
             let canToggle = WebKitInternals.get(webView, "_canTogglePictureInPicture") ?? true
             if active != enter && canToggle {
+                pictureInPictureRequested = enter
+                pictureInPictureSettlesAt = Date.now.addingTimeInterval(Self.pictureInPictureSettle)
                 webView.perform(toggle)
                 return
             }
             if active == enter { return }
         }
+        pictureInPictureRequested = enter
+        pictureInPictureSettlesAt = Date.now.addingTimeInterval(Self.pictureInPictureSettle)
         runInFrames("window.__sailPictureInPicture && window.__sailPictureInPicture(e)", ["e": enter])
     }
 }

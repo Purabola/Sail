@@ -368,6 +368,9 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         MainActor.assumeIsolated {
+            if webView.fullscreenState != .notInFullscreen || FullscreenDiagnostics.shared.isNearFullscreen {
+                FullscreenDiagnostics.shared.note("[page] navigation committed in \(FullscreenDiagnostics.host(tab)) (\(FullscreenDiagnostics.describe(webView)))")
+            }
             tab?.httpFallbackHost = nil
             tab?.loadError = nil
             // An allowed page took the tab's place (Go Back from the resting page, say).
@@ -441,9 +444,23 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     /// The page's process crashed (or macOS ended it for memory). On screen: reload it. In the
     /// background: put the tab to sleep, so it reloads when you go back to it.
+    /// WebKit calls the variant with a reason when the delegate has it (instead of the public one).
+    @objc(_webView:webContentProcessDidTerminateWithReason:)
+    func webView(_ webView: WKWebView, webContentProcessDidTerminateWithReason reason: Int) {
+        // _WKProcessTerminationReason
+        let names = [0: "over its memory limit", 1: "over its CPU limit", 2: "ended by Sail", 3: "crashed",
+                     4: "ended for being idle", 5: "ended by the system"]
+        pageProcessEnded(webView, reason: names[reason] ?? "reason \(reason)")
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        if ProcessInfo.processInfo.environment["SAIL_CRASH_TEST"] != nil { print("[crash] process ended; recovering") }
+        pageProcessEnded(webView, reason: "no reason given")
+    }
+
+    private func pageProcessEnded(_ webView: WKWebView, reason: String) {
+        if ProcessInfo.processInfo.environment["SAIL_CRASH_TEST"] != nil { print("[crash] process ended (\(reason)); recovering") }
         MainActor.assumeIsolated {
+            FullscreenDiagnostics.shared.note("[crash] page process \(reason): \(FullscreenDiagnostics.host(tab)) (\(FullscreenDiagnostics.describe(webView))); full-screen windows on screen: \(FullscreenDiagnostics.webKitFullscreenWindows.count)")
             guard let tab else { return }
             if browser?.visibleTabs.contains(where: { $0 === tab }) == true {
                 webView.reload()

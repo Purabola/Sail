@@ -230,6 +230,80 @@ extension Browser {
                   "video full screen inside a full-screen window: twice (page exit, Esc), window stays full screen, page whole after leaving it too (window \(windowFull), \(rounds)/2 \(problem ?? ""), still \(stillFull), after \(afterWindow ?? "ok"))")
         }
 
+        // 9. WebKit's layer host collapsing to 0×0 during full screen (VisionKit's Live Text
+        // overlay on a paused video did it, and full screen stayed black): it's put back to size.
+        select(tab)
+        try? await Task.sleep(for: .milliseconds(600))
+        if await FullscreenProbe.enter(tab), let webView = tab.webView,
+           let host = FullscreenProbe.layerHost(webView) {
+            host.frame = .zero
+            try? await Task.sleep(for: .milliseconds(100))
+            let soon = host.frame.size
+            try? await Task.sleep(for: .milliseconds(700))
+            let filled = FullscreenProbe.layerHostFills(webView)
+            await FullscreenProbe.exitFromPage(tab)
+            let problem = await FullscreenProbe.problem(tab, browser: self)
+            check(filled && soon.width > 1 && problem == nil,
+                  "video full screen: WebKit's layer host collapsing to 0×0 is put back to size at once (after 0.1 s \(Int(soon.width))×\(Int(soon.height)), filled \(filled), after \(problem ?? "ok"))")
+        } else {
+            check(false, "video full screen: layer host repair (didn't enter or no layer host: \(FullscreenProbe.describe(tab)))")
+        }
+
+        // 9b. The web view itself collapsing to 0×0 in WebKit's full-screen window (it has no
+        // constraints there; an overlay pinned to it with Auto Layout, as Live Text's is, plus a
+        // layout pass did it, and the whole full screen was black): it's put back to the window's size.
+        try? await Task.sleep(for: .milliseconds(600))
+        if await FullscreenProbe.enter(tab), let webView = tab.webView, let container = webView.superview {
+            let overlay = NSView()
+            overlay.translatesAutoresizingMaskIntoConstraints = false
+            webView.addSubview(overlay)
+            NSLayoutConstraint.activate([
+                overlay.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+                overlay.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
+                overlay.topAnchor.constraint(equalTo: webView.topAnchor),
+                overlay.bottomAnchor.constraint(equalTo: webView.bottomAnchor),
+            ])
+            webView.frame = .zero
+            try? await Task.sleep(for: .milliseconds(100))
+            let soon = webView.frame.size
+            container.needsLayout = true
+            container.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(700))
+            let filled = abs(webView.frame.width - container.bounds.width) < 2 && abs(webView.frame.height - container.bounds.height) < 2
+                && FullscreenProbe.layerHostFills(webView)
+            overlay.removeFromSuperview()
+            await FullscreenProbe.exitFromPage(tab)
+            let problem = await FullscreenProbe.problem(tab, browser: self)
+            check(filled && soon.width > 1 && problem == nil,
+                  "video full screen: the web view collapsing to 0×0 in WebKit's window is put back to size at once (after 0.1 s \(Int(soon.width))×\(Int(soon.height)), filled \(filled), after \(problem ?? "ok"))")
+        } else {
+            check(false, "video full screen: web view size repair (didn't enter: \(FullscreenProbe.describe(tab)))")
+        }
+
+        // 10. The page's process ending during full screen (a crash, or macOS ending it for
+        // memory, which shows as a black page): WebKit ends full screen, no full-screen window is
+        // left, Sail reloads the page, and it's whole and can go full screen again.
+        select(tab)
+        try? await Task.sleep(for: .milliseconds(600))
+        if await FullscreenProbe.enter(tab), let pid = tab.webView?.value(forKey: "_webProcessIdentifier") as? Int32, pid > 0 {
+            kill(pid, SIGKILL)
+            let left = await FullscreenProbe.waitUntilInline(tab)
+            let noLeftover = await FullscreenProbe.waitForNoFullscreenWindow()
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(150))
+                if let newPID = tab.webView?.value(forKey: "_webProcessIdentifier") as? Int32, newPID > 0, newPID != pid,
+                   tab.title.hasPrefix("fullscreen test"), tab.webView?.isLoading == false { break }
+            }
+            try? await Task.sleep(for: .milliseconds(800))
+            let problem = await FullscreenProbe.problem(tab, browser: self)
+            let again = await FullscreenProbe.enter(tab)
+            if again { await FullscreenProbe.exitFromPage(tab) }
+            check(left && noLeftover && problem == nil && again,
+                  "video full screen: the page's process ending during it leaves no full-screen window and the page reloads whole (left \(left), no leftover \(noLeftover), reloaded \(problem ?? "ok"), again \(again))")
+        } else {
+            check(false, "video full screen: the page's process ending during it (didn't enter: \(FullscreenProbe.describe(tab)))")
+        }
+
         close(other, discard: true)
         close(tab, discard: true)
 
@@ -255,9 +329,19 @@ extension Browser {
                 case 1: _ = try? await video.webView?.evaluateJavaScript(button)
                 case 2: FullscreenProbe.pressEscape()
                 default:
+                    // Paused in full screen (Live Text's overlay goes in) and played again: the
+                    // page's layers must still fill the screen (they collapsed to 0×0: black).
+                    _ = try? await video.webView?.evaluateJavaScript("document.querySelector('#movie_player video').pause(); 1")
+                    try? await Task.sleep(for: .seconds(2))
+                    let pausedOK = video.webView.map(FullscreenProbe.layerHostFills) ?? false
+                    _ = try? await video.webView?.evaluateJavaScript("document.querySelector('#movie_player video').play(); 1")
+                    try? await Task.sleep(for: .seconds(2))
+                    let playingOK = video.webView.map(FullscreenProbe.layerHostFills) ?? false
+                    if !pausedOK || !playingOK { problem = "round 3: page layers don't fill the screen (paused \(pausedOK), playing again \(playingOK))" }
                     FullscreenProbe.focusFullscreenWindow()
                     select(blank)  // a tab switch (⌃Tab, ⌘1…9 and clicks all end in activate)
                 }
+                if problem != nil { break }
                 _ = await FullscreenProbe.waitUntilInline(video)
                 if round == 3 {
                     guard await FullscreenProbe.waitForNoFullscreenWindow(), selectedTab === blank else {
@@ -351,6 +435,16 @@ enum FullscreenProbe {
             let name = String(describing: type(of: window))
             return !window.isBrowserWindow && window.isVisible && (name.hasPrefix("WebCore") || name.hasPrefix("WK")) && name.contains("FullScreen")
         }
+    }
+
+    /// WebKit's view that hosts the page's layers.
+    static func layerHost(_ webView: WKWebView) -> NSView? {
+        webView.subviews.first { String(describing: type(of: $0)) == "WKFlippedView" }
+    }
+
+    static func layerHostFills(_ webView: WKWebView) -> Bool {
+        guard let host = layerHost(webView) else { return false }
+        return abs(host.frame.width - webView.bounds.width) < 2 && abs(host.frame.height - webView.bounds.height) < 2
     }
 
     static func waitForNoFullscreenWindow() async -> Bool {

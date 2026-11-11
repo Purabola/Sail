@@ -202,8 +202,7 @@ final class PageHolder: NSView {
         // WebKit doesn't always hand the page back: after a tab switch (the holder off screen) the
         // web view came back nowhere. So once full screen is over, make sure it's here.
         fullscreenWatch = webView.observe(\.fullscreenState) { [weak self] webView, _ in
-            guard webView.fullscreenState == .notInFullscreen else { return }
-            DispatchQueue.main.async { self?.reattachSoon() }
+            DispatchQueue.main.async { self?.fullscreenChanged(webView) }
         }
     }
 
@@ -220,6 +219,72 @@ final class PageHolder: NSView {
         ])
     }
 
+    private var layerHostCheck: Timer?
+    private var layerHostWatch: NSObjectProtocol?
+    private var webViewSizeWatch: NSObjectProtocol?
+
+    private func fullscreenChanged(_ webView: WKWebView) {
+        if webView.fullscreenState == .notInFullscreen {
+            layerHostCheck?.invalidate()
+            layerHostCheck = nil
+            layerHostWatch.map(NotificationCenter.default.removeObserver)
+            layerHostWatch = nil
+            webViewSizeWatch.map(NotificationCenter.default.removeObserver)
+            webViewSizeWatch = nil
+            reattachSoon()
+        } else if layerHostCheck == nil {
+            // At once when it changes size, and twice a second in case WebKit swaps the view.
+            if let host = webView.subviews.first(where: { String(describing: type(of: $0)) == "WKFlippedView" }) {
+                host.postsFrameChangedNotifications = true
+                layerHostWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: host, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.keepLayerHostFilling() }
+                }
+            }
+            webView.postsFrameChangedNotifications = true
+            webViewSizeWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: webView, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.keepLayerHostFilling() }
+            }
+            layerHostCheck = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self else { timer.invalidate(); return }
+                    self.keepLayerHostFilling()
+                }
+            }
+        }
+    }
+
+    /// While the page is in WebKit's full-screen window: WebKit's view that hosts the page's
+    /// layers (WKFlippedView) must fill the web view. When a full-screen video paused, VisionKit's
+    /// Live Text overlay went into the web view and the layer host shrank to 0×0 and stayed so:
+    /// the whole full screen went black, even after playing again, until you left it (PLAN.md
+    /// section 54). Put it back to size.
+    ///
+    /// The web view itself must fill WebKit's full-screen window too. It keeps Sail's Auto Layout
+    /// setting there (no autoresizing mask) but none of the holder's constraints, so its size
+    /// holds only until something makes Auto Layout solve it: then it's 0×0 and the whole full
+    /// screen is black while the video plays on (the owner's mark of 2026-11-10 21:30, after a
+    /// Live Text overlay had been in the page; PLAN.md section 57). Put it back to the window's size.
+    private func keepLayerHostFilling() {
+        guard let webView, webView.fullscreenState != .notInFullscreen else { return }
+        if webView.fullscreenState == .inFullscreen,  // not during WebKit's entry animation
+           let container = webView.superview, container !== self, container.window?.isBrowserWindow == false {
+            let target = container.bounds
+            if target.width > 1, target.height > 1,
+               abs(webView.frame.width - target.width) > 1 || abs(webView.frame.height - target.height) > 1 {
+                FullscreenDiagnostics.shared.note("[repair] the web view was \(Int(webView.frame.width))×\(Int(webView.frame.height)) in WebKit's \(Int(target.width))×\(Int(target.height)) full-screen window: resized")
+                webView.frame = target
+            }
+        }
+        let bounds = webView.bounds
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        for host in webView.subviews where String(describing: type(of: host)) == "WKFlippedView" {
+            if abs(host.frame.width - bounds.width) > 1 || abs(host.frame.height - bounds.height) > 1 {
+                FullscreenDiagnostics.shared.note("[repair] WebKit's layer host was \(Int(host.frame.width))×\(Int(host.frame.height)) in a \(Int(bounds.width))×\(Int(bounds.height)) page: resized")
+                host.frame = bounds
+            }
+        }
+    }
+
     /// After WebKit has finished putting things back (it moves the page itself first).
     private func reattachSoon() {
         for delay in [0.05, 0.5] {
@@ -231,8 +296,12 @@ final class PageHolder: NSView {
     /// a snapshot of the page, would otherwise stay on top). Only outside full screen.
     func reattach() {
         guard let webView, webView.fullscreenState == .notInFullscreen else { return }
-        for view in subviews where view !== webView { view.removeFromSuperview() }
+        for view in subviews where view !== webView {
+            FullscreenDiagnostics.shared.noteNearFullscreen("[holder] removing \(type(of: view)) left over in the page holder")
+            view.removeFromSuperview()
+        }
         if webView.superview !== self {
+            FullscreenDiagnostics.shared.noteNearFullscreen("[holder] putting the page back (it was in \(webView.superview.map { String(describing: type(of: $0)) } ?? "nothing"))")
             webView.removeFromSuperview()
             attach(webView)
         } else if !constraints.contains(where: { $0.isActive && ($0.firstItem === webView || $0.secondItem === webView) }) {
@@ -286,6 +355,7 @@ final class WebViewContainer: NSView {
         // Even during video full screen: the web view is then in WebKit's window and its
         // placeholder in the PageHolder, which moves here with it. WebKit puts the page back in
         // the holder, wherever it is by then.
+        FullscreenDiagnostics.shared.noteNearFullscreen("[holder] a holder on screen takes the page (\(FullscreenDiagnostics.describe(webView)))")
         subviews.forEach { $0.removeFromSuperview() }
         (page as? PageHolder)?.reattach()
         page.translatesAutoresizingMaskIntoConstraints = true

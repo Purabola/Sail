@@ -60,6 +60,13 @@ final class Tab: NSObject, Identifiable {
     /// WebKit is bringing this tab's video back from picture in picture (its "back to tab"
     /// button): Sail mustn't toggle picture in picture meanwhile, or a second, empty one opens.
     @ObservationIgnored var videoReturningUntil: Date?
+    /// Sail's last picture-in-picture change is still animating until then (PLAN.md 56): a new
+    /// one waits for it. An enter and exit that crossed left WebKit's PiP half open, and the
+    /// page's next exit crashed Sail.
+    @ObservationIgnored var pictureInPictureSettlesAt: Date?
+    /// What Sail asked for last (on or off), and the change waiting for the last one to finish.
+    @ObservationIgnored var pictureInPictureRequested: Bool?
+    @ObservationIgnored var pictureInPicturePending: Bool?
     @ObservationIgnored let loginBridge = Passwords.Bridge()
 
     var displayTitle: String { customTitle ?? title }
@@ -157,6 +164,7 @@ final class Tab: NSObject, Identifiable {
 
     func wake() {
         guard webView == nil else { return }
+        FullscreenDiagnostics.shared.noteNearFullscreen("[sail] tab waking: \(FullscreenDiagnostics.host(self))")
         makeWebView(configuration: makeConfiguration())
         if let savedState {
             if let url, url.isFileURL, Browser.isEvicted(url) {
@@ -252,11 +260,13 @@ final class Tab: NSObject, Identifiable {
         pageHolder = holder
         self.webView = webView
         observe(webView)
+        FullscreenDiagnostics.shared.watch(webView, tab: self)
     }
 
     /// Frees the page process. Keeps everything needed to come back to the same spot.
     func sleep() {
         guard let webView else { return }
+        FullscreenDiagnostics.shared.noteNearFullscreen("[sail] tab going to sleep: \(FullscreenDiagnostics.host(self)) (\(FullscreenDiagnostics.describe(webView)))")
         savedState = Self.history(webView) ?? savedState  // savedState: history waiting for iCloud
         removeMediaWatcher(from: webView)
         removePasswordWatcher(from: webView)

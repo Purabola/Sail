@@ -43,6 +43,7 @@ final class Hibernator {
         let tabs = backgroundAwakeTabs()
         guard !tabs.isEmpty else { return }
         print("[hibernator] \(reason): putting \(tabs.count) background tab(s) to sleep")
+        FullscreenDiagnostics.shared.note("[sail] hibernator (\(reason)): \(tabs.count) background tab(s) to sleep")
         tabs.forEach(sleepUnlessPlaying)
     }
 
@@ -54,7 +55,9 @@ final class Hibernator {
     private func sleepUnlessPlaying(_ tab: Tab) {
         Task { @MainActor in
             // Never a page in video full screen (WebKit's window is showing it).
-            guard let webView = tab.webView, webView.fullscreenState == .notInFullscreen,
+            // Nor one whose video is floating in picture in picture (you're watching it, and
+            // closing it there took WebKit's PiP teardown, PLAN.md 56).
+            guard let webView = tab.webView, webView.fullscreenState == .notInFullscreen, !tab.isInPictureInPicture,
                   await !isInUse(tab, webView) else { return }
             // It may have come on screen while we were checking.
             guard !browser.visibleTabs.contains(where: { $0 === tab }) else { return }

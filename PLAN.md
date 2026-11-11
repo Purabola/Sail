@@ -1169,3 +1169,130 @@ say macOS 26+ silently drops notifications from apps it doesn't trust, so check 
 installed app); a click that launches Sail from quit; Meet, Zoom, Gmail, Calendar, Schoology,
 Slack and Maps themselves (no sign-ins by rule). Notification icons aren't shown (Notification
 Center needs a file attachment) and `silent` is ignored. Extension pages get neither provider.
+
+## 54. Video full screen going black
+
+**Status: fixed (2026-11-10).** The owner reported YouTube full screen "blacking out randomly"
+even with section 52 in.
+
+**Cause:** pausing a video in full screen (you, or YouTube buffering) makes WebKit start Live
+Text on the paused frame: VisionKit's `VKCImageAnalysisOverlayView` goes into the web view, and
+as it does WebKit's layer host (`WKFlippedView`, the view that shows the page's layers) shrinks
+to 0×0. It never grows back, so the full-screen Space stays black even after the video plays
+again, until you leave full screen. The page itself is fine the whole time (frames keep being
+presented). Found with the diagnostics below: the owner's mark showed the 0×0 layer host and the
+overlay; a YouTube test (pause, resume) reproduced it and real screenshots showed black.
+
+**Fix:** PageHolder watches the layer host while its page is full screen (frame-change
+notification, plus a 0.5 s check in case WebKit swaps the view) and puts it back to the web
+view's size, logged as `[repair]` in the full-screen log. Turning Live Text in videos off
+instead (WebKit's `TextRecognitionInVideosEnabled` feature flag) does not work: WebKit then ends
+the page's process the moment a video pauses (the page still sends the analysis message, and
+the app treats it as invalid). Self-tests: check 9 collapses the layer host by hand and expects it
+back at once; the YouTube check (`SAIL_FULLSCREEN_YOUTUBE`) pauses and resumes in full screen and
+expects the layers to fill the screen.
+
+### How it was found
+
+What was checked (2026-11-10):
+- Crash reports and the unified log: no WebContent or GPU process crash or jetsam kill in the
+  owner's own Sail for as far back as the log goes (the four `reason=Crash` page terminations
+  that day were test copies). So a crashed page isn't the usual cause.
+- The owner's session at 17:14–17:17: one 2-minute full screen, then quick out/in cycles at
+  17:16:21–17:16:40 (5 s, 6 s, 1 s), after the video's renderer was swapped and playback paused
+  at 17:16:19. WebKit's own log shows nothing wrong (no visibility change, no process event).
+- An experiment probe (`SAIL_FULLSCREEN_EXPERIMENT`, Dev/FullscreenBlackProbes.swift) put a local
+  video in full screen and tried each suspect: re-activating the tab, app switch notifications,
+  Sail's picture-in-picture call, killing the GPU process, killing the page process. None broke
+  it. Killing the page process ends full screen cleanly (WebKit takes the page back, no window is
+  left) and Sail reloads it; that's now a self-test (check 9 of `SAIL_FULLSCREEN_TEST`).
+- Window captures (`CGWindowListCreateImage`) of WebKit's full-screen window are always black:
+  the video layer isn't in them. A real screenshot showed the video playing. So "black" can't be
+  detected from inside Sail by looking at pixels.
+
+Diagnostics (Browser/FullscreenDiagnostics.swift), on by default for now:
+- `~/Library/Logs/Sail/fullscreen.log` (`SAIL_STATE_DIR/fullscreen.log` for test copies; rotates
+  at 20 MB): full-screen state changes with where the page is; once a second during full screen
+  and for 10 s after, the page's window, WebKit's full-screen windows, the browser window
+  (occluded, other Space, key); every 2 s the video as the page sees it (playing, frames reaching
+  the screen in 0.5 s, dropped frames, what element covers its center, YouTube's player classes
+  and error text); app, Space, display sleep, lock, screen and memory-pressure events; and Sail's
+  own actions that could touch the page (tab switch, sleep/wake, picture in picture, leaving full
+  screen, the page holder moving the page, content blocker reloads, focus blocks, page process
+  ending with the reason via `_webView:webContentProcessDidTerminateWithReason:`).
+- Help › Mark Full-Screen Problem (⌃⌥⌘M, works from inside full screen): a dump of every window,
+  the view chain, the page, and a picture of Sail's windows on screen (in `fullscreen-shots/`).
+- Off with `defaults write com.example.sail SailFullscreenDiagnostics -bool NO`.
+
+For a future problem: press ⌃⌥⌘M when it happens, then read the log plus WebKit's unified log
+for that minute (`log show --start … --predicate 'process == "Sail" OR process CONTAINS "WebKit"'`).
+Samples now include the web view's own subviews (layer host size, overlays).
+
+## 55. Auto picture in picture only when the window is out of sight
+
+**Status: done (2026-11-10).** Auto picture in picture floated the playing video whenever Sail
+stopped being the active app, so clicking an app on another display popped the video out of a
+window you could still see. Now it follows the window: a video floats when Sail isn't in front
+*and* its window can't be seen (entirely covered, minimized, or in another Space; checked 0.4 s
+after the app switch, when the other app's window has come forward, and on every occlusion
+change of the browser window). It comes back into the page when the window shows again or Sail
+comes back in front. Tab and Space switches inside Sail still float as before. Self-test:
+`SAIL_PIP_FOCUS_TEST` (another app in front with the window visible: stays; minimized: floats;
+restored: back).
+
+## 56. Picture in picture crashing Sail
+
+**Status: fixed (2026-11-10).** Sail aborted (Sail-2026-11-10-211952.ips: an uncaught
+`NSInternalInconsistencyException`, "dismissViewController:: Error: maybe this view controller
+was not presented?") inside `-[WebVideoPresentationInterfaceMacObjC exitPIP]`, called by WebKit
+when the page's process tells it to leave picture in picture. The fullscreen log just before
+shows Sail toggling the YouTube tab's PiP on, off and on within 330 ms (app switches through
+Vorssaint and 1.1.1.1 at 21:19:24, before section 55's change), then off again at 21:19:41;
+the page's next exit came 8 s later. WebKit's `exitPIP` dismisses its video view whenever its
+own PiP state says "entered" (2), even when that view is no longer presented by the PiP view
+controller, and AppKit's assertion throws.
+
+Fixes:
+- **One PiP change at a time** (`Tab.pictureInPicture`): after Sail turns PiP on or off, a new
+  request waits until that change has finished (1 s, plus up to 1 s more for WebKit to reach
+  it), and only the latest request asked for meanwhile happens. On/off/on in 400 ms is just "on".
+- **Exit guard** (`Browser/PiPGuard.swift`): `exitPIP` is wrapped. When the state says entered but
+  the video view isn't presented by the PiP view controller (the crash's case), it marks the PiP
+  as closing and calls WebKit's own `pipDidClose:` instead of dismissing (the page gets its
+  video back inline). All other exits go to WebKit unchanged. If the class, method or ivars
+  change in a later WebKit, the guard isn't installed.
+- Auto PiP on a window occlusion change waits 0.3 s and floats only if the window is still
+  hidden (occlusion flickers while windows move); the videos that were playing when it was
+  hidden are the ones that float (a hidden page can stop reporting playback).
+- The hibernator never sleeps a tab whose video is in PiP.
+
+Self-test `SAIL_PIP_CRASH_TEST` (~30 s, needs the network for MDN's sample video): rapid
+on/off/on/off/on settles on "on" with WebKit's PiP whole; the crash's half-open PiP (WebKit's
+video-view controller swapped for one the PiP never presented) followed by the page leaving
+PiP while its tab is hidden, which the guard catches (with `SAIL_PIP_NO_GUARD=1` the same run
+aborts with the owner's exception in `exitPIP`); and closing, sleeping and navigating a tab
+whose video is in PiP.
+
+## 57. Video full screen black: the web view itself at 0×0
+
+**Status: fixed (2026-11-10), cause partly inferred.** The owner's second mark (21:30:30, on a
+build that already had section 54's fix) is a different failure from section 54. From the entry at 21:30:17 on,
+every full-screen entry left the **web view** 0×0 inside WebKit's full-screen window (WebKit's
+layer host was 0×0 too), while YouTube kept playing (`frames 15 paints 30 in 0.5 s`). Section
+54's repair skipped it because it only resizes the layer host inside a web view that still has
+its size. Full screen had worked at 21:26–21:29 (four Live Text collapses, each repaired); in
+between, the inline page grew from 1014×804 to 1204×907 and YouTube moved on to the next video.
+
+What is known: in WebKit's full-screen window the web view keeps Sail's
+`translatesAutoresizingMaskIntoConstraints = false` (set in `PageHolder.attach`) and has no
+constraints to the window (measured: 0, with 4 to the holder inline). So its size holds only
+while nothing makes Auto Layout solve it. Once something does, the web view becomes 0×0 and the whole Space
+is black. The trigger wasn't reproduced; the likely candidate is VisionKit's Live Text overlay
+(`VKCImageAnalysisOverlayView`, present in the 0×0 entries) bringing Auto Layout into the web view.
+
+Fix: `PageHolder.keepLayerHostFilling` (the same frame-change watch and 0.5 s timer as section 54)
+also keeps the web view filling WebKit's full-screen window once full screen is fully entered
+(not during WebKit's entry animation), logged as `[repair] the web view was 0×0 in WebKit's
+…full-screen window: resized`. Self-test: full-screen suite check 9b (an overlay pinned to the web view with constraints, the web view
+forced to 0×0, a layout pass: back to the window's size at once, and the page whole afterwards).
+The suite also showed the web view collapsing by itself when the page's process ended during full screen (check 10), caught by the same repair. If the black screen comes back, the log will show whether this repair fired.

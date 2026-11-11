@@ -24,6 +24,13 @@ import PDFKit
 //   SAIL_SITE_PERMISSIONS_TEST=1  only the screen sharing and location checks (a local server, mock
 //                          screens and a fake position source: no real capture or CoreLocation;
 //                          Dev/SitePermissionProbes.swift), then quit. Needs the window on screen
+//   SAIL_PIP_CRASH_TEST=1  picture in picture can't crash Sail: rapid on/off, a half-open PiP the page leaves,
+//                          closing/sleeping/navigating a tab in PiP (Dev/PiPCrashProbes.swift), then quit
+//   SAIL_PIP_FOCUS_TEST=1  only the auto picture-in-picture checks (follows whether the window can be seen,
+//                          not which app is active; Dev/PiPFocusProbes.swift), then quit. Needs the window on screen
+//   SAIL_FULLSCREEN_EXPERIMENT=1  what each suspect does to a video in full screen (app switch, picture in
+//                          picture, GPU or page process killed; Dev/FullscreenBlackProbes.swift), printed, then quit.
+//                          SAIL_FSX_HOLD=<s>: only enter, press ⌃⌥⌘M (Mark Full-Screen Problem), hold, leave
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
 //   SAIL_NOTIFICATIONS_TEST=1  only the website notifications checks (permission sheet, delivery to a stand-in
@@ -104,6 +111,40 @@ extension Browser {
                 print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
                 fflush(stdout)
                 exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_PIP_CRASH_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runPiPCrashSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_PIP_FOCUS_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runPiPFocusSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_FULLSCREEN_EXPERIMENT"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                await runFullscreenExperiment()
+                fflush(stdout)
+                exit(0)
             }
         }
         if env["SAIL_EMBED_SIGNIN_TEST"] != nil {

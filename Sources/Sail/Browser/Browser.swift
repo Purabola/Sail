@@ -256,6 +256,7 @@ final class Browser {
             if let backup = self?.store.unreadableBackup { Self.reportUnreadableState(backup) }
         }
         blocker.onChange = { [unowned self] in
+            FullscreenDiagnostics.shared.noteNearFullscreen("[sail] content blocker rules changed; re-applying to every tab")
             blockerRevision += 1
             for tab in allTabs {
                 if let webView = tab.webView {
@@ -266,6 +267,7 @@ final class Browser {
         blocker.start()
 
         watchAppSwitches()
+        if !isBenchmark { FullscreenDiagnostics.shared.start(browser: self) }
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -317,6 +319,7 @@ final class Browser {
     /// Every tab switch goes through here: the old tab starts its sleep countdown,
     /// the new one wakes, and extensions hear about it (chrome.tabs.onActivated).
     func activate(_ tab: Tab?) {
+        FullscreenDiagnostics.shared.noteNearFullscreen("[sail] activate \(tab.map { FullscreenDiagnostics.host($0) } ?? "no tab") (was \(selectedTab.map { FullscreenDiagnostics.host($0) } ?? "none"))")
         let showing = tab.map { tab in space.split(containing: tab).map { space.tabs(in: $0) } ?? [tab] } ?? []
         if afterLeavingVideoFullScreen(keeping: showing, then: { [weak self, weak tab] in
             guard let self, tab == nil || self.space.allTabs.contains(where: { $0 === tab }) else { return }
@@ -475,6 +478,7 @@ final class Browser {
     }
 
     func switchSpace(to newSpace: Space) {
+        FullscreenDiagnostics.shared.noteNearFullscreen("[sail] switch Space to \(newSpace.name)")
         if afterLeavingVideoFullScreen(keeping: [], then: { [weak self, weak newSpace] in
             guard let self, let newSpace, self.spaces.contains(where: { $0 === newSpace }) else { return }
             self.switchSpace(to: newSpace)
@@ -500,9 +504,10 @@ final class Browser {
 
     /// Auto picture-in-picture (Settings): playing videos you stop seeing float in a small window,
     /// whether you switch tab, Space or app. Not for a video that's full screen (it stays put).
-    func floatPlayingVideos(_ tabs: [Tab]) {
+    func floatPlayingVideos(_ tabs: [Tab], playing: Set<UUID>? = nil) {
         // Not a resting site's video: picture in picture would be a way around the block.
-        for tab in tabs where tab.isPlayingVideo && tab.focusBlockedURL == nil
+        // `playing`: the tabs that were playing a moment ago (a hidden page can stop reporting it).
+        for tab in tabs where (playing?.contains(tab.id) ?? tab.isPlayingVideo) && tab.focusBlockedURL == nil
             && tab.webView?.fullscreenState == .notInFullscreen {
             tab.pictureInPicture(true)
             autoPictureInPictureTabs.insert(tab.id)
@@ -565,16 +570,54 @@ final class Browser {
         select(tab)
     }
 
-    /// Switching to another app floats the video on screen; coming back puts it back in the page
+    /// The browser window can be seen: on screen, in the current Space, not minimized, and not
+    /// entirely covered by other windows.
+    var browserWindowShowing: Bool {
+        guard let window = NSWindow.browser else { return false }
+        return window.isVisible && !window.isMiniaturized && window.isOnActiveSpace && window.occlusionState.contains(.visible)
+    }
+
+    /// Videos float when you can no longer see Sail's window (another app covers it, it's
+    /// minimized, or you went to another Space), not merely because another app took the
+    /// keyboard: clicking an app on another display leaves the video where it is (PLAN.md 55).
+    /// They come back into the page when the window shows again or Sail comes back in front
     /// (only the ones Sail floated, not one you put in picture-in-picture yourself).
+    /// Self-test only: act as if another app were in front (macOS won't deactivate Sail on request).
+    @ObservationIgnored var testActsInactive = false
+    private var appIsActive: Bool { NSApp.isActive && !testActsInactive }
+
+    private func floatIfWindowHidden(playing: Set<UUID>? = nil) {
+        guard settings.autoPictureInPicture, !appIsActive, !browserWindowShowing else { return }
+        floatPlayingVideos(visibleTabs, playing: playing)
+    }
+
+    private func returnFloatedVideos() {
+        for tab in visibleTabs where autoPictureInPictureTabs.contains(tab.id) { tab.pictureInPicture(false) }
+        autoPictureInPictureTabs.removeAll()
+    }
+
     private func watchAppSwitches() {
         let center = NotificationCenter.default
         center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.updateFocusPanel(appIsActive: false)
-                guard self.settings.autoPictureInPicture else { return }
-                self.floatPlayingVideos(self.visibleTabs)
+                // The other app's window comes forward a moment after it takes the keyboard.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.floatIfWindowHidden() }
+            }
+        }
+        center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, (note.object as? NSWindow)?.isBrowserWindow == true else { return }
+                if self.browserWindowShowing {
+                    self.returnFloatedVideos()
+                } else {
+                    // Occlusion flickers while windows move (and while another app's window comes
+                    // forward): float only if the window is still hidden a moment later, so a
+                    // flicker doesn't flip picture in picture on and off (PLAN.md 56).
+                    let playing = Set(self.visibleTabs.filter(\.isPlayingVideo).map(\.id))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.floatIfWindowHidden(playing: playing) }
+                }
             }
         }
         for name in [NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
@@ -589,8 +632,7 @@ final class Browser {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.updateFocusPanel(appIsActive: true)
-                for tab in self.visibleTabs where self.autoPictureInPictureTabs.contains(tab.id) { tab.pictureInPicture(false) }
-                self.autoPictureInPictureTabs.removeAll()
+                self.returnFloatedVideos()
             }
         }
     }

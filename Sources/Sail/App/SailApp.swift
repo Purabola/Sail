@@ -120,6 +120,12 @@ struct SailApp: App {
                 MenuButton(.webInspector, browser) { browser.showWebInspector() }
                 Divider()
             }
+            CommandGroup(after: .help) {
+                // Diagnostics (PLAN.md section 54): press when a full-screen video goes black.
+                Button("Mark Full-Screen Problem") { FullscreenDiagnostics.shared.mark() }
+                    .keyboardShortcut("m", modifiers: [.control, .option, .command])
+                Button("Show Full-Screen Log") { NSWorkspace.shared.activateFileViewerSelecting([FullscreenDiagnostics.shared.logURL]) }
+            }
             CommandMenu("Tabs") {
                 MenuButton(.pinTab, browser) { if let tab = browser.selectedTab { browser.togglePin(tab) } }
                 MenuButton(.renameTab, browser) { if let tab = browser.selectedTab, !browser.focusOverlayOpen { browser.startRename(tab) } }

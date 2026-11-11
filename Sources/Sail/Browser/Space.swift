@@ -266,6 +266,10 @@ final class Space: Identifiable {
         WebKitInternals.set(config.preferences, "_setScreenCaptureEnabled:", true)
         // Pages' positions (navigator.geolocation) come from Sail (Location.swift).
         Location.shared.provide(for: config)
+        PiPGuard.install()  // WebKit's picture-in-picture exit can't crash Sail (PLAN.md 56)
+        // Live Text on paused videos stays on: turning WebKit's TextRecognitionInVideosEnabled
+        // off made it end the page's process as soon as a video paused (the page still sends
+        // the analysis message). The black full screen it caused is repaired in PageHolder.
         if profile.preventsCrossSiteTracking == false {
             config.userContentController.addUserScript(Self.storageAccessScript)
         }
