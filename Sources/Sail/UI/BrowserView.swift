@@ -221,6 +221,7 @@ final class PageHolder: NSView {
 
     private var layerHostCheck: Timer?
     private var layerHostWatch: NSObjectProtocol?
+    private var webViewSizeWatch: NSObjectProtocol?
 
     private func fullscreenChanged(_ webView: WKWebView) {
         if webView.fullscreenState == .notInFullscreen {
@@ -228,6 +229,8 @@ final class PageHolder: NSView {
             layerHostCheck = nil
             layerHostWatch.map(NotificationCenter.default.removeObserver)
             layerHostWatch = nil
+            webViewSizeWatch.map(NotificationCenter.default.removeObserver)
+            webViewSizeWatch = nil
             reattachSoon()
         } else if layerHostCheck == nil {
             // At once when it changes size, and twice a second in case WebKit swaps the view.
@@ -236,6 +239,10 @@ final class PageHolder: NSView {
                 layerHostWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: host, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.keepLayerHostFilling() }
                 }
+            }
+            webView.postsFrameChangedNotifications = true
+            webViewSizeWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: webView, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.keepLayerHostFilling() }
             }
             layerHostCheck = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
                 MainActor.assumeIsolated {
@@ -251,8 +258,23 @@ final class PageHolder: NSView {
     /// Live Text overlay went into the web view and the layer host shrank to 0×0 and stayed so:
     /// the whole full screen went black, even after playing again, until you left it (PLAN.md
     /// section 54). Put it back to size.
+    ///
+    /// The web view itself must fill WebKit's full-screen window too. It keeps Sail's Auto Layout
+    /// setting there (no autoresizing mask) but none of the holder's constraints, so its size
+    /// holds only until something makes Auto Layout solve it: then it's 0×0 and the whole full
+    /// screen is black while the video plays on (the owner's mark of 2026-11-10 21:30, after a
+    /// Live Text overlay had been in the page; PLAN.md section 57). Put it back to the window's size.
     private func keepLayerHostFilling() {
         guard let webView, webView.fullscreenState != .notInFullscreen else { return }
+        if webView.fullscreenState == .inFullscreen,  // not during WebKit's entry animation
+           let container = webView.superview, container !== self, container.window?.isBrowserWindow == false {
+            let target = container.bounds
+            if target.width > 1, target.height > 1,
+               abs(webView.frame.width - target.width) > 1 || abs(webView.frame.height - target.height) > 1 {
+                FullscreenDiagnostics.shared.note("[repair] the web view was \(Int(webView.frame.width))×\(Int(webView.frame.height)) in WebKit's \(Int(target.width))×\(Int(target.height)) full-screen window: resized")
+                webView.frame = target
+            }
+        }
         let bounds = webView.bounds
         guard bounds.width > 1, bounds.height > 1 else { return }
         for host in webView.subviews where String(describing: type(of: host)) == "WKFlippedView" {

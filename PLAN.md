@@ -1160,3 +1160,27 @@ video-view controller swapped for one the PiP never presented) followed by the p
 PiP while its tab is hidden, which the guard catches (with `SAIL_PIP_NO_GUARD=1` the same run
 aborts with the owner's exception in `exitPIP`); and closing, sleeping and navigating a tab
 whose video is in PiP.
+
+## 57. Video full screen black: the web view itself at 0×0
+
+**Status: fixed (2026-11-10), cause partly inferred.** The owner's second mark (21:30:30, on a
+build that already had section 54's fix) is a different failure from section 54. From the entry at 21:30:17 on,
+every full-screen entry left the **web view** 0×0 inside WebKit's full-screen window (WebKit's
+layer host was 0×0 too), while YouTube kept playing (`frames 15 paints 30 in 0.5 s`). Section
+54's repair skipped it because it only resizes the layer host inside a web view that still has
+its size. Full screen had worked at 21:26–21:29 (four Live Text collapses, each repaired); in
+between, the inline page grew from 1014×804 to 1204×907 and YouTube moved on to the next video.
+
+What is known: in WebKit's full-screen window the web view keeps Sail's
+`translatesAutoresizingMaskIntoConstraints = false` (set in `PageHolder.attach`) and has no
+constraints to the window (measured: 0, with 4 to the holder inline). So its size holds only
+while nothing makes Auto Layout solve it. Once something does, the web view becomes 0×0 and the whole Space
+is black. The trigger wasn't reproduced; the likely candidate is VisionKit's Live Text overlay
+(`VKCImageAnalysisOverlayView`, present in the 0×0 entries) bringing Auto Layout into the web view.
+
+Fix: `PageHolder.keepLayerHostFilling` (the same frame-change watch and 0.5 s timer as section 54)
+also keeps the web view filling WebKit's full-screen window once full screen is fully entered
+(not during WebKit's entry animation), logged as `[repair] the web view was 0×0 in WebKit's
+…full-screen window: resized`. Self-test: full-screen suite check 9b (an overlay pinned to the web view with constraints, the web view
+forced to 0×0, a layout pass: back to the window's size at once, and the page whole afterwards).
+The suite also showed the web view collapsing by itself when the page's process ended during full screen (check 10), caught by the same repair. If the black screen comes back, the log will show whether this repair fired.

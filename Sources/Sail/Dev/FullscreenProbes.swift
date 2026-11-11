@@ -249,6 +249,37 @@ extension Browser {
             check(false, "video full screen: layer host repair (didn't enter or no layer host: \(FullscreenProbe.describe(tab)))")
         }
 
+        // 9b. The web view itself collapsing to 0×0 in WebKit's full-screen window (it has no
+        // constraints there; an overlay pinned to it with Auto Layout, as Live Text's is, plus a
+        // layout pass did it, and the whole full screen was black): it's put back to the window's size.
+        try? await Task.sleep(for: .milliseconds(600))
+        if await FullscreenProbe.enter(tab), let webView = tab.webView, let container = webView.superview {
+            let overlay = NSView()
+            overlay.translatesAutoresizingMaskIntoConstraints = false
+            webView.addSubview(overlay)
+            NSLayoutConstraint.activate([
+                overlay.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+                overlay.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
+                overlay.topAnchor.constraint(equalTo: webView.topAnchor),
+                overlay.bottomAnchor.constraint(equalTo: webView.bottomAnchor),
+            ])
+            webView.frame = .zero
+            try? await Task.sleep(for: .milliseconds(100))
+            let soon = webView.frame.size
+            container.needsLayout = true
+            container.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(700))
+            let filled = abs(webView.frame.width - container.bounds.width) < 2 && abs(webView.frame.height - container.bounds.height) < 2
+                && FullscreenProbe.layerHostFills(webView)
+            overlay.removeFromSuperview()
+            await FullscreenProbe.exitFromPage(tab)
+            let problem = await FullscreenProbe.problem(tab, browser: self)
+            check(filled && soon.width > 1 && problem == nil,
+                  "video full screen: the web view collapsing to 0×0 in WebKit's window is put back to size at once (after 0.1 s \(Int(soon.width))×\(Int(soon.height)), filled \(filled), after \(problem ?? "ok"))")
+        } else {
+            check(false, "video full screen: web view size repair (didn't enter: \(FullscreenProbe.describe(tab)))")
+        }
+
         // 10. The page's process ending during full screen (a crash, or macOS ending it for
         // memory, which shows as a black page): WebKit ends full screen, no full-screen window is
         // left, Sail reloads the page, and it's whole and can go full screen again.
