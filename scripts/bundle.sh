@@ -39,6 +39,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
          blocks access. Sail also asks you per site before allowing it. -->
     <key>NSCameraUsageDescription</key>      <string>Websites you allow can use the camera, for example for video calls.</string>
     <key>NSMicrophoneUsageDescription</key>  <string>Websites you allow can use the microphone, for example for video calls.</string>
+    <key>NSScreenCaptureUsageDescription</key>  <string>Websites you allow can see a screen or window you choose, for example to present in a video call.</string>
+    <key>NSLocationUsageDescription</key>    <string>Websites you allow can use your location, for example to show where you are on a map.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>  <string>Websites you allow can use your location, for example to show where you are on a map.</string>
     <!-- A browser opens http:// pages too. Without this, macOS (App Transport Security) silently
          refuses every plain-http page and redirect, e.g. Schoology's sign-in sending you back to
          http://school-portal.example/callback. Only web content is exempt; Sail's own requests stay https. -->

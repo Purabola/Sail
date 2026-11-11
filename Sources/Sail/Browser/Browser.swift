@@ -124,6 +124,8 @@ final class Browser {
     @ObservationIgnored var sidebarDragStart: Double?
     /// Camera/microphone answers per "site kind", for this run of Sail only.
     @ObservationIgnored var mediaPermissions: [String: WKPermissionDecision] = [:]
+    /// Screen-sharing answers per "site screen" (which picker, or Don't Allow), for this run only.
+    @ObservationIgnored var screenSharePermissions: [String: TabDelegate.ScreenShareAnswer] = [:]
     /// Import from Arc: the parsed plan (preview), or an error, or the result.
     var arcImportPlan: ArcImport?
     var arcImportError: String?
@@ -231,6 +233,7 @@ final class Browser {
         currentSpaceID = state.currentSpaceID
         extensions = ExtensionManager(folder: store.directory.appendingPathComponent("Extensions", isDirectory: true))
         extensions.attach(to: self)
+        SiteNotifications.install(for: self)  // website notifications, before any web view exists
         restore(state)
         // Before restoring the focus: one that ended while Sail was closed gets its summary.
         screenTime = ScreenTimeTracker(browser: self, log: isBenchmark ? ScreenTimeLog() : store.loadScreenTime())

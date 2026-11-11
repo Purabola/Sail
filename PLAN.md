@@ -503,13 +503,13 @@ Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch s
 
 **Known limits (need Apple entitlements; Safari stays the fallback):** passkeys/security keys, Apple Pay, iCloud Keychain / Passwords-app sync and its AutoFill.
 
-**Still open** (details in AUDIT.md "Remaining"): website notifications, screen sharing in Meet/Zoom web (untested), right-click menu additions, per-site permissions panel, Save As / resumable downloads, location access, private window, history import, AppleScript, translation, multiple windows (deliberately out). Untested on real sites: DRM video (Netflix, Spotify), Meet screen share, Gmail notifications, Maps location. (2026-11-10: screen sharing, notifications and location are being built in a separate session.)
+**Still open** (details in AUDIT.md "Remaining"; website notifications, screen sharing and location were done later, §53): right-click menu additions, per-site permissions panel, Save As / resumable downloads, private window, history import, AppleScript, translation, multiple windows (deliberately out). Untested on real sites: DRM video (Netflix, Spotify), and the §53 features on Meet, Gmail and Maps.
 
 **Also open (2026-11-10):**
 - YouTube ads: the weekly-refreshed key/selector file and the "Block YouTube ads" switch from §41 aren't built, so a YouTube change needs a new build. Signed in, YouTube shows its ads (§48).
 - The upload chooser can't pick several recent files at once (§44).
 - Focus decisions waiting on the owner (§42): blocking embedded frames, a focus clock that ignores Mac time changes, remembering the pill's display.
-- Hand checks: SHAKEDOWN.md is unticked, and its Round 6 covers sections 42–52.
+- Hand checks: SHAKEDOWN.md is unticked, and its Round 6 covers sections 42–52 (not yet §53).
 
 **How to test.** `SAIL_SELFTEST=1` with a throwaway `SAIL_STATE_DIR` (see Dev/Probes.swift header for every hook): foreground launches pass everything; background launches fail only the window-only checks (focus, PiP). Password test: throwaway keychain + fake CSV (`SAIL_TEST_KEYCHAIN`, `SAIL_PASSWORD_TEST`). Hand checks: SHAKEDOWN.md. Performance switches: `SAIL_NO_PAGE_SCRIPTS`, `SAIL_NO_BLOCKER`, `SAIL_NO_MASK`, `SAIL_NO_INSPECT`; timings `SAIL_LOAD_TIMING`, `SAIL_DOM_BENCH`; energy `scripts/energy-log.swift` + `scripts/energy-report.py`.
 
@@ -1057,3 +1057,115 @@ still does both. What was missing:
   through some runs (the test then stops with no summary). With SAIL_FULLSCREEN_VERBOSE=1 the
   test logs who sent a quit, and why the window didn't take full screen when it doesn't. `SAIL_FULLSCREEN_VERBOSE=1` prints what the page holder chain and
   windows look like when a check fails.
+
+## 53. Screen sharing, website notifications, location
+
+The three biggest everyday gaps left (AUDIT A#6, A#7, A#15). All three turned out possible on
+macOS 27.2's system WebKit, through private hooks found by listing the Objective-C runtime and
+WebKit's exported C functions, then tried end to end in a standalone prototype before Sail.
+
+**What WebKit offers (and doesn't).**
+- Prompts are private `WKUIDelegate` methods: `_webView:requestDisplayCapturePermissionForOrigin:
+  initiatedByFrame:withSystemAudio:decisionHandler:` (answer 0 no, 1 screen picker, 2 window
+  picker), `_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:`, and for
+  location the private `_webView:requestGeolocationPermissionForOrigin:…` plus macOS 27's new
+  public `webView(_:requestGeolocationPermissionFor:initiatedBy:decisionHandler:)`. With both
+  implemented, WebKit 27.2 calls only the public one, once per request. The private one's answer
+  is a `WKPermissionDecision` number (1 grant, 2 deny), not a yes/no: a `false` would arrive as 0,
+  "prompt", and WebKit would ask again with its own alert (found in review; macOS 15.4–26 only).
+- Showing notifications and supplying positions have no Objective-C API on macOS: WebKit's C API
+  does it (`WKNotificationManagerSetProvider`, `WKGeolocationManagerSetProvider`, exported by
+  WebKit.framework but not in the SDK), looked up at run time (`WebKitC.swift`); a missing
+  function turns the feature off instead of crashing.
+- **Every `WKWebViewConfiguration()` has a process pool of its own** on macOS 27 (none is
+  `_sharedProcessPool`), each with its own notification and geolocation manager. So Sail attaches
+  both providers to each tab's configuration in `Space.makeConfiguration`, before its web view
+  exists; popups share their opener's pool. (A first try used one pool for everything: it was
+  freed at once and crashed Sail at launch.)
+- WebKit doesn't find positions itself on macOS (it doesn't link CoreLocation): without a
+  provider, "find me" never answers.
+- WebKit asks for location and capture only for a page on screen; a background tab's request
+  waits until you look at it.
+- In a non-persistent data store WebKit refuses notification permission without asking. Real
+  profiles are persistent; the self-test uses a throwaway on-disk store.
+- Web Push (notifications with the tab closed) still needs Apple's `webpushd` entitlement: not
+  possible. Page and service-worker notifications while the tab is open work.
+
+**Screen sharing** (Meet's Present, Zoom on the web). `getDisplayMedia` reaches a sheet on the
+tab's window: "Allow meet.google.com to see your screen?" ("…and hear its sound?" when the page
+asks for system audio) with Share Screen…, Share Window… and Don't Allow (Esc). macOS's own picker
+then asks what to share; the first time, macOS asks to allow Sail under Privacy & Security →
+Screen & System Audio Recording (`NSScreenCaptureUsageDescription` added). The answer is kept per
+site until quit (`Browser.screenSharePermissions`, beside the camera/mic answers), so a remembered
+Share goes straight to that picker. A framed site is asked for as itself ("zoom.us (in
+example.com)"), like the camera. `_setScreenCaptureEnabled` is set explicitly (already the default).
+
+**Website notifications** (Gmail, Calendar, Schoology, Slack; `SiteNotifications.swift`).
+- Asking: "Allow mail.google.com to show notifications?" Allow / Don't Allow. Unlike camera/mic,
+  answers are kept **on disk** (`Settings.notificationSites`, per origin as WebKit writes it,
+  e.g. `https://mail.google.com`): WebKit seeds `Notification.permission` for every new page from
+  this list and Gmail reads it at load, so forgetting at quit would mean Gmail asking every launch.
+  Each answer reaches already-open pages (`DidUpdateNotificationPolicy`); WebKit asks again on each
+  `requestPermission()`, which Sail answers from the list without a sheet. No window → no, not kept.
+- Settings → Privacy → **Website Notifications** lists the answered sites, Allowed / Not allowed,
+  each with Remove (the site asks again; open pages go back to "default").
+- Delivery: UserNotifications. Title, the site as subtitle, the body; one thread per site; a
+  re-sent tag replaces the old notification, as in other browsers. macOS is asked for permission
+  the first time you click Allow for any site (never at launch); if macOS says no, a toast says so.
+  Banners show while Sail is in front too. `close()`, the tab closing or sleeping, and dismissing
+  in Notification Center all reach the page (onclose).
+- Clicking one brings Sail forward, switches to the tab that sent it (its Space too), and runs the
+  page's onclick (Gmail opens the message). That tab gone → another tab of the site, else the
+  site in a new tab (also when that tab has since gone to another site); from an earlier launch →
+  just Sail in front. In another Space, the tab becomes that Space's tab and only the Space switch
+  runs, so a video full screen here still ends first and the switch isn't lost. Service-worker notifications
+  (`registration.showNotification`) work too; their click reaches the worker.
+- During Focus, sites Focus is resting don't notify.
+- **Tabs on sites allowed to notify don't fall asleep on the timer** (`Hibernator.sweep`):
+  sleeping closes the page, which takes its notifications out of Notification Center and stops
+  new ones, so a background Gmail went quiet after 30 minutes. Memory pressure still sleeps them.
+- `navigator.permissions.query({name: 'notifications'})` said "prompt" even when allowed: a tiny
+  page script answers it from `Notification.permission`, notifications only (WebKit's
+  `_webView:queryPermission:` would have to answer camera, microphone and location too).
+- Test copies (`SAIL_STATE_DIR`) never touch Notification Center.
+
+**Location** (Maps' "find me", store finders; `Location.swift`). "Allow maps.google.com to use
+your location?" Allow / Don't Allow, kept per site until quit like the camera. Positions come from
+CoreLocation through WebKit's geolocation provider: macOS is asked for "when in use" the first
+time a site you allowed starts looking; accuracy follows `enableHighAccuracy`; altitude, heading
+and speed pass through when valid; updates stop when no page in a pool is watching. If macOS says
+no, pages get error 2 and Sail says once per run where to allow it (Privacy & Security → Location
+Services, with an Open System Settings button). `NSLocationUsageDescription` and
+`NSLocationWhenInUseUsageDescription` added.
+
+**How it was built.** Research and the shared base here; then the two parts in parallel, each in
+its own worktree (notifications; screen sharing + location), merged, and a read-only review
+(three reviewers, each checked by a skeptic) whose four confirmed findings are fixed above.
+
+**Self-tests** (also in the full self-test; local loopback server, `localhost` and `127.0.0.1` as
+two sites; the macOS side is stubbed: WebKit's mock screens/windows, a fake position source, a
+recording Notification Center, so nothing real is captured, located or posted):
+- `SAIL_SITE_PERMISSIONS_TEST=1` (`Dev/SitePermissionProbes.swift`, 15 checks): usage strings in
+  the bundle; Share Screen / Share Window / Don't Allow / remembered / a framed site; location
+  Allow with every field, remembered, watch + clearWatch start/stop, high accuracy, Don't Allow
+  (error 1), the private callback answering 1 or 2 (called directly), a framed site and two frames asking at once (one sheet), two watchers in one tab,
+  macOS saying no (error 2, one sheet).
+- `SAIL_NOTIFICATIONS_TEST=1` (`Dev/NotificationProbes.swift`, 16 checks): starts at default;
+  sheet → Allow → granted, kept, macOS asked once; permissions.query agrees; delivery with title,
+  body, site, tab and onshow; a click switches tab and Space and runs onclick; close(); a new tab
+  (new process) sees granted at load; a re-sent tag replaces; closing the tab clears; Don't Allow
+  remembered with no second sheet and nothing delivered; Remove in Settings; encode/decode;
+  Focus drops; a service worker's notification and click; the timed sleep skips an allowed
+  site's tab; a click after its tab went to another site opens the notification's site.
+- Sheets need the window on screen; without it those checks print SKIP.
+- Full self-test after all of it (2026-11-10, installed build): 448 checks pass; the only skips
+  are two older checks that need the window in front. A run while the screen was locked failed
+  only the window checks (focus, PiP, full screen, downloads, PDF), as expected.
+
+**Not verified** (needs the real thing, not a test): macOS's real screen/window picker and the
+Screen Recording prompt; real CoreLocation fixes and the Location Services prompt; real banners in
+Notification Center and the macOS notification prompt for a self-signed Sail (the owner's notes
+say macOS 26+ silently drops notifications from apps it doesn't trust, so check Gmail once on the
+installed app); a click that launches Sail from quit; Meet, Zoom, Gmail, Calendar, Schoology,
+Slack and Maps themselves (no sign-ins by rule). Notification icons aren't shown (Notification
+Center needs a file attachment) and `silent` is ignored. Extension pages get neither provider.

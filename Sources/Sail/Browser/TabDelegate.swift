@@ -553,6 +553,17 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     // MARK: Camera and microphone
 
+    /// Who a permission sheet names, and the start of the key its answer is remembered under.
+    /// WebKit passes the tab's site; the one asking may be a frame in it (Edpuzzle in Schoology).
+    /// Name both, so the answer is for that pair only. A sandboxed frame has no site of its own,
+    /// so it's never mistaken for the page.
+    static func siteAsking(_ origin: WKSecurityOrigin, _ frame: WKFrameInfo) -> String {
+        let frameHost = frame.securityOrigin.host
+        if frame.isMainFrame || frameHost == origin.host { return origin.host }
+        if frameHost.isEmpty { return "a sandboxed frame in \(origin.host)" }
+        return "\(frameHost) (in \(origin.host))"
+    }
+
     /// Asks once per site and kind (camera, microphone, both) while Sail is open.
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
@@ -563,18 +574,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             case .microphone: "microphone"
             default: "camera and microphone"
             }
-            // WebKit passes the tab's site; the one asking may be a frame in it (Edpuzzle in
-            // Schoology). Name both, and remember the answer for that pair only. A sandboxed frame
-            // has no site of its own, so it's never mistaken for the page.
-            let frameHost = frame.securityOrigin.host
-            let who: String
-            if frame.isMainFrame || frameHost == origin.host {
-                who = origin.host
-            } else if frameHost.isEmpty {
-                who = "a sandboxed frame in \(origin.host)"
-            } else {
-                who = "\(frameHost) (in \(origin.host))"
-            }
+            let who = Self.siteAsking(origin, frame)
             let key = "\(who) \(what)"
             if let remembered = browser?.mediaPermissions[key] {
                 decisionHandler(remembered)
@@ -595,6 +595,129 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                     self?.browser?.mediaPermissions[key] = decision
                     decisionHandler(decision)
                 }
+            }
+        }
+    }
+
+    // MARK: Screen sharing
+
+    /// An answer to "see your screen?", in WebKit's own numbers (WKDisplayCapturePermissionDecision).
+    enum ScreenShareAnswer: Int { case dontAllow = 0, screen = 1, window = 2 }
+
+    /// getDisplayMedia: Meet's Present, Zoom on the web. WebKit asks which picker to show, then
+    /// macOS's picker lets you choose the screen or window. Asked once per site while Sail is open;
+    /// a remembered Share answer goes straight to that picker.
+    @objc(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:)
+    func webView(_ webView: WKWebView, requestDisplayCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, withSystemAudio: Bool,
+                 decisionHandler: @escaping (Int) -> Void) {
+        MainActor.assumeIsolated {
+            let who = Self.siteAsking(origin, frame)
+            let key = "\(who) screen"
+            if let remembered = browser?.screenSharePermissions[key] {
+                decisionHandler(remembered.rawValue)
+                return
+            }
+            guard let window = webView.window else {
+                decisionHandler(ScreenShareAnswer.dontAllow.rawValue)
+                return
+            }
+            let browser = self.browser
+            askOnce(key, in: window, answers: [ScreenShareAnswer.screen, .window, .dontAllow], alert: {
+                let alert = NSAlert()
+                alert.messageText = withSystemAudio ? "Allow \(who) to see your screen and hear its sound?"
+                                                    : "Allow \(who) to see your screen?"
+                alert.informativeText = "macOS then asks what to share. The first time, it asks you to allow Sail "
+                    + "in System Settings → Privacy & Security → Screen & System Audio Recording. "
+                    + "Sail remembers your answer for this site until you quit."
+                alert.addButton(withTitle: "Share Screen…")
+                alert.addButton(withTitle: "Share Window…")
+                alert.addButton(withTitle: "Don't Allow").keyEquivalent = "\u{1b}"
+                return alert
+            }) { answer in
+                browser?.screenSharePermissions[key] = answer
+                decisionHandler(answer.rawValue)
+            }
+        }
+    }
+
+    // MARK: Location
+
+    /// Which callbacks asked for a location, in order ("public" on macOS 27, "private" before);
+    /// both lead to `askForLocation`. Only for the self-test, which empties it.
+    @MainActor static var locationAskedThrough: [String] = []
+
+    /// navigator.geolocation: Maps' "find me", store finders. WebKit before macOS 27 asks here.
+    /// The positions themselves come from Location.swift. This callback's answer is a
+    /// WKPermissionDecision (an NSInteger: 0 prompt, 1 grant, 2 deny), not a yes/no: a Bool `false`
+    /// would arrive as 0, "prompt", and WebKit would ask again with its own alert.
+    @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
+    func webViewAsksForLocation(_ webView: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,
+                                decisionHandler: @escaping (Int) -> Void) {
+        MainActor.assumeIsolated {
+            askForLocation(webView, origin: origin, frame: frame, through: "private") {
+                decisionHandler(($0 ? WKPermissionDecision.grant : .deny).rawValue)
+            }
+        }
+    }
+
+    /// The same question through macOS 27's public callback.
+    @available(macOS 27.0, *)
+    @objc(webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
+    func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo,
+                 decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        MainActor.assumeIsolated {
+            askForLocation(webView, origin: origin, frame: frame, through: "public") { decisionHandler($0 ? .grant : .deny) }
+        }
+    }
+
+    /// Asks once per site while Sail is open, like the camera and microphone.
+    @MainActor private func askForLocation(_ webView: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,
+                                           through entry: String, answer: @escaping (Bool) -> Void) {
+        if Self.locationAskedThrough.count < 20 { Self.locationAskedThrough.append(entry) }
+        let who = Self.siteAsking(origin, frame)
+        let key = "\(who) location"
+        if let remembered = browser?.mediaPermissions[key] {
+            answer(remembered == .grant)
+            return
+        }
+        guard let window = webView.window else {
+            answer(false)
+            return
+        }
+        let browser = self.browser
+        askOnce(key, in: window, answers: [true, false], alert: {
+            let alert = NSAlert()
+            alert.messageText = "Allow \(who) to use your location?"
+            alert.informativeText = "Sail remembers your answer for this site until you quit."
+            alert.addButton(withTitle: "Allow")
+            alert.addButton(withTitle: "Don't Allow").keyEquivalent = "\u{1b}"
+            return alert
+        }) { allowed in
+            browser?.mediaPermissions[key] = allowed ? .grant : .deny
+            answer(allowed)
+        }
+    }
+
+    /// Permission sheets up now, by what they ask, with everyone waiting for the answer.
+    @MainActor private static var asking: [String: [(Int) -> Void]] = [:]
+
+    /// Shows the sheet `alert` makes, unless the same question is already up (WebKit asking twice
+    /// for one request, or a page asking again before you've answered): then this waits for that
+    /// answer instead of stacking a second sheet. `answers` are the buttons' answers, in order.
+    @MainActor private func askOnce<Answer>(_ key: String, in window: NSWindow, answers: [Answer],
+                                            alert makeAlert: () -> NSAlert, then: @escaping (Answer) -> Void) {
+        let waiter = { (index: Int) in then(answers.indices.contains(index) ? answers[index] : answers[answers.count - 1]) }
+        if Self.asking[key] != nil {
+            Self.asking[key]?.append(waiter)
+            return
+        }
+        Self.asking[key] = [waiter]
+        makeAlert().beginSheetModal(for: window) { response in
+            MainActor.assumeIsolated {
+                let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+                for waiting in Self.asking.removeValue(forKey: key) ?? [] { waiting(index) }
             }
         }
     }

@@ -8,6 +8,10 @@ struct Settings: Codable {
     var searchEngineID = SearchEngine.google.id
     /// Page zoom per site ("example.com": 1.25). Sites at 100% aren't stored.
     var zoomLevels: [String: Double] = [:]
+    /// Website notifications: each site's answer to "Allow … to show notifications?", by origin
+    /// ("https://mail.google.com", with ":port" when not the default). Kept on disk, unlike camera
+    /// and microphone answers: pages read it at load (SiteNotifications.swift).
+    var notificationSites: [String: Bool] = [:]
     /// Float a playing video in picture-in-picture when you switch away from its tab (Arc does this).
     var autoPictureInPicture = true
     /// Built-in ad and tracker blocker on/off (sites can also be allowed one by one).
@@ -77,6 +81,7 @@ struct Settings: Codable {
         defaultArchive = (try? c.decodeIfPresent(ArchiveInterval.self, forKey: .defaultArchive)) ?? defaults.defaultArchive
         searchEngineID = (try? c.decodeIfPresent(String.self, forKey: .searchEngineID)) ?? defaults.searchEngineID
         zoomLevels = (try? c.decodeIfPresent([String: Double].self, forKey: .zoomLevels)) ?? defaults.zoomLevels
+        notificationSites = (try? c.decodeIfPresent([String: Bool].self, forKey: .notificationSites)) ?? defaults.notificationSites
         autoPictureInPicture = (try? c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture)) ?? defaults.autoPictureInPicture
         blockerEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .blockerEnabled)) ?? defaults.blockerEnabled
         preventCrossSiteTracking = (try? c.decodeIfPresent(Bool.self, forKey: .preventCrossSiteTracking))

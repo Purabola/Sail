@@ -4,6 +4,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         handleOpenDocuments()  // a launch from Finder sends its files before launching finishes
+        SiteNotifications.connectNotificationCenter()  // before launching ends, so a click that launched Sail arrives
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

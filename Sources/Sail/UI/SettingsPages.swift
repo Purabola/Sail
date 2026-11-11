@@ -133,6 +133,8 @@ struct PrivacySettings: View {
                     .foregroundStyle(.secondary)
             }
 
+            NotificationSitesSection()
+
             Section {
                 Toggle("Count screen time", isOn: Binding(
                     get: { browser.settings.screenTimeEnabled },

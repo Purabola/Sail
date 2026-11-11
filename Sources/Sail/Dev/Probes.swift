@@ -21,8 +21,13 @@ import PDFKit
 //                          sleep, splits, a full-screen window; Dev/FullscreenProbes.swift), then quit.
 //                          Needs the window in front. SAIL_FULLSCREEN_VERBOSE=1 prints more;
 //                          SAIL_FULLSCREEN_YOUTUBE=<watch url> also YouTube's own button (network)
+//   SAIL_SITE_PERMISSIONS_TEST=1  only the screen sharing and location checks (a local server, mock
+//                          screens and a fake position source: no real capture or CoreLocation;
+//                          Dev/SitePermissionProbes.swift), then quit. Needs the window on screen
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
+//   SAIL_NOTIFICATIONS_TEST=1  only the website notifications checks (permission sheet, delivery to a stand-in
+//                          for Notification Center, clicks, Settings; Dev/NotificationProbes.swift), then quit
 //   SAIL_FRAME_COOKIES=<url,url…>  open each page in turn and list the cookies stored (names, never values)
 //   SAIL_PORTAL_TEST=1       how far school-portal.example's Schoology sign-in popup gets (no credentials entered)
 //   SAIL_HTTP_TEST=<url>   a plain-http page loads (App Transport Security)
@@ -88,10 +93,35 @@ extension Browser {
                 exit(failures == 0 ? 0 : 1)
             }
         }
+        if env["SAIL_SITE_PERMISSIONS_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runSitePermissionsSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
         if env["SAIL_EMBED_SIGNIN_TEST"] != nil {
             Task { @MainActor in
                 var failures = 0
                 await runEmbedSignInSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_NOTIFICATIONS_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runNotificationSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }
@@ -1640,8 +1670,10 @@ extension Browser {
             await runUploadSelfTest(check)
             await runDownloadSelfTest(check)
             await runDownloadPolicySelfTest(check)
+            await runNotificationSelfTest(check)
             await runEmbedSignInSelfTest(check)
             await runFileSelfTest(check)
+            await runSitePermissionsSelfTest(check)
             await runPlannerSelfTest(check)
             // Classes (Dev/ClassProbes.swift).
             await runClassesSelfTest(check)
