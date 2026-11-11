@@ -287,7 +287,10 @@ final class SiteNotifications {
             window.makeKeyAndOrderFront(nil)
         }
         guard info["run"] == Self.run, let origin = info["origin"] else { return }  // from before a relaunch
-        let sender = info["tab"].flatMap(UUID.init(uuidString:)).flatMap { id in browser.allTabs.first { $0.id == id } }
+        // The tab that sent it, while it's still on that site (it may have gone elsewhere since).
+        let sender = info["tab"].flatMap(UUID.init(uuidString:)).flatMap { id in
+            browser.allTabs.first { $0.id == id && SiteNotifications.origin(of: $0.url) == origin }
+        }
         if let tab = sender ?? browser.tab(onSite: origin) {
             browser.showTabForNotification(tab)
         } else if let url = URL(string: origin) {
@@ -462,12 +465,18 @@ extension Browser {
             ?? matching.first(where: \.isAwake) ?? matching.first
     }
 
-    /// Shows the tab a notification came from, in its own Space.
+    /// Shows the tab a notification came from, in its own Space. In another Space, it becomes that
+    /// Space's tab and only the Space switch runs: switchSpace waits for a video here to leave full
+    /// screen, and a select() right after it would wait too, in the old Space, and cancel the switch.
     func showTabForNotification(_ tab: Tab) {
         guard let home = spaces.first(where: { $0.allTabs.contains { $0 === tab } }) else { return }
         if visibleTabs.contains(where: { $0 === tab }) { return }
-        if home !== space { switchSpace(to: home) }
-        select(tab)
+        if home !== space {
+            home.selectedTabID = tab.id
+            switchSpace(to: home)
+        } else {
+            select(tab)
+        }
     }
 }
 

@@ -25,8 +25,8 @@ fallback. Realistic target: never need Arc or Chrome, open Safari rarely.
 | 3 | ✅ **Address bar**: `localhost:3000` becomes a Google search (no dot); IPs and domains are forced to https with no http fallback (routers, http-only sites) | High | S |
 | 4 | ✅ **No Inspect Element / Web Inspector** for pages (`isInspectable` only set for extensions) | High | S |
 | 5 | **Passkeys / WebAuthn** — needs Apple's browser entitlement + paid developer account. Not fixable; use password + authenticator code, or Safari for passkey-only accounts | High | — |
-| 6 | **Website notifications** (Gmail, Calendar, Slack, Discord) — needs private WebKit hooks; Web Push (tab closed) isn't feasible | Med–High | M |
-| 7 | **Screen sharing in Meet/Zoom web** (getDisplayMedia) — only camera/mic handled; needs a WebKit preference + Screen Recording permission (unverified) | Med–High | S–M |
+| 6 | ✅ **Website notifications** (Gmail, Calendar, Slack, Discord) — done 2026-11-10 through private WebKit hooks (PLAN.md §53); Web Push (tab closed) isn't feasible | Med–High | M |
+| 7 | ✅ **Screen sharing in Meet/Zoom web** (getDisplayMedia) — done 2026-11-10 (PLAN.md §53); real Meet "Present" still to try | Med–High | S–M |
 | 8 | ✅ **A background tab with half-typed text can be put to sleep** (30 min or memory pressure) and lose the draft | Med–High | S |
 | 9 | **Right-click on links/images is WebKit's stock menu**: no Open in Split View, Open in Space, Save Image As…, Inspect | Medium | M |
 | 10 | **Site permissions forgotten on quit; no per-site panel** (permissions, clear site data, zoom, blocker in one place). Fixing one broken login today means deleting a whole profile | Medium | S–M |
@@ -34,7 +34,7 @@ fallback. Realistic target: never need Arc or Chrome, open Safari rarely.
 | 12 | **Local files**: can't Open With Sail for .html/.pdf, can't drop files/links from Finder or other apps onto the sidebar, `file:` URLs ignored when opened from outside | Medium | S–M |
 | 13 | **Only Google**: no DuckDuckGo/Kagi/Bing, custom engines or keyword shortcuts ("yt cats") | Medium | S |
 | 14 | **Downloads**: always ~/Downloads, no Save Link As…, failed downloads restart from zero, list forgotten on relaunch | Medium | S |
-| 15 | **Location access** (maps "find me", store finders) — no usage string, no permission hook | Medium | S–M |
+| 15 | ✅ **Location access** (maps "find me", store finders) — done 2026-11-10 (PLAN.md §53) | Medium | S–M |
 
 Next in line: private window/profile, history import from Arc/Chrome, AppleScript (what Raycast/Alfred use to read the current tab), page translation, address/card autofill.
 
@@ -124,7 +124,7 @@ Next in line: private window/profile, history import from Arc/Chrome, AppleScrip
 - Peek sidebar closes at a fixed 262 pt, not the actual sidebar width.
 - *Plausible*: the save-password bar's Save takes plain Return anywhere in the window.
 - Performance: every tab row redraws on any hover/drag change; every favicon download redraws all icons.
-- Info.plist: no document types (Open With), no location usage string, version never bumps.
+- Info.plist: no document types (Open With), version never bumps. (Location and screen-recording usage strings added in §53.)
 - Extensions: load errors only in the log; renaming an extension folder loses its data.
 
 ---
@@ -135,22 +135,20 @@ Next in line: private window/profile, history import from Arc/Chrome, AppleScrip
 - **Batch 2 (2026-10-21)**: B3 divider, B8 split sleep, B9–B12 blocker, B16 command bar, B17 collapsed-folder split, B18 phantom drag, B19 download links, B20 Space bar, A#2 error pages, A#11 tab actions, A#13 search engines, popup ⇧⌘T/other-Space closing. See PLAN.md §25.
 
 - **After batch 2 (2026-10-21 → 26)**: A#14 downloads (right-click Download Image, frame attachments, persistent list; Save As/resume still open), A#5 passwords made workable without Apple's entitlement (encrypted vault, one Keychain approval, autofill, account menu; passkeys still impossible), verification codes from Messages/Mail, B6/B13 data safety follow-ups, PiP fixes, YouTube redirect sign-in, pages saved as .html, Speedometer 41 → 53 (page scripts listen only on login/code fields), white flash, blocker re-apply, "Make Default" button (A: default browser), cross-Space split view, closing returns to the last tab. See PLAN.md §26–39.
+- **Site permissions (2026-11-10)**: A#7 screen sharing, A#6 website notifications (kept on disk, Settings → Privacy list), A#15 location (CoreLocation through WebKit's provider). Untested on the real sites. See PLAN.md §53.
 
 ## Remaining (2026-10-26)
 
 | From | Item | Impact |
 |---|---|---|
 | A#5 | Passkeys / security keys, Apple Pay, Passwords-app AutoFill — need Apple's entitlement; keep Safari for these | High (not fixable here) |
-| A#6 | Website notifications (private WebKit hooks; no Web Push) | Med–High |
-| A#7 | Screen sharing in Meet/Zoom web — untested | Med–High |
 | A#9 | Right-click menu: Open in Split View / Space, Save Image As… | Medium |
 | A#10 | Per-site panel: remembered permissions, clear site data | Medium |
 | A#12 | Local files: Open With Sail, drops from Finder/other apps | Medium |
 | A#14 | Downloads: Save As / ask where, resume failed downloads | Medium |
-| A#15 | Location access | Medium |
 | — | Private window, history import, AppleScript, translation | Low–Med |
 | B | Low items still open: ⇧⌘T duplicate after Archive restore, history keeps sign-in tokens in URLs, favicon cache pruning, Arc import twice duplicates, sidebar re-render on hover (perf) | Low |
-| Test | DRM video (Netflix/Spotify), Meet "Present", Gmail notifications, Maps location — check before deleting Chrome/Arc | — |
+| Test | DRM video (Netflix/Spotify); on real sites, the §53 features: Meet "Present" (macOS picker + Screen Recording prompt), Gmail notifications (banners from a self-signed Sail), Maps location — check before deleting Chrome/Arc | — |
 
 Measured notes: Speedometer 3.1 Sail 53.3 vs Safari 55 (blocker ≈ 2 points; corner clipping and inspector 0). Load times match Safari within network noise. WebKit's macOS 27 `webView:willSubmitForm:` isn't called for third-party apps yet.
 

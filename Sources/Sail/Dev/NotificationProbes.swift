@@ -268,6 +268,35 @@ extension Browser {
               && SiteNotifications.origin(of: selectedTab?.url) == siteA && workerEvents.contains("swclick:From worker"),
               "website notifications: a service worker's notification is shown, and a click opens its site and reaches the worker (got \(worker), \(fromWorker.map { "persistent \($0.isPersistent), tab \($0.tabID == nil ? "none" : "set")" } ?? "nothing shown"), page \(workerEvents))")
 
+        // The timed sleep leaves a tab on a site allowed to notify awake (sleeping closes its page,
+        // and its notifications with it); a background tab of another site still sleeps.
+        let quiet = await openPage(siteB, "b3")
+        switchSpace(to: other)
+        tabA.lastActive = .distantPast
+        quiet.lastActive = .distantPast
+        hibernator.sweep()
+        await until(3) { !quiet.isAwake }
+        try? await Task.sleep(for: .milliseconds(500))
+        let slept = (tabA.isAwake, quiet.isAwake)
+        switchSpace(to: home)
+        check(slept == (true, false),
+              "website notifications: the timed sleep skips a tab on a site allowed to notify, not others (got allowed site \(slept.0 ? "awake" : "asleep"), other site \(slept.1 ? "awake" : "asleep"))")
+
+        // A click after the tab that sent it went to another site shows the notification's site,
+        // not that tab (here a new tab of it: no other tab is on it).
+        _ = await run(tabA, "return __send('Moved', { body: 'then left', tag: 'moved' })")
+        await until(3) { stub.delivered.contains { $0.title == "Moved" } }
+        let moved = stub.delivered.first { $0.title == "Moved" }
+        let tabsBefore = allTabs
+        tabA.load(URL(string: "\(siteB)/page?label=moved")!)
+        await until(5) { SiteNotifications.origin(of: tabA.url) == siteB && !tabA.isLoading }
+        if let moved { notifications.clicked(moved.userInfo) }
+        try? await Task.sleep(for: .milliseconds(800))
+        let shown = selectedTab
+        opened += allTabs.filter { tab in !tabsBefore.contains { $0 === tab } }
+        check(moved != nil && shown !== tabA && SiteNotifications.origin(of: shown?.url) == siteA,
+              "website notifications: a click after its tab went to another site opens the notification's site, not that tab (got \(moved == nil ? "nothing sent" : shown === tabA ? "the moved tab" : SiteNotifications.origin(of: shown?.url) ?? "no tab"))")
+
         // Put back what the test changed, and empty the test's data store (its service worker too).
         _ = await run(tabA, "for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); return 1")
         await store?.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)

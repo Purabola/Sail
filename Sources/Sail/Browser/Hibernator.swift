@@ -24,12 +24,19 @@ final class Hibernator {
         pressure.activate()
     }
 
-    /// Sleeps background tabs that have been off screen longer than the setting.
+    /// Sleeps background tabs that have been off screen longer than the setting. Not a tab on a
+    /// site you allowed to show notifications (Gmail, Calendar, Slack): sleeping closes its page,
+    /// which takes its notifications out of Notification Center and stops new ones. Memory
+    /// pressure still sleeps those too.
     func sweep() {
         let cutoff = Date.now.addingTimeInterval(-Double(browser.settings.sleepAfterMinutes) * 60)
-        for tab in backgroundAwakeTabs() where tab.lastActive < cutoff {
+        for tab in backgroundAwakeTabs() where tab.lastActive < cutoff && !mayNotify(tab) {
             sleepUnlessPlaying(tab)
         }
+    }
+
+    func mayNotify(_ tab: Tab) -> Bool {
+        SiteNotifications.origin(of: tab.url).map { browser.settings.notificationSites[$0] == true } ?? false
     }
 
     func sleepAllBackground(reason: String) {

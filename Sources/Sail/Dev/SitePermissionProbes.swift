@@ -39,6 +39,7 @@ extension Browser {
         let probe = SitePermissionProbe(browser: self, port: port)
         await probe.screenSharing(check)
         await probe.location(check)
+        await probe.privateLocationCallback(check)
     }
 }
 
@@ -50,6 +51,30 @@ private struct SitePermissionProbe {
     var page: URL { URL(string: "http://localhost:\(port)/page")! }
     var otherPage: URL { URL(string: "http://127.0.0.1:\(port)/page")! }
     func embed(_ allow: String) -> URL { URL(string: "http://localhost:\(port)/embed?allow=\(allow)")! }
+
+    /// Before macOS 27 WebKit asks through its private callback, whose answer is a
+    /// WKPermissionDecision number (1 grant, 2 deny): a yes/no "no" would arrive as 0, "prompt",
+    /// and WebKit would ask with its own alert. WebKit 27 calls the public one, so this calls the
+    /// private one directly for a frame (Sail's page scripts list frames, not the main one), once
+    /// with "yes" remembered for its site and once with "no": no sheet, so no window needed.
+    func privateLocationCallback(_ check: (Bool, String) -> Void) async {
+        let key = "127.0.0.1 location"
+        let saved = browser.mediaPermissions[key]
+        let (host, frames) = await open(embed("geolocation"), frames: true)
+        var numbers: [Int] = []
+        if let webView = host.webView, let frame = frames.first {
+            let delegate = TabDelegate()
+            delegate.tab = host
+            for remembered in [WKPermissionDecision.grant, .deny] {
+                browser.mediaPermissions[key] = remembered
+                delegate.webViewAsksForLocation(webView, origin: frame.securityOrigin, frame: frame) { numbers.append($0) }
+            }
+        }
+        browser.close(host, discard: true)
+        browser.mediaPermissions[key] = saved
+        check(numbers == [WKPermissionDecision.grant.rawValue, WKPermissionDecision.deny.rawValue],
+              "location: WebKit's private callback (before macOS 27) gets grant (1) or deny (2), never prompt (0) (got \(frames.isEmpty ? "no frame" : "\(numbers)"))")
+    }
 
     /// A tab on `url`, loaded, with the 127.0.0.1 frames it embeds (if `frames`). Mock screens and
     /// windows for this tab only (never real capture), and capture without the window focused.

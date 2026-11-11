@@ -648,12 +648,16 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     @MainActor static var locationAskedThrough: [String] = []
 
     /// navigator.geolocation: Maps' "find me", store finders. WebKit before macOS 27 asks here.
-    /// The positions themselves come from Location.swift.
+    /// The positions themselves come from Location.swift. This callback's answer is a
+    /// WKPermissionDecision (an NSInteger: 0 prompt, 1 grant, 2 deny), not a yes/no: a Bool `false`
+    /// would arrive as 0, "prompt", and WebKit would ask again with its own alert.
     @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
     func webViewAsksForLocation(_ webView: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,
-                                decisionHandler: @escaping (Bool) -> Void) {
+                                decisionHandler: @escaping (Int) -> Void) {
         MainActor.assumeIsolated {
-            askForLocation(webView, origin: origin, frame: frame, through: "private") { decisionHandler($0) }
+            askForLocation(webView, origin: origin, frame: frame, through: "private") {
+                decisionHandler(($0 ? WKPermissionDecision.grant : .deny).rawValue)
+            }
         }
     }
 
