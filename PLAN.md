@@ -1115,3 +1115,15 @@ Diagnostics (Browser/FullscreenDiagnostics.swift), on by default for now:
 For a future problem: press ⌃⌥⌘M when it happens, then read the log plus WebKit's unified log
 for that minute (`log show --start … --predicate 'process == "Sail" OR process CONTAINS "WebKit"'`).
 Samples now include the web view's own subviews (layer host size, overlays).
+
+## 55. Auto picture in picture only when the window is out of sight
+
+**Status: done (2026-11-10).** Auto picture in picture floated the playing video whenever Sail
+stopped being the active app, so clicking an app on another display popped the video out of a
+window you could still see. Now it follows the window: a video floats when Sail isn't in front
+*and* its window can't be seen (entirely covered, minimized, or in another Space; checked 0.4 s
+after the app switch, when the other app's window has come forward, and on every occlusion
+change of the browser window). It comes back into the page when the window shows again or Sail
+comes back in front. Tab and Space switches inside Sail still float as before. Self-test:
+`SAIL_PIP_FOCUS_TEST` (another app in front with the window visible: stays; minimized: floats;
+restored: back).

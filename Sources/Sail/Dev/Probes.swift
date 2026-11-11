@@ -21,6 +21,8 @@ import PDFKit
 //                          sleep, splits, a full-screen window; Dev/FullscreenProbes.swift), then quit.
 //                          Needs the window in front. SAIL_FULLSCREEN_VERBOSE=1 prints more;
 //                          SAIL_FULLSCREEN_YOUTUBE=<watch url> also YouTube's own button (network)
+//   SAIL_PIP_FOCUS_TEST=1  only the auto picture-in-picture checks (follows whether the window can be seen,
+//                          not which app is active; Dev/PiPFocusProbes.swift), then quit. Needs the window on screen
 //   SAIL_FULLSCREEN_EXPERIMENT=1  what each suspect does to a video in full screen (app switch, picture in
 //                          picture, GPU or page process killed; Dev/FullscreenBlackProbes.swift), printed, then quit.
 //                          SAIL_FSX_HOLD=<s>: only enter, press ⌃⌥⌘M (Mark Full-Screen Problem), hold, leave
@@ -83,6 +85,19 @@ extension Browser {
                 try? await Task.sleep(for: .seconds(1))
                 var failures = 0
                 await runFullscreenSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_PIP_FOCUS_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runPiPFocusSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }

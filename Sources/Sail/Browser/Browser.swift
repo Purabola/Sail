@@ -566,16 +566,50 @@ final class Browser {
         select(tab)
     }
 
-    /// Switching to another app floats the video on screen; coming back puts it back in the page
+    /// The browser window can be seen: on screen, in the current Space, not minimized, and not
+    /// entirely covered by other windows.
+    var browserWindowShowing: Bool {
+        guard let window = NSWindow.browser else { return false }
+        return window.isVisible && !window.isMiniaturized && window.isOnActiveSpace && window.occlusionState.contains(.visible)
+    }
+
+    /// Videos float when you can no longer see Sail's window (another app covers it, it's
+    /// minimized, or you went to another Space), not merely because another app took the
+    /// keyboard: clicking an app on another display leaves the video where it is (PLAN.md 55).
+    /// They come back into the page when the window shows again or Sail comes back in front
     /// (only the ones Sail floated, not one you put in picture-in-picture yourself).
+    /// Self-test only: act as if another app were in front (macOS won't deactivate Sail on request).
+    @ObservationIgnored var testActsInactive = false
+    private var appIsActive: Bool { NSApp.isActive && !testActsInactive }
+
+    private func floatIfWindowHidden() {
+        guard settings.autoPictureInPicture, !appIsActive, !browserWindowShowing else { return }
+        floatPlayingVideos(visibleTabs)
+    }
+
+    private func returnFloatedVideos() {
+        for tab in visibleTabs where autoPictureInPictureTabs.contains(tab.id) { tab.pictureInPicture(false) }
+        autoPictureInPictureTabs.removeAll()
+    }
+
     private func watchAppSwitches() {
         let center = NotificationCenter.default
         center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.updateFocusPanel(appIsActive: false)
-                guard self.settings.autoPictureInPicture else { return }
-                self.floatPlayingVideos(self.visibleTabs)
+                // The other app's window comes forward a moment after it takes the keyboard.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.floatIfWindowHidden() }
+            }
+        }
+        center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, (note.object as? NSWindow)?.isBrowserWindow == true else { return }
+                if self.browserWindowShowing {
+                    self.returnFloatedVideos()
+                } else {
+                    self.floatIfWindowHidden()
+                }
             }
         }
         for name in [NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
@@ -590,8 +624,7 @@ final class Browser {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.updateFocusPanel(appIsActive: true)
-                for tab in self.visibleTabs where self.autoPictureInPictureTabs.contains(tab.id) { tab.pictureInPicture(false) }
-                self.autoPictureInPictureTabs.removeAll()
+                self.returnFloatedVideos()
             }
         }
     }
