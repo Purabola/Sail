@@ -5,7 +5,8 @@ import WebKit
 /// - after `settings.sleepAfterMinutes` off screen (checked once a minute), and
 /// - immediately for every background tab when macOS reports memory pressure.
 /// Tabs on screen or playing audio/video are never put to sleep, nor are tabs with text you've
-/// typed and not sent, or a sign-in popup and the page that opened it.
+/// typed and not sent, or a sign-in popup and the page that opened it. The Memory window
+/// (ProcessMemory.swift) sleeps tabs through the same checks.
 @MainActor
 final class Hibernator {
     private unowned let browser: Browser
@@ -47,43 +48,70 @@ final class Hibernator {
         tabs.forEach(sleepUnlessPlaying)
     }
 
-    private func backgroundAwakeTabs() -> [Tab] {
+    /// Awake tabs that aren't on screen (the selected tab and the panes of its split are).
+    func backgroundAwakeTabs() -> [Tab] {
         let visible = browser.visibleTabs
         return browser.allTabs.filter { tab in tab.isAwake && !visible.contains { $0 === tab } }
     }
 
     private func sleepUnlessPlaying(_ tab: Tab) {
         Task { @MainActor in
-            // Never a page in video full screen (WebKit's window is showing it).
-            // Nor one whose video is floating in picture in picture (you're watching it, and
-            // closing it there took WebKit's PiP teardown, PLAN.md 56).
-            guard let webView = tab.webView, webView.fullscreenState == .notInFullscreen, !tab.isInPictureInPicture,
-                  await !isInUse(tab, webView) else { return }
-            // It may have come on screen while we were checking.
-            guard !browser.visibleTabs.contains(where: { $0 === tab }) else { return }
-            tab.sleep()
+            if await reasonToKeepAwake(tab) == nil { tab.sleep() }
         }
     }
 
-    /// True for a call (camera/mic on) or sound you can hear. Muted autoplay videos (ads, previews)
+    /// Why a tab mustn't be put to sleep now, or nil when it may be. Checked just before every
+    /// sleep (the timer, memory pressure and the Memory window's buttons).
+    func reasonToKeepAwake(_ tab: Tab) async -> KeepAwake? {
+        if let reason = quickReasonToKeepAwake(tab) { return reason }
+        guard let webView = tab.webView else { return .asleep }
+        if let reason = await reasonInUse(tab, webView) { return reason }
+        // It may have come on screen while we were checking.
+        if browser.visibleTabs.contains(where: { $0 === tab }) { return .onScreen }
+        return nil
+    }
+
+    /// What can be told without asking the page: on screen, full screen, picture in picture,
+    /// sound playing. (The Memory window's estimates use this.)
+    func quickReasonToKeepAwake(_ tab: Tab) -> KeepAwake? {
+        guard let webView = tab.webView else { return .asleep }
+        if browser.visibleTabs.contains(where: { $0 === tab }) { return .onScreen }
+        // Never a page in video full screen (WebKit's window is showing it).
+        if webView.fullscreenState != .notInFullscreen { return .fullScreen }
+        // Nor one whose video is floating in picture in picture (you're watching it, and
+        // closing it there took WebKit's PiP teardown, PLAN.md 56).
+        if tab.isInPictureInPicture { return .pictureInPicture }
+        if webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none { return .call }
+        if tab.isAudible { return .sound }
+        return nil
+    }
+
+    enum KeepAwake: String {
+        case asleep = "already asleep", onScreen = "on screen", fullScreen = "in full screen",
+             pictureInPicture = "in picture in picture", call = "on a call", sound = "playing sound",
+             signIn = "signing in", draft = "has unsent text"
+    }
+
+    /// A call (camera/mic on) or sound you can hear. Muted autoplay videos (ads, previews)
     /// don't count, otherwise most news and video sites would never sleep. `tab.isAudible` comes from
     /// the media script in every frame (including embedded players); the check below is a fallback.
-    private func isInUse(_ tab: Tab, _ webView: WKWebView) async -> Bool {
-        if webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none { return true }
-        if tab.isAudible { return true }
+    /// Also text you typed and haven't sent, and a sign-in popup or the page that opened it.
+    private func reasonInUse(_ tab: Tab, _ webView: WKWebView) async -> KeepAwake? {
+        if webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none { return .call }
+        if tab.isAudible { return .sound }
         // A sign-in popup reports back to the page that opened it: closing either breaks it.
-        if browser.allTabs.contains(where: { $0.isAwake && $0.opener === tab }) { return true }
-        if let opener = tab.opener, opener.isAwake { return true }
+        if browser.allTabs.contains(where: { $0.isAwake && $0.opener === tab }) { return .signIn }
+        if let opener = tab.opener, opener.isAwake { return .signIn }
         if (try? await webView.callAsyncJavaScript(Self.hasDraft, contentWorld: .defaultClient)) as? Bool == true {
-            return true
+            return .draft
         }
-        guard await webView.requestMediaPlaybackState() == .playing else { return false }
+        guard await webView.requestMediaPlaybackState() == .playing else { return nil }
         let script = """
         return [...document.querySelectorAll('video, audio')]
           .some(m => !m.paused && !m.muted && m.volume > 0);
         """
         let audible = try? await webView.callAsyncJavaScript(script, contentWorld: .defaultClient)
-        return (audible as? Bool) ?? false
+        return (audible as? Bool) == true ? .sound : nil
     }
 
     /// Notes the fields and editable areas you type into (only real typing: a page filling in

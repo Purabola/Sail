@@ -1296,3 +1296,72 @@ also keeps the web view filling WebKit's full-screen window once full screen is 
 …full-screen window: resized`. Self-test: full-screen suite check 9b (an overlay pinned to the web view with constraints, the web view
 forced to 0×0, a layout pass: back to the window's size at once, and the page whole afterwards).
 The suite also showed the web view collapsing by itself when the page's process ended during full screen (check 10), caught by the same repair. If the black screen comes back, the log will show whether this repair fired.
+
+## 58. Memory window: what each page uses, and freeing it
+
+**Status: done (2026-11-11).** The owner saw Sail at about 2.3 GB with 4 live page processes, one
+of them near 1 GB (a heavy site like YouTube or Docs), and asked for "a small list of running
+processes and memory usage, as well as quick items like 'free up space' by pruning the x amount
+of oldest processes".
+
+**Where:** a compact window, **Window › Memory** (rebindable in Settings › Shortcuts, no default
+key), also ⌘T "Memory". Kept small on purpose (the owner: "a small, lightweight 'task manager'"):
+one window, the list, and a few buttons. A window rather than a popover, like Screen Time and History, so it can stay open beside the
+page while you free things. Time in it counts as Sail's own in Screen Time.
+
+**What it shows** (`Browser/ProcessMemory.swift`, `UI/MemoryView.swift`):
+- The total at the top, with a bar split by process (pages blue, an unusually large one orange,
+  Sail, graphics, networking, the rest), and "N awake · M asleep".
+- **Pages:** one row per page process, largest first: its tab's title (and "and 1 more" when a
+  popup shares its opener's process), Space, when it was last used ("used 50 min ago", "on
+  screen"), and its memory, with a bar behind the row comparing it with the biggest page. A page
+  over 1 GB, or over 600 MB and three times the middle page, is orange, says "unusually large"
+  and offers **Reload** up front. Page processes no tab owns (one closing, prewarmed, an
+  extension's page) are one row.
+- **Sail and WebKit:** Sail itself, Graphics (WebKit's GPU process), Networking, and other
+  helpers macOS counts as Sail's (Metal's shader compiler, Safari's platform helper).
+- **Asleep:** tabs without a process, collapsed by default, each "asleep, 0 MB".
+
+How it's measured: every process whose *responsible* process is Sail
+(`responsibility_get_pid_responsible_for_pid`, looked up with dlsym; WebKit's XPC services are
+launchd's children, not Sail's, but Activity Monitor groups them the same way), each read with
+`proc_pid_rusage` → `ri_phys_footprint`, the number Activity Monitor shows (the self-test checks it
+against `TASK_VM_INFO.phys_footprint` for Sail itself). Tabs map to processes with WKWebView's
+private `_webProcessIdentifier`; if a WebKit update drops it (`ProcessMemory.canMapTabs`), the
+window lists page processes without tabs and says so. Reading everything takes a few ms.
+
+**Refresh:** every 2 s while the window is on screen, nothing otherwise. The loop starts when the
+window appears and ends when it closes; while it's minimized, covered or in another Space it
+waits for the window's occlusion to change (no timer). Sail itself has no new timers.
+
+**Quick actions** (each says what it freed, measured from the footprints of the page processes
+that actually ended, waiting up to 3 s for WebKit to close them; usually well under a second):
+- **Sleep oldest 3 / 5 / 10:** the background tabs last on screen longest ago. Pinned tabs and
+  class sites sleep like any other. Never the current tab or a split pane on screen, nor a tab
+  playing sound, in picture in picture, in full screen, on a call, with text you typed and
+  haven't sent, or in a sign-in popup and its opener: the Hibernator's own checks, now one
+  function (`Hibernator.reasonToKeepAwake`) that the timer, memory pressure and this window
+  share. A protected tab is skipped and the next oldest taken; the result lists what was kept
+  awake and why ("Kept awake: Spotify (playing sound)"). Each button's tooltip names the tabs it
+  would sleep and about how much that frees.
+- **Sleep All Background:** every background tab that may sleep.
+- A row's **sleep** button (never for a tab on screen).
+- **Reload**, only on a row marked unusually large: reloads the page in a *fresh* process (the
+  tab sleeps and wakes at once, keeping its history and scroll place) and the old process's
+  memory is given back. A plain reload stays in the same process and keeps most of what it had
+  grown to. Double-click a row (or its menu's Show Tab) to go to the tab.
+
+Self-test `SAIL_MEMORY_TEST` (~15 s, local pages only, also part of `SAIL_SELFTEST`;
+`Dev/MemoryProbes.swift`): eight local pages in a scratch Space each get their own process and
+row with a footprint; Sail, GPU and Networking are listed and the total adds up; Sail's footprint
+matches `TASK_VM_INFO`; rows give the Space and "used 50 min ago"; with the oldest tab "playing
+sound" and the second oldest a split pane on screen, Sleep oldest 3 sleeps tabs 3–5, their
+processes end, the freed memory is reported and the protected tabs and the current one stay
+awake; a row's Sleep refuses the tab on screen; Reload gives a new process on the same page;
+Sleep All Background leaves only the protected tabs; the window refreshes while visible and not
+while minimized or covered by another app, and stops when closed. Not covered by this test: picture in picture and full
+screen as reasons to stay awake (they come from the same Hibernator check, exercised by the PiP
+crash and full-screen suites). Renders: `memory` and `memory-after` (`SAIL_RENDER_FOCUS`, a
+made-up 2.3 GB Sail with a 1 GB YouTube page). Full `SAIL_SELFTEST` on 2026-11-11: 21 memory checks
+passed; 2 failures overall, both because the Mac was in use: the uploads Spotlight timing (7.1 s) and this window's refresh check, which
+assumed the window was uncovered (fixed: it now expects no refreshes while covered; passes alone).

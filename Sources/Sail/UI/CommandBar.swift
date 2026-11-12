@@ -233,6 +233,7 @@ extension Browser {
             action("Add Split View", "rectangle.split.2x1") { [unowned self] in startSplit() },
             action("Reopen Closed Tab", "arrow.uturn.backward") { [unowned self] in reopenClosedTab() },
             action("Screen Time", "hourglass") { [unowned self] in windowToOpen = "screen-time" },
+            action("Memory", "memorychip") { [unowned self] in windowToOpen = MemoryMonitor.windowID },
         if let tab = selectedTab {
             list += [
                 action("Copy URL", "link") { [unowned self] in copyCurrentURL() },
