@@ -31,6 +31,9 @@ import PDFKit
 //   SAIL_FULLSCREEN_EXPERIMENT=1  what each suspect does to a video in full screen (app switch, picture in
 //                          picture, GPU or page process killed; Dev/FullscreenBlackProbes.swift), printed, then quit.
 //                          SAIL_FSX_HOLD=<s>: only enter, press ⌃⌥⌘M (Mark Full-Screen Problem), hold, leave
+//   SAIL_MEMORY_TEST=1     only the Memory window checks (local pages: rows, footprints, sleep the oldest N and
+//                          what stays awake, Reload in a fresh process, refresh only while visible;
+//                          Dev/MemoryProbes.swift), then quit. Needs the window on screen
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
 //   SAIL_NOTIFICATIONS_TEST=1  only the website notifications checks (permission sheet, delivery to a stand-in
@@ -131,6 +134,19 @@ extension Browser {
                 try? await Task.sleep(for: .seconds(1))
                 var failures = 0
                 await runPiPFocusSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_MEMORY_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runMemorySelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }
@@ -1716,6 +1732,8 @@ extension Browser {
             await runFileSelfTest(check)
             await runSitePermissionsSelfTest(check)
             await runPlannerSelfTest(check)
+            // The Memory window (Dev/MemoryProbes.swift).
+            await runMemorySelfTest(check)
             // Classes (Dev/ClassProbes.swift).
             await runClassesSelfTest(check)
 

@@ -174,6 +174,8 @@ final class Browser {
     var screenTimeAllSites = false
     /// Bumped when Screen Time is cleared or replaced, so an open window redraws at once.
     var screenTimeRevision = 0
+    /// Window › Memory's processes and actions (UI/MemoryView.swift).
+    @ObservationIgnored let memory = MemoryMonitor()
     /// Active time per day, site and Space (Window › Screen Time).
     @ObservationIgnored private(set) var screenTime: ScreenTimeTracker!
 

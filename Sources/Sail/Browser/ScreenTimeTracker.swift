@@ -151,7 +151,7 @@ final class ScreenTimeTracker {
 
     /// Sail's own windows other than the browser (Settings, History, Screen Time…): time there is
     /// Sail's, not the site's. Sheets, alerts and a video's full-screen window belong to the page.
-    private static let ownWindows: Set<String> = ["history", "passwords", "arc-import", "archive", "screen-time"]
+    private static let ownWindows: Set<String> = ["history", "passwords", "arc-import", "archive", "screen-time", MemoryMonitor.windowID]
 
     /// What you're using right now. A tab on a site that's resting during focus shows Sail's
     /// rest page, so it counts as Sail, not the site.

@@ -85,6 +85,7 @@ struct SailApp: App {
                 OpenWindowButton(id: .passwords, window: "passwords", browser: browser)
                 OpenWindowButton(id: .history, window: "history", browser: browser)
                 OpenWindowButton(id: .screenTime, window: "screen-time", browser: browser)
+                OpenWindowButton(id: .memory, window: MemoryMonitor.windowID, browser: browser)
             }
             CommandGroup(replacing: .importExport) {
                 OpenWindowButton(id: .importArc, window: "arc-import", browser: browser)
@@ -190,6 +191,14 @@ struct SailApp: App {
                 .environment(browser)
         }
         .defaultSize(width: 560, height: 720)
+        .restorationBehavior(.disabled)
+
+        // Compact: a list of pages and what they use (PLAN.md section 58).
+        Window("Memory", id: MemoryMonitor.windowID) {
+            MemoryView()
+                .environment(browser)
+        }
+        .defaultSize(width: 480, height: 600)
         .restorationBehavior(.disabled)
 
         Window("Passwords", id: "passwords") {

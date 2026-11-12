@@ -135,6 +135,9 @@ extension Browser {
             render("screen-time-day", width: 560, height: 1040, background: .window) { ScreenTimeView() }
             screenTimeDay = nil
 
+            // The Memory window (Dev/MemoryProbes.swift).
+            renderMemory { name, width, view in render(name, width: width, background: .window) { view } }
+
             // The upload chooser: an image on a private clipboard and three made-up files.
             let uploads = FileManager.default.temporaryDirectory.appendingPathComponent("sail-render-\(UUID().uuidString)/Downloads")
             try? FileManager.default.createDirectory(at: uploads, withIntermediateDirectories: true)
