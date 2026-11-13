@@ -101,6 +101,9 @@ enum Passwords {
         if (!password) return;
         const username = usernameFor(password);
         post({ type: 'submit', username: username ? username.value : '', password: password.value });
+        // The next step is often a code field drawn into this same page: check often again
+        // (after the first 30 s the checks are 4 s apart, which made the pill that much later).
+        checks = 0;
       };
       const pick = () => post({ type: 'pick' });
       let documentClicks = false;

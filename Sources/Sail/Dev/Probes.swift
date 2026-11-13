@@ -44,6 +44,9 @@ import PDFKit
 //   SAIL_PRINT_TEST=<dir>  Export as PDF (pages, text) and window.print() reaching Sail
 //   SAIL_COOKIE_TEST=<port> a cookie set in one tab is sent by a new tab's first load (SAIL_COOKIE_HOST=lvh.me:
 //                          across an apex → www redirect); SAIL_TEST_STORE_ID=<uuid> uses an on-disk store
+//   SAIL_CODES_TEST=1      only the verification-code checks, on made-up Messages and Mail files in a temporary
+//                          folder (never the real ones): archived bodies, WAL rows, the lookback window, speed,
+//                          and the pill in a page (Dev/CodeProbes.swift), then quit. ~10 s
 //   SAIL_MAIL_CHECK=1      counts only: recent Mail messages, summaries, message files found, codes found
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //                          (SAIL_EVAL_URL=<url> opens that page first)
@@ -167,6 +170,18 @@ extension Browser {
             Task { @MainActor in
                 var failures = 0
                 await runEmbedSignInSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_CODES_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runCodesSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }
@@ -1728,6 +1743,8 @@ extension Browser {
             await runDownloadSelfTest(check)
             await runDownloadPolicySelfTest(check)
             await runNotificationSelfTest(check)
+            // Verification codes on made-up Messages and Mail files (Dev/CodeProbes.swift).
+            await runCodesSelfTest(check)
             await runEmbedSignInSelfTest(check)
             await runFileSelfTest(check)
             await runSitePermissionsSelfTest(check)

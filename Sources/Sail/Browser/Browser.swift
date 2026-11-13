@@ -91,12 +91,14 @@ final class Browser {
             codeExpiry = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(shown))
                 guard !Task.isCancelled, self?.codeOffer == offer else { return }
-                self?.dismissCode()
+                self?.expireCode()
             }
         }
     }
     @ObservationIgnored var codeExpiry: Task<Void, Never>?
     @ObservationIgnored var codeWatch: Task<Void, Never>?
+    /// The tab the running code watch is for.
+    @ObservationIgnored var codeWatchTab: UUID?
     /// Codes already filled, copied or dismissed (not offered again this session).
     @ObservationIgnored var usedCodes: Set<String> = []
     /// Tabs whose video Sail floated in picture-in-picture (put back when you return).
