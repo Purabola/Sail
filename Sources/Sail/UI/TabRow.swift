@@ -97,6 +97,7 @@ struct TabRow: View {
                 Text(tab.displayTitle)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                if tab.customTitle == nil, tab.autoTitle != nil { AutoNamedMarker(tab: tab) }
             }
             HomeSpaceBadge(tab: tab)
             ClassBadge(tab: tab)
@@ -157,6 +158,9 @@ struct TabRow: View {
 
     @ViewBuilder private var menu: some View {
         Button("Rename…") { browser.startRename(tab) }
+        if tab.customTitle != nil || tab.autoTitle != nil {
+            Button("Use Page Title") { browser.usePageTitle(tab) }
+        }
         if let item = browser.homeSpace(of: tab)?.schoolClass(of: tab) {
             Button("Remove from \(item.name)") { browser.removeFromClass(tab) }
         } else {
@@ -281,6 +285,21 @@ struct FolderRow: View {
 }
 
 /// Inline title editor. Enter saves, Escape cancels.
+/// The small mark after a name Sail gave a tab opened from a link (TabNaming.swift). Its tooltip
+/// says where the name came from and what the page calls itself.
+struct AutoNamedMarker: View {
+    let tab: Tab
+
+    var body: some View {
+        Image(systemName: "sparkle")
+            .font(.system(size: 8, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .opacity(0.7)
+            .help("Named by Sail from \(tab.autoTitleSource?.label ?? "the page"). The page calls itself “\(tab.title)”. Right-click → Use Page Title to go back.")
+            .accessibilityLabel("Named automatically")
+    }
+}
+
 struct RenameField: View {
     @Environment(Browser.self) private var browser
     @FocusState private var focused: Bool

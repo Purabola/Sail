@@ -136,7 +136,10 @@ enum Media {
         const href = link ? link.href : '';
         if (href !== last) {
           last = href;
-          try { window.webkit.messageHandlers.\(linkHandlerName).postMessage(href); } catch (err) {}
+          // Its text too (textContent: no layout), for naming the tab it opens.
+          const text = link ? (link.textContent || link.getAttribute('aria-label') || link.title || '')
+            .replace(/\\s+/g, ' ').trim().slice(0, 200) : '';
+          try { window.webkit.messageHandlers.\(linkHandlerName).postMessage({ href, text }); } catch (err) {}
         }
       }, true);
     })();
@@ -145,8 +148,13 @@ enum Media {
     final class LinkBridge: NSObject, WKScriptMessageHandler {
         weak var tab: Tab?
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            let href = message.body as? String ?? ""
-            MainActor.assumeIsolated { tab?.hoveredLink = href.isEmpty ? nil : href }
+            let body = message.body as? [String: Any]
+            let href = body?["href"] as? String ?? message.body as? String ?? ""
+            let text = body?["text"] as? String
+            MainActor.assumeIsolated {
+                tab?.hoveredLink = href.isEmpty ? nil : href
+                tab?.hoveredLinkText = href.isEmpty ? nil : text
+            }
         }
     }
 

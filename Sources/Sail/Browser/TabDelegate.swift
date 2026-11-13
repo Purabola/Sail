@@ -21,6 +21,8 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     var didFinish: ((WKWebView) -> Void)?
     /// The main frame's last response type ("application/pdf"…).
     var mainFrameMIME: String?
+    /// The file name the main frame's server gave (Content-Disposition), for naming the tab.
+    var mainFrameFilename: String?
     var didStartDownload: ((WKDownload) -> Void)?
 
     /// You pressed Print in Google Docs/Slides, or a frame asked for a PDF "not as an attachment"
@@ -180,7 +182,11 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 .split(separator: ";").first { $0.contains("frame-ancestors") }.map(String.init) ?? "-"
             navigationLog.log("frame response \(http.statusCode) \(logged(http.url), privacy: .public) \(mime, privacy: .public), x-frame-options \(xfo, privacy: .public), \(ancestors.trimmingCharacters(in: .whitespaces), privacy: .public)")
         }
-        if navigationResponse.isForMainFrame { mainFrameMIME = mime }
+        if navigationResponse.isForMainFrame {
+            mainFrameMIME = mime
+            mainFrameFilename = Self.filename(fromDisposition: (navigationResponse.response as? HTTPURLResponse)?
+                .value(forHTTPHeaderField: "Content-Disposition"))
+        }
         let isPage = mime.isEmpty || mime.hasPrefix("text/") || mime.contains("html") || mime.contains("xml")
         // The PDF a frame asked for to print (after redirects, so the request is remembered).
         if !navigationResponse.isForMainFrame, mime == "application/pdf", let url = navigationResponse.response.url,
@@ -264,6 +270,22 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         let named = disposition.range(of: #"filename\*?=[^;]*\.pdf\b"#, options: .regularExpression) != nil
             || (!disposition.contains("filename") && url.pathExtension.lowercased() == "pdf")
         return named
+    }
+
+    /// The file name in a Content-Disposition header: `filename*=UTF-8''…` (percent-encoded)
+    /// first, else `filename="…"`.
+    nonisolated static func filename(fromDisposition header: String?) -> String? {
+        guard let header, !header.isEmpty else { return nil }
+        if let range = header.range(of: #"filename\*\s*=\s*[^']*'[^']*'([^;]+)"#, options: [.regularExpression, .caseInsensitive]) {
+            let value = header[range].split(separator: "'", maxSplits: 2).last.map(String.init) ?? ""
+            if let decoded = value.trimmingCharacters(in: .whitespaces).removingPercentEncoding, !decoded.isEmpty { return decoded }
+        }
+        if let range = header.range(of: #"filename\s*=\s*("[^"]*"|[^;]+)"#, options: [.regularExpression, .caseInsensitive]) {
+            let value = header[range].split(separator: "=", maxSplits: 1).last.map(String.init) ?? ""
+            let name = value.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"")))
+            return name.isEmpty ? nil : name
+        }
+        return nil
     }
 
     enum ResponseDecision { case download, showError, cancel, allow }
@@ -848,6 +870,7 @@ final class PDFViewDownload: NSObject, WKDownloadDelegate {
     func downloadDidFinish(_ download: WKDownload) {
         if let file, let data = try? Data(contentsOf: file), let tab, let webView, tab.webView === webView {
             if data.starts(with: Data("%PDF".utf8)) {
+                if tab.naming != nil { tab.pdfDataForNaming = data }
                 webView.load(data, mimeType: "application/pdf", characterEncodingName: "",
                              baseURL: url ?? URL(string: "about:blank")!)
             } else if let url {

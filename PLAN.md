@@ -1375,3 +1375,85 @@ crash and full-screen suites). Renders: `memory` and `memory-after` (`SAIL_RENDE
 made-up 2.3 GB Sail with a 1 GB YouTube page). Full `SAIL_SELFTEST` on 2026-11-11: 21 memory checks
 passed; 2 failures overall, both because the Mac was in use: the uploads Spotlight timing (7.1 s) and this window's refresh check, which
 assumed the window was uncovered (fixed: it now expects no refreshes while covered; passes alone).
+
+## 59. Tab names for links you open (first piece of "air traffic control")
+
+**Status: done (2026-11-13).** The owner: "I want new tabs that open from links (such as pdfs or
+other attachments im viewing) to be auto renamed to what the tab contains, instead of
+'schoology'. Im thinking of making a quick local qwen0.8 - 4b call." This is the first piece of
+the owner's Arc "Air Traffic Control" idea, which section 4 lists as out, as it does Arc Max / any
+AI. **A deliberate exception the owner asked for:** local only (nothing is sent off the Mac),
+nothing resident while unused, and off in one switch.
+
+**Which tabs:** only tabs opened from a link in another tab (target=_blank/window.open popups,
+⌘-click, ⌘⇧-click: `Browser.noteOpenedFromLink` from `openPopup`/`openLink`), and only when the
+first page they load has a title that says nothing: empty, the site's name or address
+("Schoology", "app.schoology.com"), a generic or id-like file name ("document.pdf",
+"8f3a9c21e0b7"), "Viewer", "Untitled", or a raw file name ("Unit_4 Notes.pdf"), which reads
+better tidied. A PDF is always checked. A tab you renamed (`customTitle`) is never touched, also
+if you rename it while it loads. The name belongs to that page (`autoTitleURL`, without the
+fragment, so "#page=3" is the same file): going to another page in the tab shows that page's own
+title. Saved with the tab (`TabRecord.autoTitle/autoTitleSource/autoTitleURL`).
+
+**Cheap rules first** (`Browser/TabNaming.swift`), the first that says something wins:
+1. The PDF's Title metadata (PDFKit; "Microsoft Word - x.docx" labels stripped), then its first
+   heading (first line of page 1 that reads like one: not "Name ____ Date ____", not a page
+   number). The bytes come from the fetch Sail already does for attachment PDFs
+   (`PDFViewDownload`, §45), else `pdfData(of:)` (§51).
+2. The Content-Disposition file name (`filename*=` decoded first), tidied: extension, "(1)",
+   underscores dropped; generic or id names rejected.
+3. The link text you clicked: the existing link-preview script now also reports the hovered
+   link's text (`textContent`, no layout, only when the link changes); used only when the tab
+   opened at that link's address. "Download", "View", "Open" say nothing.
+4. The Schoology assignment or material it came from: the opener page's `h2.page-title`, read
+   once when the link opens, else the opener's title without " | Schoology".
+5. The page title itself, tidied, if it was a file name; else the address's file name.
+
+**The model, only when those find nothing** (`Browser/LocalModel.swift`). Checked on this Mac
+(2026-11-13): no Ollama models (Ollama.app is on the external drive; `~/.ollama` has only a TTS
+model), no LM Studio or MLX models. But **OpenWhispr** already keeps Qwen3.5 0.8B/2B/4B GGUFs in
+`~/.cache/openwhispr/models` and ships llama.cpp's `llama-server` in its bundle. The owner asked to
+use those (or install Ollama/llama.cpp with a 2–4B Qwen), so nothing is downloaded. Sail starts
+its own `llama-server` (Homebrew's if installed, else OpenWhispr's) on 127.0.0.1 and a free port,
+`--ctx-size 2048 --parallel 1 --no-webui`, only when a tab needs it, and stops it after 5
+minutes unused and when Sail quits; a small `/bin/sh` watchdog ends it if Sail crashes (checked).
+OpenWhispr's own server can't be shared: it starts it on demand and it's gone between uses.
+- **Model:** Qwen3.5 2B by default (Settings can pick another). Measured with the real title
+  prompt: 2B answered in 1.6–2.6 s cold, 0.3–1 s warm, with good names ("AP Physics 1 Unit 4
+  Review Packet", "Lab: Conservation of Momentum"); 4B took 2.7–6 s, past the time limit; 0.8B
+  names worse. Loading the 2B takes ~3–10 s the first time; the page has long loaded by then.
+  The server's footprint was ~230 MB (the model file is mapped, not copied); none of it is
+  Sail's own memory.
+- **The call:** OpenAI chat format (`/v1/chat/completions`, so Ollama/LM Studio-style servers
+  work as a test endpoint too), thinking off (`chat_template_kwargs.enable_thinking=false`),
+  `max_tokens` 24, the site and the first 1,500 characters of the PDF's text or the page's
+  `innerText`. Async, after the page has finished; waits at most 3 s for the answer and gives up
+  quietly. Asked once per address per session (cached, failures too), only on loopback over
+  plain http (`LocalModel.isLocal`), never through a proxy. The reply is cut to its first line,
+  quotes/"Title:"/thinking/trailing punctuation removed, at most 8 words.
+
+**UI:** the name shows in the sidebar row with a small sparkle after it; its tooltip says where
+the name came from and what the page calls itself. Right-click → **Use Page Title** goes back to
+the page's title (also undoes a hand rename) and the tab isn't named again. Confirming an
+automatic name unchanged in Rename keeps it automatic. **Settings › General › Tab Names:** "Name
+tabs opened from links after what they show" (all of it), "When the page doesn't say, let a model
+on this Mac read it", the model picker (4B marked "slower than 3 s") and what's in use ("Qwen3.5
+2B (OpenWhispr's copy), run with llama.cpp on this Mac", running or not, names this session).
+
+**If OpenWhispr goes:** with no `llama-server` or no Qwen GGUF, the rules still work and Settings
+says what's missing. `brew install llama.cpp` (small) plus any Qwen GGUF in
+`~/.cache/llama.cpp` brings the model back.
+
+Self-test `SAIL_TAB_NAMING_TEST` (~25 s, also part of `SAIL_SELFTEST`; `Dev/TabNamingProbes.swift`):
+the rules on their own (useless vs real titles, file names, PDF titles, headings, link text,
+Content-Disposition, model replies; loopback only; 2B picked); then a local stand-in for
+Schoology (a materials page titled "Schoology" with the assignment heading) whose links open: a
+PDF with an id for a name and Title metadata → "Momentum Review Packet"; an attachment PDF named
+only by Content-Disposition → "Unit 4 Lab Instructions", shown in the tab; a "Schoology" page →
+the link text; a "document.pdf" page from a "Download" link → "Unit 4: Momentum"; a page with a
+real title keeps it; a tab renamed while loading keeps your name; Use Page Title; another page
+drops the name; saved with the tab; a "Viewer" page off Schoology → the mock model's answer,
+asked once and never for rule-named tabs; the switch off; a model that never answers given up on
+in 3.0 s. `SAIL_TAB_NAMING_REAL=1` also asks the real model twice (2026-11-13: "AP Physics 1 Unit 4
+Review Packet" 2.7 s including start-up, "Lab: Conservation of Momentum" 0.3 s) and checks the
+server is stopped after. All 17 passed.

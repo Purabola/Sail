@@ -34,6 +34,10 @@ import PDFKit
 //   SAIL_MEMORY_TEST=1     only the Memory window checks (local pages: rows, footprints, sleep the oldest N and
 //                          what stays awake, Reload in a fresh process, refresh only while visible;
 //                          Dev/MemoryProbes.swift), then quit. Needs the window on screen
+//   SAIL_TAB_NAMING_TEST=1  only the tab auto-naming checks (a local stand-in for Schoology: a PDF with a title, an
+//                          attachment, link text, the assignment name; the model against a mock endpoint;
+//                          Dev/TabNamingProbes.swift), then quit. SAIL_TAB_NAMING_REAL=1 also asks the real local model once
+//   SAIL_TAB_NAMER_ENDPOINT=<http://127.0.0.1:port>  name tabs with this local server instead of starting llama.cpp
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
 //   SAIL_NOTIFICATIONS_TEST=1  only the website notifications checks (permission sheet, delivery to a stand-in
@@ -152,6 +156,19 @@ extension Browser {
                 try? await Task.sleep(for: .seconds(1))
                 var failures = 0
                 await runMemorySelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_TAB_NAMING_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runTabNamingSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }
@@ -1744,6 +1761,7 @@ extension Browser {
             await runUploadSelfTest(check)
             await runDownloadSelfTest(check)
             await runDownloadPolicySelfTest(check)
+            await runTabNamingSelfTest(check)
             await runNotificationSelfTest(check)
             // Verification codes on made-up Messages and Mail files (Dev/CodeProbes.swift).
             await runCodesSelfTest(check)

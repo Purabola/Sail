@@ -248,11 +248,13 @@ extension Browser {
     /// tab stays asleep (no memory used) until you look at it.
     func openLink(_ url: URL, from source: Tab?, inBackground: Bool) {
         guard inBackground else {
-            open(url)
+            let tab = open(url)
+            noteOpenedFromLink(tab, source: source, url: url)
             return
         }
         let space = self.space
         let tab = makeTab(url: url, in: space)
+        noteOpenedFromLink(tab, source: source, url: url)
         if let source, let index = space.today.firstIndex(where: { $0 === source }) {
             space.today.insert(tab, at: index + 1)
         } else {
@@ -268,6 +270,7 @@ extension Browser {
         let space = self.space
         let tab = makeTab(url: url ?? URL(string: "about:blank")!, in: space)
         tab.opener = source
+        noteOpenedFromLink(tab, source: source, url: url)
         if let source, let index = space.today.firstIndex(where: { $0 === source }) {
             space.today.insert(tab, at: index + 1)
         } else {
@@ -399,7 +402,13 @@ extension Browser {
     /// An empty name puts the page's own title back.
     func rename(_ tab: Tab, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Confirming an automatic name unchanged keeps it automatic; anything else is yours.
+        if !trimmed.isEmpty, trimmed == tab.autoTitle {
+            renamingID = nil
+            return
+        }
         tab.customTitle = trimmed.isEmpty || trimmed == tab.title ? nil : trimmed
+        tab.naming = nil
         renamingID = nil
         markDirty()
     }

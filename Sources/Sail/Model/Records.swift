@@ -103,6 +103,10 @@ struct TabRecord: Codable {
     var interactionState: Data?
     /// Muted by the user; stays muted after closing and reopening, and after relaunch.
     var muted: Bool?
+    /// A name Sail gave the tab (TabNaming.swift), where it came from, and the page it's for.
+    var autoTitle: String?
+    var autoTitleSource: String?
+    var autoTitleURL: String?
 }
 
 /// A tab that was archived (auto-archive or "Clear"). Kept 30 days in `archive.json`.
