@@ -10,6 +10,15 @@ final class Tab: NSObject, Identifiable {
     var url: URL?
     var title: String
     var customTitle: String?
+    /// A name Sail gave a tab opened from a link whose page title said nothing (TabNaming.swift),
+    /// for the page at `autoTitleURL` only. A name you type (`customTitle`) always wins.
+    var autoTitle: String?
+    var autoTitleSource: TabNaming.Source?
+    @ObservationIgnored var autoTitleURL: String?
+    /// How this tab was opened from a link, until its first page has loaded and been named.
+    @ObservationIgnored var naming: TabNaming.Context?
+    /// A PDF Sail fetched to show in this tab (PDFViewDownload), kept for naming it.
+    @ObservationIgnored var pdfDataForNaming: Data?
     var pinnedURL: URL?
     /// When the tab was last on screen; the sleep timer and auto-archive count from here.
     var lastActive: Date
@@ -44,6 +53,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored let mediaBridge = Media.Bridge()
     /// Address of the link under the mouse (shown at the bottom-left of the page).
     var hoveredLink: String?
+    /// That link's text (for naming the tab it opens).
+    @ObservationIgnored var hoveredLinkText: String?
     @ObservationIgnored let linkBridge = Media.LinkBridge()
     /// Sites with a login form in this page (see Passwords.swift), and the frame each one is in.
     var loginSites: Set<String> = []
@@ -69,7 +80,7 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var pictureInPicturePending: Bool?
     @ObservationIgnored let loginBridge = Passwords.Bridge()
 
-    var displayTitle: String { customTitle ?? title }
+    var displayTitle: String { customTitle ?? autoTitle ?? title }
     var isPinned: Bool { pinnedURL != nil }
 
     /// A pinned tab that has navigated away from its pinned page (shows the "back" button).
@@ -107,6 +118,9 @@ final class Tab: NSObject, Identifiable {
         url = record.url
         title = record.title
         customTitle = record.customTitle
+        autoTitle = record.autoTitle
+        autoTitleSource = record.autoTitleSource.flatMap(TabNaming.Source.init(rawValue:))
+        autoTitleURL = record.autoTitleURL
         pinnedURL = record.pinnedURL
         lastActive = record.lastActive
         savedState = record.interactionState
@@ -121,6 +135,12 @@ final class Tab: NSObject, Identifiable {
         }
         delegate.didCommit = { [weak self] webView in
             self?.hasCommittedPage = true
+            // An automatic name belongs to its page: another page shows its own title.
+            if let self, self.autoTitle != nil, TabNaming.key(webView.url) != self.autoTitleURL {
+                self.autoTitle = nil
+                self.autoTitleSource = nil
+                self.autoTitleURL = nil
+            }
             self?.updateIsPDF(webView)
             self?.browser?.applyZoom(to: webView)
             self?.resetMedia()
@@ -131,6 +151,7 @@ final class Tab: NSObject, Identifiable {
             guard let self else { return }
             updateIsPDF(webView)
             self.browser?.recordVisit(self)
+            self.browser?.nameTabIfNeeded(self, webView: webView)
             if isMuted { setMuted(true) }  // a muted tab stays muted on its next page
         }
         delegate.didStartDownload = { [weak browser] download in
@@ -145,7 +166,9 @@ final class Tab: NSObject, Identifiable {
 
     var record: TabRecord {
         TabRecord(id: id, url: url, title: title, customTitle: customTitle, pinnedURL: pinnedURL,
-                  lastActive: lastActive, interactionState: currentState, muted: isMuted ? true : nil)
+                  lastActive: lastActive, interactionState: currentState, muted: isMuted ? true : nil,
+                  autoTitle: autoTitle, autoTitleSource: autoTitle == nil ? nil : autoTitleSource?.rawValue,
+                  autoTitleURL: autoTitle == nil ? nil : autoTitleURL)
     }
 
     /// The live page's history/scroll if awake, otherwise what was saved when it fell asleep.
@@ -461,6 +484,10 @@ final class SailWebView: WKWebView {
 }
 
 extension Tab {
+    /// The main frame's last response type, and the file name its server gave (Content-Disposition).
+    var mainFrameMIME: String? { delegate.mainFrameMIME }
+    var mainFrameFilename: String? { delegate.mainFrameFilename }
+
     /// You pressed Print in Google Docs/Slides: the PDF it fetches next is printed (see TabDelegate).
     func printIntended() { delegate.notePrintIntent() }
 }

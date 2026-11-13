@@ -49,6 +49,9 @@ final class Browser {
     /// Archived tabs, newest last (see Browser+Archive.swift), and the Archive window's search text.
     var archive: [ArchiveEntry] = []
     var archiveQuery = ""
+    /// Names found for pages opened from links, by address (nil: nothing better than the page's
+    /// title), so a page is named once per session (TabNaming.swift).
+    @ObservationIgnored var tabNameCache: [String: (title: String, source: TabNaming.Source)?] = [:]
     @ObservationIgnored var archiveTimer: Timer?
 
     /// Last closed Today tabs, newest last, for ⇧⌘T. Kept in memory only.

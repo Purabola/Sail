@@ -62,6 +62,12 @@ struct Settings: Codable {
     var screenTimeIdleMinutes = 5
     /// Upload buttons offer the clipboard and your latest files before Finder (UploadChooser).
     var uploadSuggestions = true
+    /// Name tabs opened from links after what they show, when the page's title says nothing
+    /// (PLAN.md 59), and whether a local model may read the page when the rules find nothing.
+    /// `tabNamingModel`: the model file's name ("" = Sail picks, see LocalModel).
+    var tabAutoNaming = true
+    var tabNamingUsesModel = true
+    var tabNamingModel = ""
 
     /// Settings offers 3, 5 and 10 minutes; a hand-edited save file can't make one passed
     /// challenge a break of hours.
@@ -118,6 +124,9 @@ struct Settings: Codable {
         screenTimeIdleMinutes = min(max((try? c.decodeIfPresent(Int.self, forKey: .screenTimeIdleMinutes))
             ?? defaults.screenTimeIdleMinutes, 1), 30)
         uploadSuggestions = (try? c.decodeIfPresent(Bool.self, forKey: .uploadSuggestions)) ?? defaults.uploadSuggestions
+        tabAutoNaming = (try? c.decodeIfPresent(Bool.self, forKey: .tabAutoNaming)) ?? defaults.tabAutoNaming
+        tabNamingUsesModel = (try? c.decodeIfPresent(Bool.self, forKey: .tabNamingUsesModel)) ?? defaults.tabNamingUsesModel
+        tabNamingModel = (try? c.decodeIfPresent(String.self, forKey: .tabNamingModel)) ?? defaults.tabNamingModel
     }
 
     /// The keywords in effect: the built-in ones you kept, plus yours (yours win).

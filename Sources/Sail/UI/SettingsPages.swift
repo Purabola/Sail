@@ -58,6 +58,8 @@ struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
 
+            TabNamingSection()
+
             Section {
                 Toggle("Offer the clipboard and recent files when a site asks for a file",
                        isOn: browser.setting(\.uploadSuggestions))
@@ -70,6 +72,51 @@ struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .frame(width: SettingsPage.width, height: SettingsPage.height)
+    }
+}
+
+/// Settings › General › Tab Names: auto-naming tabs opened from links, and the local model it may
+/// use (PLAN.md 59).
+struct TabNamingSection: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let model = LocalModel.shared
+        let models = LocalModel.installedModels()
+        Section {
+            Toggle("Name tabs opened from links after what they show", isOn: browser.setting(\.tabAutoNaming))
+            Toggle("When the page doesn't say, let a model on this Mac read it", isOn: browser.setting(\.tabNamingUsesModel))
+                .disabled(!browser.settings.tabAutoNaming)
+            if browser.settings.tabAutoNaming && browser.settings.tabNamingUsesModel {
+                if models.count > 1 {
+                    Picker("Model", selection: browser.setting(\.tabNamingModel)) {
+                        Text("Automatic (\(LocalModel.pick(models, preferred: "")?.name ?? "none"))").tag("")
+                        ForEach(models) { Text($0.billions > 3 ? "\($0.name) (slower than 3 s)" : $0.name).tag($0.id) }
+                    }
+                }
+                LabeledContent("In use") {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(model.summary(preferred: browser.settings.tabNamingModel))
+                        Text(statusText(model)).foregroundStyle(.secondary).font(.caption)
+                    }
+                    .multilineTextAlignment(.trailing)
+                }
+            }
+        } header: {
+            Text("Tab Names")
+        } footer: {
+            Text("A PDF or attachment opened from a page (a Schoology file, a Drive file) is named from the PDF's title, the file's name, the link you clicked or the Schoology assignment, instead of “Schoology” or “document.pdf”. Only if none of those says anything does the model read the start of the page, on this Mac: nothing is sent anywhere. Tabs you renamed are never changed; right-click → Use Page Title undoes a name.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func statusText(_ model: LocalModel) -> String {
+        switch model.state {
+        case .stopped: "Starts when a tab needs it; stops after 5 minutes unused"
+        case .starting: "Starting…"
+        case .running: "Running · \(model.calls) tab\(model.calls == 1 ? "" : "s") named by the model this session"
+        case .failed(let why): "Not available: \(why)"
+        }
     }
 }
 
