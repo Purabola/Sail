@@ -5,10 +5,11 @@ import WebKit
 /// Verification codes from texts (Messages, with iPhone text forwarding) and email (Apple Mail),
 /// offered in a pill above the page when a site asks for one.
 ///
-/// Privacy: only messages from the last 10 minutes are looked at, only a code-shaped number next to
-/// words like "code" or "verification" is taken, nothing is stored, nothing leaves the Mac. Reading
-/// the two local databases needs Full Disk Access for Sail (System Settings → Privacy & Security).
-/// Mail only fetches new mail while it runs, so Sail starts it hidden when a site asks for a code.
+/// Privacy: only messages from shortly before the code field was focused are looked at, only a
+/// code-shaped number next to words like "code" or "verification" is taken, nothing is stored,
+/// nothing leaves the Mac. Reading the two local databases needs Full Disk Access for Sail (System
+/// Settings → Privacy & Security). Mail only fetches new mail while it runs, so Sail starts it
+/// hidden when a site asks for a code.
 enum OneTimeCodes {
     struct Found: Equatable {
         let code: String
@@ -19,14 +20,31 @@ enum OneTimeCodes {
 
     enum Problem { case needsFullDiskAccess }
 
+    /// How long before the field was focused a code may have arrived. Codes are delivered within
+    /// seconds of asking; 10 minutes (the old window) kept offering an earlier attempt's code.
+    static let lookback: TimeInterval = 3 * 60
+    /// Where Messages and Mail keep their files. Only the codes self-test changes it, to made-up ones.
+    nonisolated(unsafe) static var home = NSHomeDirectory()
+    /// Only the newest rows are read, found by ROWID (always indexed, and new messages always get a
+    /// higher one). Filtering on the date column scanned all of chat.db when it has no date index:
+    /// ~50 ms a check on a 300,000-message copy, against ~0.2 ms this way.
+    static let recentRows = 1000
+
+    /// What one watch has already read, so each email is parsed once (an HTML email takes ~20 ms;
+    /// re-reading 30 recent ones on every check took ~430 ms). Used by one read at a time.
+    final class Seen: @unchecked Sendable {
+        var mail: [Int64: Found?] = [:]
+    }
+
     // MARK: Finding the code in a message
 
     private static let keywords = try! NSRegularExpression(
         pattern: #"(code|verif|one[- ]?time|otp|passcode|2fa|two[- ]factor|security|sign[- ]?in|log[- ]?in|confirm|pin|token|código|code de)"#,
         options: [.caseInsensitive])
-    /// 4–8 digits (also "123-456" / "123 456"), or Google's "G-123456".
+    /// 4–8 digits (also "123-456" / "123 456"), or Google's "G-123456". Not after "#" or a currency
+    /// sign: order numbers and amounts in shop emails ("Order #48213 … Sign in") aren't codes.
     private static let candidates = try! NSRegularExpression(
-        pattern: #"(?<![\w/.:-])(?:G-)?(\d{3}[- ]\d{3}|\d{4,8})(?![\w/:-]|\.\d)"#)
+        pattern: #"(?<![\w/.:#$€£-])(?:G-)?(\d{3}[- ]\d{3}|\d{4,8})(?![\w/:-]|\.\d)"#)
 
     /// The verification code in a message, or nil when there isn't one.
     /// `near`: how many characters from a keyword the code may be (email bodies are long).
@@ -53,35 +71,40 @@ enum OneTimeCodes {
     // MARK: Reading recent messages
 
     /// The newest code received after `since`, from Messages and Mail.
-    static func newest(since: Date) -> Result<Found?, ProblemError> {
+    static func newest(since: Date, seen: Seen = Seen()) -> Result<Found?, ProblemError> {
         var results: [Found] = []
-        var denied = 0, tried = 0
-        for reader in [messages, mail] {
-            tried += 1
-            switch reader(since) {
-            case .success(let found): results += found
-            case .failure: denied += 1
-            }
+        var denied = 0
+        switch messages(since: since) {
+        case .success(let found): results += found
+        case .failure: denied += 1
         }
-        if denied == tried { return .failure(ProblemError()) }
+        switch mail(since: since, seen: seen) {
+        case .success(let found): results += found
+        case .failure: denied += 1
+        }
+        if denied == 2 { return .failure(ProblemError()) }
         return .success(results.max { $0.date < $1.date })
     }
 
     struct ProblemError: Error {}
 
     /// ~/Library/Messages/chat.db (texts forwarded from the iPhone, iMessages).
-    private static func messages(since: Date) -> Result<[Found], ProblemError> {
-        let path = NSHomeDirectory() + "/Library/Messages/chat.db"
+    static func messages(since: Date) -> Result<[Found], ProblemError> {
+        let path = home + "/Library/Messages/chat.db"
         // Messages stores dates as nanoseconds since 2001.
         let after = Int64(since.timeIntervalSinceReferenceDate * 1_000_000_000)
         let sql = """
             SELECT m.text, m.attributedBody, m.date, h.id FROM message m
             LEFT JOIN handle h ON m.handle_id = h.ROWID
-            WHERE m.is_from_me = 0 AND m.date > ? ORDER BY m.date DESC LIMIT 30
+            WHERE m.ROWID > (SELECT MAX(ROWID) FROM message) - \(recentRows)
+              AND m.is_from_me = 0 AND m.date > ? ORDER BY m.date DESC LIMIT 30
             """
         return query(path, sql, bind: after) { row in
-            let text = row.text(0) ?? row.blob(1).flatMap(Self.textInAttributedBody) ?? ""
-            guard let code = extract(text) else { return nil }
+            // Newer macOS often leaves `text` NULL, empty or just an attachment mark (U+FFFC) and
+            // keeps the words only in attributedBody: try that whenever `text` has no code.
+            let code = row.text(0).flatMap { extract($0) }
+                ?? row.blob(1).flatMap(Self.textInAttributedBody).flatMap { extract($0) }
+            guard let code else { return nil }
             let date = Date(timeIntervalSinceReferenceDate: Double(row.int(2)) / 1_000_000_000)
             return Found(code: code, source: "Messages", from: row.text(3) ?? "", date: date)
         }
@@ -90,8 +113,8 @@ enum OneTimeCodes {
     /// Apple Mail's index (~/Library/Mail/V*/MailData/Envelope Index): subject and Mail's short
     /// summary first; most code emails only have the code in the body (and Mail often hasn't
     /// written a summary yet), so then the message file itself, for these few recent messages.
-    private static func mail(since: Date) -> Result<[Found], ProblemError> {
-        let base = NSHomeDirectory() + "/Library/Mail"
+    static func mail(since: Date, seen: Seen = Seen()) -> Result<[Found], ProblemError> {
+        let base = home + "/Library/Mail"
         guard let versions = try? FileManager.default.contentsOfDirectory(atPath: base) else { return .failure(ProblemError()) }
         guard let version = versions.filter({ $0.hasPrefix("V") }).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }).last
         else { return .success([]) }  // Mail never set up
@@ -102,22 +125,30 @@ enum OneTimeCodes {
             LEFT JOIN summaries su ON m.summary = su.ROWID
             LEFT JOIN addresses a ON m.sender = a.ROWID
             LEFT JOIN mailboxes mb ON m.mailbox = mb.ROWID
-            WHERE m.date_received > ? ORDER BY m.date_received DESC LIMIT 30
+            WHERE m.ROWID > (SELECT MAX(ROWID) FROM messages) - \(recentRows)
+              AND m.date_received > ? ORDER BY m.date_received DESC LIMIT 30
             """
         return query("\(root)/MailData/Envelope Index", sql, bind: Int64(since.timeIntervalSince1970)) { row in
+            let id = row.int(4)
+            if let known = seen.mail[id] { return known }
             let subject = row.text(0) ?? ""
-            let code = extract(subject) ?? extract(subject + "\n" + (row.text(1) ?? ""))
-                ?? row.text(5).flatMap { messageFile(root: root, mailbox: $0, id: row.int(4)) }
-                    .flatMap { bodyText(ofMessageAt: $0) }.flatMap { extract(subject + "\n" + $0, near: 60) }
-            guard let code else { return nil }
-            return Found(code: code, source: "Mail", from: row.text(3) ?? subject,
-                         date: Date(timeIntervalSince1970: Double(row.int(2))))
+            let date = Date(timeIntervalSince1970: Double(row.int(2)))
+            if let code = extract(subject) ?? extract(subject + "\n" + (row.text(1) ?? "")) {
+                return Found(code: code, source: "Mail", from: row.text(3) ?? subject, date: date)
+            }
+            // Mail may list a message before its file is written: look again next time until then.
+            guard let body = row.text(5).flatMap({ messageFile(root: root, mailbox: $0, id: id) })
+                    .flatMap({ bodyText(ofMessageAt: $0) }) else { return nil }
+            let found = extract(subject + "\n" + body, near: 60)
+                .map { Found(code: $0, source: "Mail", from: row.text(3) ?? subject, date: date) }
+            seen.mail[id] = found
+            return found
         }
     }
 
     /// For SAIL_MAIL_CHECK: how much of the last day's mail Sail can read, as counts only.
     static func mailCounts() -> String {
-        let base = NSHomeDirectory() + "/Library/Mail"
+        let base = home + "/Library/Mail"
         guard let versions = try? FileManager.default.contentsOfDirectory(atPath: base) else { return "no access to ~/Library/Mail" }
         guard let version = versions.filter({ $0.hasPrefix("V") }).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }).last
         else { return "Mail not set up" }
@@ -241,6 +272,9 @@ enum OneTimeCodes {
         if length == 0x81, i + 1 < bytes.count {  // a longer string: 2-byte little-endian length
             length = Int(bytes[i]) | Int(bytes[i + 1]) << 8
             i += 2
+        } else if length == 0x82, i + 3 < bytes.count {  // over 65,535 bytes: 4-byte length
+            length = (0..<4).reduce(0) { $0 | Int(bytes[i + $1]) << (8 * $1) }
+            i += 4
         }
         guard length > 0, i + length <= bytes.count else { return nil }
         return String(decoding: bytes[i..<(i + length)], as: UTF8.self)
@@ -287,6 +321,7 @@ enum OneTimeCodes {
 
     /// Mail only fetches while it runs: start it hidden (no window, not in front).
     static func startMailInBackground() {
+        guard home == NSHomeDirectory() else { return }  // the self-test's made-up files: leave Mail alone
         guard NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.mail").isEmpty,
               let mail = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.mail") else { return }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -304,33 +339,47 @@ struct CodeOffer: Equatable {
 }
 
 extension Browser {
-    /// A page's code field got focus: look for a code now and for the next two minutes.
+    /// A page's code field got focus: look for a code now and every second for the next two minutes.
+    /// The watch keeps going while the pill is up, so a code that arrives after an older one
+    /// (an earlier attempt's, or one typed by hand) replaces it instead of being missed.
     func codeFieldFocused(in tab: Tab, frame: WKFrameInfo) {
         guard settings.verificationCodes else { return }
         tab.codeFrame = frame
-        if codeOffer?.tabID == tab.id, codeWatch != nil { return }  // already watching
+        if codeWatchTab == tab.id, codeWatch != nil { return }  // already watching this tab
         OneTimeCodes.startMailInBackground()
-        let since = Date.now.addingTimeInterval(-10 * 60)
+        let since = Date.now.addingTimeInterval(-OneTimeCodes.lookback)
+        let seen = OneTimeCodes.Seen()
         codeWatch?.cancel()
+        codeWatchTab = tab.id
         codeWatch = Task { @MainActor [weak self, weak tab] in
-            for _ in 0..<60 {
+            let end = Date.now.addingTimeInterval(120)
+            while Date.now < end {
                 guard let self, let tab, !Task.isCancelled else { return }
-                let result = await Task.detached { OneTimeCodes.newest(since: since) }.value
+                let result = await Task.detached { OneTimeCodes.newest(since: since, seen: seen) }.value
+                guard !Task.isCancelled else { return }
                 switch result {
                 case .failure:
                     codeOffer = CodeOffer(tabID: tab.id, found: nil, needsAccess: true)
-                    codeWatch = nil
+                    stopCodeWatch()
                     return
                 case .success(let found?) where !usedCodes.contains(found.code):
-                    codeOffer = CodeOffer(tabID: tab.id, found: found)
-                    codeWatch = nil
-                    return
+                    let shown = codeOffer?.tabID == tab.id ? codeOffer?.found : nil
+                    if found.date > shown?.date ?? .distantPast { codeOffer = CodeOffer(tabID: tab.id, found: found) }
                 default:
-                    try? await Task.sleep(for: .seconds(2))
+                    break
                 }
+                try? await Task.sleep(for: .seconds(1))
             }
+            guard !Task.isCancelled else { return }
             self?.codeWatch = nil
+            self?.codeWatchTab = nil
         }
+    }
+
+    func stopCodeWatch() {
+        codeWatch?.cancel()
+        codeWatch = nil
+        codeWatchTab = nil
     }
 
     func fillCode() {
@@ -340,6 +389,7 @@ extension Browser {
                                     arguments: ["c": found.code], in: tab.codeFrame, in: .defaultClient)
         usedCodes.insert(found.code)
         codeOffer = nil
+        stopCodeWatch()
         showToast("Code filled", symbol: "number.circle.fill")
     }
 
@@ -349,14 +399,22 @@ extension Browser {
         NSPasteboard.general.setString(found.code, forType: .string)
         usedCodes.insert(found.code)
         codeOffer = nil
+        stopCodeWatch()
         showToast("Code copied", symbol: "doc.on.doc.fill")
     }
 
+    /// ✕, Esc, or a new page (the code was most likely used): not offered again.
     func dismissCode() {
         if let code = codeOffer?.found?.code { usedCodes.insert(code) }
         codeOffer = nil
-        codeWatch?.cancel()
-        codeWatch = nil
+        stopCodeWatch()
+    }
+
+    /// The pill timed out unseen: hide it, but focusing the field again offers the code again
+    /// (it used to count as used, so a code you didn't look at in time was gone for good).
+    func expireCode() {
+        codeOffer = nil
+        stopCodeWatch()
     }
 
     func openFullDiskAccessSettings() {
