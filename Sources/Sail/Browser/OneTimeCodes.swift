@@ -209,6 +209,24 @@ enum OneTimeCodes {
         return text(ofPart: raw.replacingOccurrences(of: "\r\n", with: "\n"))
     }
 
+    /// The code in a whole email (Gmail's raw RFC 822 message): subject and Gmail's snippet first,
+    /// then the body, with the same rules as Mail. Also returns who sent it.
+    static func code(inMessage data: Data, snippet: String) -> (code: String?, from: String) {
+        guard data.count < 2_000_000 else { return (nil, "") }
+        let raw = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r\n", with: "\n")
+        let headers = (raw.range(of: "\n\n").map { String(raw[..<$0.lowerBound]) } ?? raw)
+            .replacingOccurrences(of: "\n[ \t]+", with: " ", options: .regularExpression)
+        func header(_ name: String) -> String {
+            headers.split(separator: "\n").first { $0.lowercased().hasPrefix(name + ":") }
+                .map { String($0.dropFirst(name.count + 1)).trimmingCharacters(in: .whitespaces) } ?? ""
+        }
+        let subject = header("subject")
+        let snippet = snippet.replacingOccurrences(of: "&#39;", with: "'").replacingOccurrences(of: "&amp;", with: "&")
+        let code = extract(subject) ?? extract(subject + "\n" + snippet)
+            ?? text(ofPart: raw).flatMap { extract(subject + "\n" + $0, near: 60) }
+        return (code, header("from"))
+    }
+
     private static func text(ofPart part: String) -> String? {
         guard let split = part.range(of: "\n\n") else { return nil }
         let headers = part[..<split.lowerBound].replacingOccurrences(of: "\n[ \t]+", with: " ", options: .regularExpression)
@@ -317,6 +335,14 @@ enum OneTimeCodes {
         return .success(found)
     }
 
+    /// The databases a code watch listens to: Messages', and Mail's newest Envelope Index.
+    static func watchedDatabases() -> [String] {
+        let mail = home + "/Library/Mail"
+        let version = ((try? FileManager.default.contentsOfDirectory(atPath: mail)) ?? []).filter { $0.hasPrefix("V") }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }.last
+        return [home + "/Library/Messages/chat.db"] + (version.map { ["\(mail)/\($0)/MailData/Envelope Index"] } ?? [])
+    }
+
     // MARK: Mail in the background
 
     /// Mail only fetches while it runs: start it hidden (no window, not in front).
@@ -339,47 +365,85 @@ struct CodeOffer: Equatable {
 }
 
 extension Browser {
-    /// A page's code field got focus: look for a code now and every second for the next two minutes.
-    /// The watch keeps going while the pill is up, so a code that arrives after an older one
-    /// (an earlier attempt's, or one typed by hand) replaces it instead of being missed.
+    /// A page's code field got focus: look for a code now and for the next two minutes.
+    /// Messages and Mail are read the moment their databases change (kqueue sources on the files,
+    /// well under 50 ms), with a check every 5 s in case a change is missed; Gmail, when connected,
+    /// every 2 s. The watch keeps going while the pill is up, so a code that arrives after an older
+    /// one (an earlier attempt's, or one typed by hand) replaces it. Nothing runs between watches.
     func codeFieldFocused(in tab: Tab, frame: WKFrameInfo) {
         guard settings.verificationCodes else { return }
         tab.codeFrame = frame
         if codeWatchTab == tab.id, codeWatch != nil { return }  // already watching this tab
-        OneTimeCodes.startMailInBackground()
+        let useGmail = gmailConnected
+        if !useGmail { OneTimeCodes.startMailInBackground() }  // Gmail connected: no need for Mail to fetch
         let since = Date.now.addingTimeInterval(-OneTimeCodes.lookback)
         let seen = OneTimeCodes.Seen()
-        codeWatch?.cancel()
+        stopCodeWatch()
+        let files = CodeFileWatch(databases: OneTimeCodes.watchedDatabases())
+        codeFileWatch = files
         codeWatchTab = tab.id
-        codeWatch = Task { @MainActor [weak self, weak tab] in
-            let end = Date.now.addingTimeInterval(120)
-            while Date.now < end {
-                guard let self, let tab, !Task.isCancelled else { return }
-                let result = await Task.detached { OneTimeCodes.newest(since: since, seen: seen) }.value
-                guard !Task.isCancelled else { return }
-                switch result {
-                case .failure:
-                    codeOffer = CodeOffer(tabID: tab.id, found: nil, needsAccess: true)
-                    stopCodeWatch()
-                    return
-                case .success(let found?) where !usedCodes.contains(found.code):
-                    let shown = codeOffer?.tabID == tab.id ? codeOffer?.found : nil
-                    if found.date > shown?.date ?? .distantPast { codeOffer = CodeOffer(tabID: tab.id, found: found) }
-                default:
-                    break
+        if useGmail { gmail.beginWatch() }
+        let tabID = tab.id
+        let end = Date.now.addingTimeInterval(120)
+        codeWatch = Task { @MainActor [weak self] in
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { @MainActor [weak self] in
+                    while Date.now < end, !Task.isCancelled {
+                        let result = await Task.detached { OneTimeCodes.newest(since: since, seen: seen) }.value
+                        guard let self, !Task.isCancelled else { return }
+                        switch result {
+                        case .failure:
+                            // No Full Disk Access. With Gmail connected, Gmail still works: say nothing.
+                            if !useGmail { codeOffer = CodeOffer(tabID: tabID, found: nil, needsAccess: true) }
+                            files.stop()
+                            return
+                        case .success(let found?):
+                            offerCode(found, tabID: tabID)
+                        default:
+                            break
+                        }
+                        await files.wait(upTo: files.isWatching ? 5 : 1)
+                    }
                 }
-                try? await Task.sleep(for: .seconds(1))
+                if useGmail {
+                    group.addTask { @MainActor [weak self] in
+                        while Date.now < end, !Task.isCancelled {
+                            guard let gmail = self?.gmail else { return }
+                            switch await gmail.codes(since: since) {
+                            case .success(let found):
+                                if let newest = found.first { self?.offerCode(newest, tabID: tabID) }
+                            case .failure(let failure) where failure.signedOut:
+                                gmail.status = failure.message
+                                return
+                            case .failure:
+                                break  // offline or a hiccup: try again
+                            }
+                            try? await Task.sleep(for: .seconds(2))
+                        }
+                    }
+                }
             }
-            guard !Task.isCancelled else { return }
-            self?.codeWatch = nil
-            self?.codeWatchTab = nil
+            guard let self, !Task.isCancelled else { return }
+            files.stop()
+            if codeFileWatch === files { codeFileWatch = nil }
+            codeWatch = nil
+            codeWatchTab = nil
         }
+    }
+
+    /// A code from any source: shown if it's newer than the one showing and not used already.
+    func offerCode(_ found: OneTimeCodes.Found, tabID: UUID) {
+        guard !usedCodes.contains(found.code), codeWatchTab == tabID else { return }
+        let shown = codeOffer?.tabID == tabID ? codeOffer?.found : nil
+        if found.date > shown?.date ?? .distantPast { codeOffer = CodeOffer(tabID: tabID, found: found) }
     }
 
     func stopCodeWatch() {
         codeWatch?.cancel()
         codeWatch = nil
         codeWatchTab = nil
+        codeFileWatch?.stop()  // also wakes the watch if it's waiting for a change
+        codeFileWatch = nil
     }
 
     func fillCode() {
