@@ -30,7 +30,7 @@ final class Profile: Identifiable {
         // Third-party cookies are blocked separately, even with the above off: embeds such as
         // Google Assignments in Schoology got no Google cookies (401, blank frame). Off with it,
         // like Chrome and Arc; known trackers are still blocked by the content blocker.
-        typealias Blocking = @convention(c) (AnyObject, Selector, Bool, Bool, @convention(block) () -> Void) -> Void
+        typealias Blocking = @convention(c) (AnyObject, Selector, Bool, Bool, @escaping @convention(block) () -> Void) -> Void
         let selector = Selector(("_setThirdPartyCookieBlockingMode:onlyOnSitesWithoutUserInteraction:completionHandler:"))
         if let method = class_getInstanceMethod(type(of: dataStore), selector) {
             unsafeBitCast(method_getImplementation(method), to: Blocking.self)(dataStore, selector, prevent, false, {})
