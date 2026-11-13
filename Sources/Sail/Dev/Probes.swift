@@ -46,7 +46,9 @@ import PDFKit
 //                          across an apex → www redirect); SAIL_TEST_STORE_ID=<uuid> uses an on-disk store
 //   SAIL_CODES_TEST=1      only the verification-code checks, on made-up Messages and Mail files in a temporary
 //                          folder (never the real ones): archived bodies, WAL rows, the lookback window, speed,
-//                          and the pill in a page (Dev/CodeProbes.swift), then quit. ~10 s
+//                          the pill in a page, instant reads on database changes and the 5 s fallback, and Gmail
+//                          against a local mock of Google's sign-in and API with an in-memory store (never the
+//                          Keychain or Google) (Dev/CodeProbes.swift), then quit. ~25 s, needs the window in front
 //   SAIL_MAIL_CHECK=1      counts only: recent Mail messages, summaries, message files found, codes found
 //   SAIL_EVAL=<js>         run JavaScript in the current page a few times and print the result
 //                          (SAIL_EVAL_URL=<url> opens that page first)

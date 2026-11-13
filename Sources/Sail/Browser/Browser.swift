@@ -99,6 +99,10 @@ final class Browser {
     @ObservationIgnored var codeWatch: Task<Void, Never>?
     /// The tab the running code watch is for.
     @ObservationIgnored var codeWatchTab: UUID?
+    /// Listens for Messages/Mail database changes while a code watch runs (CodeFileWatch.swift).
+    @ObservationIgnored var codeFileWatch: CodeFileWatch?
+    /// Codes from Gmail through Google's API, when connected in Settings › Passwords (GmailCodes.swift).
+    let gmail = GmailCodes()
     /// Codes already filled, copied or dismissed (not offered again this session).
     @ObservationIgnored var usedCodes: Set<String> = []
     /// Tabs whose video Sail floated in picture-in-picture (put back when you return).

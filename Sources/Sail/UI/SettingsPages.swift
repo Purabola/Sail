@@ -178,11 +178,13 @@ struct PasswordsSettings: View {
                 }
                 Toggle("Fill in saved passwords automatically", isOn: browser.setting(\.autofillPasswords))
                 Toggle("Offer verification codes from Messages and Mail", isOn: browser.setting(\.verificationCodes))
-                    .help("Needs Full Disk Access for Sail. Only messages from the last 10 minutes are read; nothing is stored.")
+                    .help("Needs Full Disk Access for Sail. Only messages from the last 3 minutes are read; nothing is stored.")
             } footer: {
                 Text("Saved in your Mac's Keychain. On a login page, use the key in the address bar to fill one in.")
                     .foregroundStyle(.secondary)
             }
+
+            GmailCodesSection()
 
             if !browser.settings.neverSavePasswordSites.isEmpty {
                 Section("Never Save") {
@@ -248,4 +250,55 @@ struct ProfilesSettings: View {
         alert.buttons.first?.hasDestructiveAction = true
         if alert.runModal() == .alertFirstButtonReturn { browser.deleteProfile(profile) }
     }
+}
+
+/// Settings › Passwords › Email codes from Gmail: your own OAuth client, Connect / Disconnect.
+struct GmailCodesSection: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        @Bindable var gmail = browser.gmail
+        Section {
+            if browser.gmailConnected {
+                HStack {
+                    Label("Connected as \(browser.settings.gmailAccount)", systemImage: "envelope.badge.shield.half.filled")
+                    Spacer()
+                    Button("Disconnect") { browser.disconnectGmail() }
+                }
+            } else {
+                TextField("OAuth client ID", text: browser.setting(\.gmailClientID), prompt: Text("…apps.googleusercontent.com"))
+                SecureField("Client secret", text: $gmail.secretDraft, prompt: Text("GOCSPX-…"))
+                HStack {
+                    Button("Connect Gmail…") { browser.connectGmail() }
+                        .disabled(gmail.isConnecting)
+                    if gmail.isConnecting { ProgressView().controlSize(.small) }
+                }
+                DisclosureGroup("How to make your OAuth client") {
+                    Text(GmailCodesSection.steps).font(.callout).textSelection(.enabled)
+                }
+            }
+            if let status = gmail.status {
+                Text(status).font(.callout).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Email codes from Gmail")
+        } footer: {
+            Text("Faster than Apple Mail, and Mail doesn't have to run. Read-only: while a code field is focused, Sail reads only messages from the last few minutes. The sign-in is kept in your Keychain.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    static let steps = """
+        1. Open console.cloud.google.com and sign in. Create a project (e.g. "Sail codes").
+        2. APIs & Services › Library: search "Gmail API" and click Enable.
+        3. Google Auth Platform (OAuth consent screen): Get started. App name "Sail", your email as support \
+        and contact address, Audience: External. Then Audience › Publish app ("In production"), so the \
+        sign-in doesn't expire every 7 days.
+        4. Data Access › Add or remove scopes: add …/auth/gmail.readonly. Save.
+        5. Clients › Create client: Application type "Desktop app", name "Sail". Create.
+        6. Copy the Client ID and Client secret into the two fields above, then Connect Gmail…
+        7. In the Google tab that opens, choose your account. Google warns the app isn't verified \
+        (it's your own): Advanced › Go to Sail (unsafe), allow reading email, and the tab says \
+        Sail is connected.
+        """
 }
