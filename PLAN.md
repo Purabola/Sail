@@ -1516,15 +1516,33 @@ answer 403 to fetches), TidBITS, warrenweb.net, hails.info's teardown of the pre
   leaving the page), a click, a scroll, a tab or Space switch, or Sail losing focus closes the
   card and cancels its work.
 - **Fetch:** one plain GET with the Space profile's cookies for that address (so it sees what you
-  would), Safari's user agent, a 4 s limit, HTML only, at most 2 MB. Cookies the answer sets are
-  not kept. No web view and no page process. Sign-out, unsubscribe, delete and cancel links are
-  never fetched, and the card says why. A PDF or other file shows what it is.
+  would), Safari's user agent, a 4 s limit, HTML only, at most 2 MB, read in chunks. Cookies the
+  answer sets are not kept. No web view and no page process. Sign-out, unsubscribe, delete and
+  cancel links are never fetched, and the card says why. A PDF or other file shows what it is.
+- **Hidden web view, only when needed:** if the site refuses the plain request (401/403/405/406/
+  418/429/503, or a small "Pardon our interruption"/captcha page), or the page is drawn by its
+  scripts (no price, next to no text), Sail loads it once in a hidden web view with the
+  profile's data. It reads the HTML as soon as there's structured data and text (not when every
+  image has loaded), waits out a bot check, gives up after 6 s, and closes the view.
+- **The fix after the owner's first try (2026-11-13):** "site didn't answer in time" on eBay, Best
+  Buy and Apple, while Micro Center worked. The first version read the body one byte at a time
+  through URLSession's async bytes, about 7 µs a byte: Best Buy's 1.2 MB page took 9.5 s and
+  Apple's 766 KB 5.5 s, both past the limit; Micro Center's 400 KB took 3.5 s, just inside. Read
+  in chunks it's 0.2 s and 0.04 s. eBay answers a plain request with 403 (its bot check), hence
+  the hidden web view. Apple's Buy iPhone page is drawn by script inside a `<form>` (the text
+  reader skipped forms; it no longer does). Measured with `SAIL_PREVIEW_FETCH` in a throwaway
+  profile: eBay 2.1–3.1 s (hidden view; the listing has ended, so "Out of stock", no price),
+  Best Buy 0.5–1.1 s ($245, in stock, 4.8★), Apple Buy iPhone 0.7–1.6 s (hidden view; seven
+  models, so no single price), Micro Center 0.3–0.9 s ($319.99, in stores only, 4.9★), Apple
+  AirPods Pro 0.2 s (no price anywhere in its HTML; the bullets summarize it).
 - **The page's own data first, shown at once:** JSON-LD Product / Offer / AggregateOffer
   (name, brand, price, list or strikethrough price, availability, rating) and Article
   (headline, author, date). Then OpenGraph product tags (`product:price:amount`,
   `product:original_price:amount`, availability), microdata `itemprop="price"`, and Amazon's
   title and price spans (Amazon has no JSON-LD). Then og:title / og:description / meta
-  description. Discount = list − price, as "20% off".
+  description. A product with no price in its data takes the one price its text labels
+  ("From $249"; monthly and lease prices aside), and none if several models are listed.
+  Discount = list − price, as "20% off".
 - **Then the model:** the same local server and model as §59 (Qwen3.5 2B through llama-server
   on 127.0.0.1, started on demand, 5-minute idle stop). It gets up to 2,500 characters of the
   page's readable text (its `<article>`/`<main>` if there's one), streams its answer (SSE), and
@@ -1576,12 +1594,15 @@ that streams. It checks:
 - a page's own preventDefault handler; a target=_blank link; ⌘↩ and ⌘O into a tab (same web
   view, history, next to its opener, then saved); the pinned-tab switch; Peek off;
 - the preview: facts in 0.13 s, then 3 streamed bullets, fetched with the profile's cookie;
-  letting go of Shift; the cache (no second fetch); a bare page; leaving the link cancels; a page
+  letting go of Shift; the cache (no second fetch); a 1.5 MB page in 0.3 s; a site that refuses
+  plain requests read in the hidden web view; a bare page; leaving the link cancels; a page
   that never answers is given up on in 1.6 s; the sign-out link is never fetched; typing; the
   model off; previews off.
 
-All 36 passed with real mouse and key events while the window was in front. When Sail isn't in
+All 36 passed with real mouse and key events while the window was in front. After the fetch fix,
+all 38 (the 1.5 MB page, the hidden web view, labelled prices) passed. The Peek code didn't change. When Sail isn't in
 front (the Mac in use), WebKit ignores clicks into its window, so the test sends those clicks and
-keys straight to Sail's handlers and prints which ones. `SAIL_RENDER_PEEK=<dir>` draws the Peek
+keys straight to Sail's handlers and prints which ones. `SAIL_PREVIEW_FETCH=<url,…>` prints what a preview reads from real pages, with
+times. `SAIL_RENDER_PEEK=<dir>` draws the Peek
 (with a stand-in page) and the preview card (product, streaming, article, loading, failed), light
 and dark.

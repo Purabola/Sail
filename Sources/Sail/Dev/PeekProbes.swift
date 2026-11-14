@@ -27,6 +27,17 @@ extension Browser {
         check(og.kind == .product && og.productName == "Trail Shoe & Sock Set" && og.price == "$1,299" && og.listPrice == "$1,499"
               && og.discount == "13% off" && og.availability == "Out of stock" && og.inStock == false,
               "preview: OpenGraph product tags work without JSON-LD (got \(og.productName) | \(og.price) | \(og.listPrice) | \(og.discount) | \(og.availability))")
+        let apple = LinkFactsParser.parse(html: """
+            <html><head><meta property="og:type" content="product"><title>Buy iPhone</title></head><body><main>
+            <h2>iPhone Pro Max</h2><p>From <span>$1,199</span> or $49.95/mo.</p><h2>iPhone Pro</h2><p>From <span>$1,099</span></p>
+            <p>\(PeekServer.longText)</p></main></body></html>
+            """, url: base)
+        let single = LinkFactsParser.parse(html: """
+            <html><head><meta property="og:type" content="product"><title>AirPods</title></head><body><main>
+            <p>AirPods Pro. From <span>$249</span> or $20.75/mo. for 12 mo.</p><p>\(PeekServer.longText)</p></main></body></html>
+            """, url: base)
+        check(single.price == "From $249" && apple.price.isEmpty && apple.text.count > 200,
+              "preview: a product with no price in its data takes the one price its text labels (monthly aside), and none when several models are listed (got \(single.price) | \(apple.price))")
         let article = LinkFactsParser.parse(html: PeekServer.articleHTML, url: base)
         check(article.title == "Momentum and Collisions" && article.description.hasPrefix("How momentum is conserved") && article.site == "Physics Notes",
               "preview: an article's OpenGraph title, description and site name (got \(article.title) | \(article.description) | \(article.site))")
@@ -345,10 +356,27 @@ extension Browser {
         check(hoverPreview?.bullets.count == 3 && server.productFetches == fetchesBefore && server.modelRequests == 1,
               "preview: a link previewed before shows at once from memory (fetches \(fetchesBefore)→\(server.productFetches), model \(server.modelRequests))")
 
+        // A big page (1.5 MB, like Best Buy's): read in chunks, quickly.
+        let bigStart = Date.now
+        await hover("big")
+        await until(4) { hoverPreview?.url.path() == "/big" && hoverPreview?.facts != nil }
+        let bigAfter = Date.now.timeIntervalSince(bigStart)
+        let bigPrice = hoverPreview?.facts?.price
+        check(bigPrice == "$39.95" && bigAfter < 1.5,
+              "preview: a 1.5 MB page shows its facts in \(String(format: "%.2f", bigAfter)) s (got \(bigPrice ?? "nothing"))")
+        await until(4) { hoverPreview?.phase == .done }
+
+        // A site that refuses plain requests (a bot check) but serves a browser: the hidden web view.
+        await hover("blocked")
+        await until(8) { hoverPreview?.url.path() == "/blocked" && hoverPreview?.facts?.price.isEmpty == false && hoverPreview?.phase == .done }
+        check(hoverPreview?.facts?.price == "$39.95" && previewer.renders == 1 && server.blockedPlain >= 1 && server.blockedBrowser >= 1,
+              "preview: a site that refuses the plain fetch is read once in a hidden web view (price \(hoverPreview?.facts?.price ?? "none"), renders \(previewer.renders), refused \(server.blockedPlain), served \(server.blockedBrowser))")
+
         // A page with nothing but text: the model alone.
+        let modelBeforeBare = server.modelRequests
         await hover("bare")
         await until(4) { hoverPreview?.url.path() == "/bare" && hoverPreview?.phase == .done }
-        check(hoverPreview?.url.path() == "/bare" && hoverPreview?.bullets.count == 3 && server.modelRequests == 2,
+        check(hoverPreview?.url.path() == "/bare" && hoverPreview?.bullets.count == 3 && server.modelRequests == modelBeforeBare + 1,
               "preview: a page with no metadata is summarized by the model (got \(hoverPreview?.bullets ?? []), phase \(String(describing: hoverPreview?.phase)))")
 
         // The mouse leaves the link while it loads: gone, and its fetch cancelled.
@@ -403,6 +431,40 @@ extension Browser {
         try? await Task.sleep(for: .milliseconds(300))
         check(hoverPreview == nil, "preview: with previews off, Shift does nothing")
         shiftChanged(false)
+    }
+
+    /// SAIL_PREVIEW_FETCH=<url,url…>: what a preview reads from each page (the plain fetch, then
+    /// the hidden web view if refused), with times, printed. Use a throwaway SAIL_STATE_DIR.
+    func runPreviewFetch(_ list: String) {
+        Task { @MainActor in
+            let store = space.profile.dataStore
+            for url in list.split(separator: ",").compactMap({ URL(string: String($0)) }) {
+                let started = Date.now
+                var how = "plain"
+                var result = await previewer.fetch(url, store: store)
+                var refusedCode: Int?
+                if case .failure(.status(let code)) = result, LinkPreviewer.refusals.contains(code) { refusedCode = code }
+                if case .success(let page) = result, LinkFactsParser.parse(html: page.html, url: page.finalURL).isNearlyEmpty { refusedCode = 0 }
+                if let code = refusedCode {
+                    how = code == 0 ? "plain (nearly empty), then hidden web view" : "plain refused (\(code)), then hidden web view"
+                    if let html = await previewer.render(url, store: store) { result = .success((html, url)) }
+                }
+                let seconds = String(format: "%.2f", Date.now.timeIntervalSince(started))
+                switch result {
+                case .success(let page):
+                    let f = LinkFactsParser.parse(html: page.html, url: page.finalURL)
+                    if ProcessInfo.processInfo.environment["SAIL_PREVIEW_FETCH_PRICES"] != nil {
+                        let text = LinkFactsParser.readableText(page.html, limit: 60_000)
+                        print("[preview-fetch] labelled: " + LinkFactsParser.matches(#".{0,40}\b(?:From|Price|Now|Starting at)\s*:?\s*[$€£]\s?\d[\d,.]*.{0,25}"#, in: text, limit: 12).joined(separator: " ‖ "))
+                    }
+                    print("[preview-fetch] \(url.host() ?? "") \(seconds) s via \(how), \(page.html.utf8.count) B: kind \(f.kind.rawValue) | \(f.kind == .product ? f.productName : f.title) | price \(f.price) | list \(f.listPrice) | \(f.discount) | \(f.availability) | \(f.rating) | text \(f.text.count) chars")
+                case .failure(let failure):
+                    print("[preview-fetch] \(url.host() ?? "") \(seconds) s via \(how): failed, \(failure.message)")
+                }
+            }
+            fflush(stdout)
+            exit(0)
+        }
     }
 
     // MARK: Design renders
@@ -544,6 +606,8 @@ final class PeekServer: @unchecked Sendable {
     private(set) var productCookie = ""
     private(set) var logoutFetches = 0
     private(set) var streamedPieces = 0
+    private(set) var blockedPlain = 0
+    private(set) var blockedBrowser = 0
     private var held: [NWConnection] = []
 
     init() throws {
@@ -609,6 +673,17 @@ final class PeekServer: @unchecked Sendable {
             productFetches += 1
             productCookie = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("cookie:") }.map(String.init) ?? ""
             send(Self.html(Self.productHTML))
+        case "/big":
+            send(Self.html(Self.productHTML.replacingOccurrences(of: "</main>", with: "<div hidden>" + String(repeating: "x", count: 1_500_000) + "</div></main>")))
+        case "/blocked":
+            // WebKit sends Sec-Fetch-Mode with a page load; a plain URLSession request doesn't.
+            if request.lowercased().contains("sec-fetch-mode:") {
+                blockedBrowser += 1
+                send(Self.html(Self.productHTML))
+            } else {
+                blockedPlain += 1
+                send(Self.reply("403 Forbidden", "Content-Type: text/html\r\n", Data("<title>Pardon Our Interruption</title>".utf8)))
+            }
         case "/bare":
             send(Self.html(Self.bareHTML))
         case "/logout":
@@ -660,6 +735,8 @@ final class PeekServer: @unchecked Sendable {
         <a id="blank" target="_blank" href="/article">New window</a>
         <a id="product" href="/product">Product</a>
         <a id="bare" href="/bare">Bare</a>
+        <a id="big" href="/big">Big</a>
+        <a id="blocked" href="/blocked">Blocked</a>
         <a id="hang" href="/hang">Hang</a>
         <a id="logout" href="/account/logout">Sign out</a>
         <a id="othersite" href="#">Other site</a>

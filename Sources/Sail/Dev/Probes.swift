@@ -40,6 +40,8 @@ import PDFKit
 //   SAIL_PEEK_TEST=1       only the Peek and shift-hover preview checks (a local site: links, an article, a JSON-LD
 //                          product, a page with no metadata, one that never answers, a streaming stand-in for the
 //                          local model; Dev/PeekProbes.swift), then quit. ~20 s, needs the window in front
+//   SAIL_PREVIEW_FETCH=<url,url…>  what the shift-hover preview reads from each page (plain fetch, else a hidden web
+//                          view), with times, printed, then quit. Use a throwaway SAIL_STATE_DIR (a fresh profile)
 //   SAIL_RENDER_PEEK=<dir> draw the Peek (with a stand-in page) and the preview card, light and dark, as PNGs, then quit
 //   SAIL_TAB_NAMER_ENDPOINT=<http://127.0.0.1:port>  name tabs with this local server instead of starting llama.cpp
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
@@ -180,6 +182,9 @@ extension Browser {
                 fflush(stdout)
                 exit(failures == 0 ? 0 : 1)
             }
+        }
+        if let list = env["SAIL_PREVIEW_FETCH"] {
+            runPreviewFetch(list)
         }
         if let directory = env["SAIL_RENDER_PEEK"] {
             runPeekRender(into: directory)

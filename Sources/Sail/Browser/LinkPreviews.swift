@@ -44,6 +44,9 @@ struct LinkFacts: Equatable {
         return lines.joined(separator: "\n")
     }
 
+    /// A page its scripts draw: no price, no description and next to no text in the HTML.
+    var isNearlyEmpty: Bool { price.isEmpty && text.count < 200 && (description.isEmpty || kind == .product) }
+
     /// Enough said without the model: a product with its price, or a page with a description and
     /// too little text to summarize.
     var hasStructuredFacts: Bool { !price.isEmpty || !description.isEmpty || !productName.isEmpty }
@@ -94,8 +97,17 @@ enum LinkFactsParser {
         if facts.kind != .product, m("og:type").lowercased().contains("product") { facts.kind = .product }
         if facts.site.lowercased().contains("amazon.") || url.host()?.contains("amazon.") == true { readAmazon(html, into: &facts) }
         if facts.kind == .product, facts.productName.isEmpty { facts.productName = facts.title }
+        let fullText = readableText(html, limit: 60_000)
+        facts.text = String(fullText.prefix(4000))
+        // A product page with no price in its data: a price its text labels ("From $249"), monthly
+        // and lease prices aside, but only if there's one. Apple's Buy iPhone page lists seven
+        // models' "from" prices: no single one is the price, so the bullets say it instead.
+        if facts.kind == .product, facts.price.isEmpty {
+            let labelled = Set(matches(#"\b(?:From|Price|Now|Sale price|Our price|Starting at)\s*:?\s*([$€£]\s?\d[\d,]*+(?:\.\d{2})?+)(?!\s*/\s*mo|\s*per\s*mo|\s*a\s*month|\s*monthly)"#,
+                                       in: fullText, group: 1, limit: 40).map { $0.replacingOccurrences(of: " ", with: "") })
+            if labelled.count == 1, let only = labelled.first { facts.price = "From " + only }
+        }
         computeDiscount(&facts)
-        facts.text = readableText(html)
         if facts.title.isEmpty { facts.title = facts.site }
         return facts
     }
@@ -281,9 +293,9 @@ enum LinkFactsParser {
 
     /// The page's readable text: its <article> or <main> if it has one with real text, else the
     /// body, without scripts, styles, navigation or markup.
-    static func readableText(_ html: String) -> String {
+    static func readableText(_ html: String, limit: Int = 4000) -> String {
         var body = html
-        for tag in ["script", "style", "noscript", "svg", "template", "head", "nav", "footer", "header", "form"] {
+        for tag in ["script", "style", "noscript", "svg", "template", "head", "nav", "footer", "header"] {
             body = body.replacingOccurrences(of: "<\(tag)\\b[\\s\\S]*?</\(tag)>", with: " ", options: [.regularExpression, .caseInsensitive])
         }
         func text(_ html: String) -> String {
@@ -292,10 +304,10 @@ enum LinkFactsParser {
         for region in ["article", "main"] {
             if let inner = firstMatch("<\(region)\\b[^>]*>([\\s\\S]*?)</\(region)>", in: body) {
                 let found = text(inner)
-                if found.count > 400 { return String(found.prefix(4000)) }
+                if found.count > 400 { return String(found.prefix(limit)) }
             }
         }
-        return String(text(body).prefix(4000))
+        return String(text(body).prefix(limit))
     }
 
     /// Entities decoded, whitespace collapsed.
@@ -313,7 +325,8 @@ enum LinkFactsParser {
                 }
             }
         }
-        return result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return result.replacingOccurrences(of: "<[^>]{0,200}>", with: "", options: .regularExpression)  // <wbr/> in eBay's titles
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -390,8 +403,10 @@ final class LinkPreviewer {
     }
     private(set) var cache: [String: Cached] = [:]
     private var order: [String] = []
-    /// Pages fetched this session (the self-test checks the cache with it).
+    /// Pages fetched this session (the self-test checks the cache with it), and loaded in a
+    /// hidden web view after a plain fetch was refused.
     private(set) var fetches = 0
+    private(set) var renders = 0
     var shiftHeld = false
     /// A key was typed while Shift was down: that was typing, not a shift-hover.
     var typedSinceShift = false
@@ -418,7 +433,11 @@ final class LinkPreviewer {
         cache = [:]
         order = []
         fetches = 0
+        renders = 0
     }
+
+    /// Answers that mean "not to a script": bot checks (eBay answers 403, or 418 on some pages).
+    static let refusals: Set<Int> = [401, 403, 405, 406, 418, 429, 503]
 
     static func key(_ url: URL) -> String {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -450,8 +469,23 @@ final class LinkPreviewer {
         configuration.httpShouldSetCookies = false
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        do {
-            let (bytes, response) = try await session.bytes(for: request)
+        // The body is read in chunks by a data delegate, stopping at 2 MB. (Reading URLSession's
+        // async bytes one at a time took ~7 µs a byte: Best Buy's 1.2 MB page took 9.5 s, past the
+        // limit, where the whole read takes 0.2 s. Measured 2026-11-13.)
+        let reader = CappedReader(limit: 2_000_000)
+        let task = session.dataTask(with: request)
+        task.delegate = reader
+        let outcome: CappedReader.Outcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                reader.done = { done.resume(returning: $0) }
+                task.resume()
+            }
+        } onCancel: { task.cancel() }
+        if Task.isCancelled { return .failure(.cancelled) }
+        switch outcome {
+        case .failed(let error):
+            return .failure((error as? URLError)?.code == .timedOut ? .timedOut : .unreachable)
+        case .finished(let response, let data):
             guard let http = response as? HTTPURLResponse else { return .failure(.unreadable) }
             guard (200..<300).contains(http.statusCode) else { return .failure(.status(http.statusCode)) }
             let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
@@ -459,18 +493,103 @@ final class LinkPreviewer {
             guard type.isEmpty || type.contains("html") || type.contains("xml") else {
                 return .failure(.file(type.split(separator: ";").first.map(String.init) ?? "File"))
             }
-            var data = Data()
-            data.reserveCapacity(256_000)
-            for try await byte in bytes {
-                data.append(byte)
-                if data.count >= 2_000_000 { break }
-            }
             let html = String(decoding: data, as: UTF8.self)
+            // A bot check ("Pardon our interruption", a captcha) instead of the page.
+            if data.count < 60_000, html.range(of: #"captcha|are you a robot|pardon our interruption|access denied|verify you are human|unusual traffic"#,
+                                               options: [.regularExpression, .caseInsensitive]) != nil {
+                return .failure(.status(403))
+            }
             return .success((html, http.url ?? url))
-        } catch {
-            if Task.isCancelled { return .failure(.cancelled) }
-            return .failure((error as? URLError)?.code == .timedOut ? .timedOut : .unreachable)
         }
+    }
+
+    /// Collects a response's body in the chunks URLSession hands over, up to `limit` bytes.
+    final class CappedReader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        enum Outcome { case finished(URLResponse?, Data), failed(Error) }
+        let limit: Int
+        var done: ((Outcome) -> Void)?
+        private var data = Data()
+        private var response: URLResponse?
+        private let lock = NSLock()
+
+        init(limit: Int) { self.limit = limit }
+
+        private func finish(_ outcome: Outcome) {
+            lock.lock()
+            let callback = done
+            done = nil
+            lock.unlock()
+            callback?(outcome)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
+            self.response = response
+            return .allow
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+            data.append(chunk)
+            if data.count >= limit {
+                finish(.finished(response ?? dataTask.response, data))
+                dataTask.cancel()
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if let error, (error as? URLError)?.code != .cancelled || data.isEmpty {
+                finish(.failed(error))
+            } else {
+                finish(.finished(response ?? task.response, data))
+            }
+        }
+    }
+
+    /// For a site that refuses a plain request (eBay's bot check answers 403): the page loaded
+    /// once in a hidden web view with the profile's data, its HTML read, the view closed. Costs a
+    /// page process for a few seconds, so only after the plain fetch was refused.
+    func render(_ url: URL, store dataStore: WKWebsiteDataStore, timeout: TimeInterval = 6) async -> String? {
+        renders += 1
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = dataStore
+        configuration.applicationNameForUserAgent = Space.safariUserAgentSuffix
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1200, height: 900), configuration: configuration)
+        let waiter = LoadWaiter()
+        webView.navigationDelegate = waiter
+        defer {
+            webView.stopLoading()
+            let close = Selector(("_close"))
+            if webView.responds(to: close) { webView.perform(close) }
+        }
+        webView.load(URLRequest(url: url))
+        let started = Date.now
+        // Read it as soon as there's something to read: the HTML parsed (not every image loaded:
+        // eBay took 7.7 s to finish) and not a bot-check page (they move on by themselves), with
+        // structured data or real text, or once loading finished, or at the limit.
+        let ready = """
+            (() => {
+              if (document.readyState === 'loading') return false;
+              if (/interruption|just a moment|captcha|verify you are human/i.test(document.title)) return false;
+              const text = (document.body && document.body.innerText.length) || 0;
+              if (document.querySelector('script[type="application/ld+json"]') && text > 200) return true;
+              return text > 1500 || (document.readyState === 'complete' && text > 200);
+            })()
+            """
+        while Date.now.timeIntervalSince(started) < timeout {
+            if Task.isCancelled { return nil }
+            try? await Task.sleep(for: .milliseconds(200))
+            if let isReady = try? await webView.evaluateJavaScript(ready) as? Bool, isReady { break }
+            // Loading finished isn't enough: eBay and Apple draw their page after it. Wait for text.
+        }
+        if Task.isCancelled { return nil }
+        return try? await webView.evaluateJavaScript("document.documentElement.outerHTML") as? String
+    }
+
+    final class LoadWaiter: NSObject, WKNavigationDelegate {
+        var finished = false
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished = true }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finished = true }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finished = true }
     }
 
     enum PreviewFailure: Error, Equatable {
@@ -616,8 +735,20 @@ extension Browser {
         }
         previewer.work = Task { @MainActor [weak self] in
             guard let self else { return }
-            let result = await previewer.fetch(url, store: dataStore)
+            var result = await previewer.fetch(url, store: dataStore)
             guard !Task.isCancelled, hoverPreview === preview else { return }
+            // Refused (a bot check), or a page its scripts draw (next to no text, no data): load it
+            // once the way a tab would, hidden.
+            var refused = false
+            if case .failure(.status(let code)) = result, LinkPreviewer.refusals.contains(code) { refused = true }
+            if case .success(let page) = result, LinkFactsParser.parse(html: page.html, url: page.finalURL).isNearlyEmpty { refused = true }
+            if refused {
+                if let html = await previewer.render(url, store: dataStore) {
+                    let facts = LinkFactsParser.parse(html: html, url: url)
+                    if facts.hasStructuredFacts || facts.text.count >= 200 { result = .success((html, url)) }
+                }
+                guard !Task.isCancelled, hoverPreview === preview else { return }
+            }
             switch result {
             case .failure(let failure):
                 if failure == .cancelled { return }
