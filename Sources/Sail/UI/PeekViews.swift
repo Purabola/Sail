@@ -179,7 +179,11 @@ struct HoverPreviewCard: View {
                 if !facts.byline.isEmpty {
                     Text(facts.byline).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                if preview.bullets.isEmpty && preview.partial.isEmpty && !facts.description.isEmpty && facts.kind != .product {
+                if !preview.summary.isEmpty {
+                    Text(preview.summary)
+                        .font(.system(size: 12.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if preview.bullets.isEmpty && preview.partial.isEmpty && !facts.description.isEmpty && facts.kind != .product {
                     Text(facts.description)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)

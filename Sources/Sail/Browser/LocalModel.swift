@@ -171,10 +171,21 @@ final class LocalModel {
         important specs, except what's listed as already shown.
         """
 
+    /// Every other page: what it is and its main point first, then a few key points. (The one
+    /// shop-minded prompt made the 2B write "Price not listed" about AP News's front page.)
+    static let pagePreviewPrompt = """
+        You preview web pages for a browser. Reply in this shape and nothing else:
+        Summary: one sentence under 25 words saying what this page is and its main point.
+        - a key point under 15 words
+        - a key point under 15 words
+        (2 to 4 key points in all.)
+        Use only what the page text says: never guess, never add anything it doesn't state.
+        """
+
     /// Streams 3–5 bullets about a page (`onText` gets the whole reply so far as it grows). nil if
     /// there's no model, the server didn't come up, or no answer came in time; stops when the task
     /// is cancelled (the mouse left the link). The server is started if needed (3–10 s once).
-    func previewBullets(text: String, facts: String, title: String, site: String, modelFile: String,
+    func previewBullets(text: String, facts: String, title: String, site: String, product: Bool = true, modelFile: String,
                         onText: @MainActor (String) -> Bool) async -> String? {
         guard let endpoint = await endpoint(modelFile: modelFile), Self.isLocal(endpoint), !Task.isCancelled else { return nil }
         // The card already shows the page's own facts (name, price, discount, stock): the bullets
@@ -185,7 +196,7 @@ final class LocalModel {
             + (facts.isEmpty ? "" : "Already shown above your bullets (don't repeat):\n\(facts)\n")
             + "\nPage text:\n\(String(text.prefix(2500)))"
         let body: [String: Any] = [
-            "messages": [["role": "system", "content": Self.previewPrompt], ["role": "user", "content": user]],
+            "messages": [["role": "system", "content": product ? Self.previewPrompt : Self.pagePreviewPrompt], ["role": "user", "content": user]],
             "max_tokens": 170, "temperature": 0.2, "stream": true,
             "chat_template_kwargs": ["enable_thinking": false],
         ]

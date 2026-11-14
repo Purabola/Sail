@@ -315,7 +315,8 @@ enum LinkFactsParser {
         var result = text
         let named = ["&amp;": "&", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">", "&nbsp;": " ",
                      "&ndash;": "–", "&mdash;": "—", "&rsquo;": "’", "&lsquo;": "‘", "&ldquo;": "“", "&rdquo;": "”",
-                     "&hellip;": "…", "&reg;": "®", "&trade;": "™", "&copy;": "©"]
+                     "&hellip;": "…", "&reg;": "®", "&trade;": "™", "&copy;": "©", "&bull;": "•", "&middot;": "·",
+                     "&times;": "×", "&deg;": "°", "&frac12;": "½", "&eacute;": "é"]
         if result.contains("&") {
             for (entity, character) in named { result = result.replacingOccurrences(of: entity, with: character) }
             for match in matches(#"&#(x?[0-9a-fA-F]+);"#, in: result, group: 1) {
@@ -348,6 +349,26 @@ enum LinkFactsParser {
 
     /// Bullets from the model's reply so far: "- x", "• x", "1. x" lines. The last line is still
     /// being written unless `finished`.
+    /// A page's summary reply: its first line is the summary (with or without "Summary:"), the
+    /// rest are key points (with or without "- " or "Key point:"; the 2B mixes them). The line
+    /// still being written is `partial`, or the summary itself while that's unfinished.
+    static func pageSummary(from reply: String, finished: Bool) -> (summary: String, points: [String], partial: String) {
+        var lines = reply.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let last = finished ? nil : lines.popLast()
+        func tidy(_ line: String) -> String {
+            line.replacingOccurrences(of: #"^(?:[-•*·]|\d+[.)])\s*"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"^(?:\*\*)?(?:an?\s+)?(?:summary|main point|key points?|point)\s*(?:\*\*)?\s*:\s*(?:\*\*)?"#, with: "",
+                                      options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: "**", with: "")
+                .trimmingCharacters(in: .whitespaces)
+        }
+        var done = lines.map(tidy).filter { $0.count > 2 && !$0.hasPrefix("(") }
+        guard !done.isEmpty else { return (last.map(tidy) ?? "", [], "") }  // the summary, still coming
+        let summary = done.removeFirst()
+        let points = Array(done.prefix(4))
+        return (summary, points, points.count >= 4 ? "" : (last.map(tidy) ?? ""))
+    }
+
     /// With `shown` (the card's facts), lines that only restate the product's name, price,
     /// discount or stock are dropped: the 2B model repeats them whatever the prompt says.
     static func bullets(from reply: String, finished: Bool, shown: LinkFacts? = nil) -> (done: [String], partial: String) {
@@ -382,6 +403,8 @@ final class HoverPreview: Identifiable {
     let anchor: CGPoint
     var facts: LinkFacts?
     var bullets: [String] = []
+    /// What the page is and its main point, one sentence (pages that aren't products).
+    var summary = ""
     var partial = ""
     var phase = Phase.fetching
     /// The bullets came from the model (vs. only the page's own data).
@@ -400,6 +423,7 @@ final class LinkPreviewer {
         var facts: LinkFacts?
         var bullets: [String]
         var failure: String?
+        var summary = ""
     }
     private(set) var cache: [String: Cached] = [:]
     private var order: [String] = []
@@ -698,14 +722,21 @@ extension Browser {
               commandBar == nil, renamingID == nil, focusChallenge == nil, focusSetup == nil,
               let tab = selectedTab, let link = tab.hoveredLink.flatMap(URL.init(string:)),
               ["http", "https"].contains(link.scheme?.lowercased() ?? ""),
-              let webView = tab.webView, let window = webView.window, window.isKeyWindow || previewer.testMouseInPage,
-              let content = window.contentView else { return }
+              let webView = tab.webView else { return }
         // A link to a spot on this same page says nothing new.
         if let current = tab.url, LinkPreviewer.key(current) == LinkPreviewer.key(link), link.fragment != nil { return }
-        let inWindow = window.convertPoint(fromScreen: NSEvent.mouseLocation)
-        let inPage = webView.convert(inWindow, from: nil)
-        guard previewer.testMouseInPage || webView.bounds.contains(inPage) else { return }
-        let anchor = CGPoint(x: inWindow.x, y: content.bounds.height - inWindow.y)
+        let anchor: CGPoint
+        if let window = webView.window, let content = window.contentView {
+            guard window.isKeyWindow || previewer.testMouseInPage else { return }
+            let inWindow = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            let inPage = webView.convert(inWindow, from: nil)
+            guard previewer.testMouseInPage || webView.bounds.contains(inPage) else { return }
+            anchor = CGPoint(x: inWindow.x, y: content.bounds.height - inWindow.y)
+        } else if previewer.testMouseInPage {
+            anchor = CGPoint(x: 200, y: 200)  // self-test with no window (launched in the background)
+        } else {
+            return
+        }
         startPreview(link, at: anchor, profile: space.profile.dataStore)
     }
 
@@ -717,7 +748,8 @@ extension Browser {
         if let cached = previewer.cached(url) {
             preview.facts = cached.facts
             preview.bullets = cached.bullets
-            preview.summarized = !cached.bullets.isEmpty
+            preview.summary = cached.summary
+            preview.summarized = !cached.bullets.isEmpty || !cached.summary.isEmpty
             preview.phase = cached.failure.map { .failed($0) } ?? .done
             if cached.failure == nil, cached.bullets.isEmpty, settings.linkPreviewUsesModel, cached.facts.map(Self.worthSummarizing) == true {
                 // Facts kept from an earlier hover whose summary was cut short: summarize now.
@@ -778,25 +810,39 @@ extension Browser {
     private func summarize(_ preview: HoverPreview) async {
         guard let facts = preview.facts else { return }
         preview.phase = .summarizing
-        let reply = await LocalModel.shared.previewBullets(
-            text: facts.description.isEmpty ? facts.text : facts.description + "\n" + facts.text, facts: facts.promptLines, title: facts.title, site: facts.site,
-            modelFile: settings.tabNamingModel) { [weak preview] text in
-                guard let preview else { return false }
-                let split = LinkFactsParser.bullets(from: text, finished: false, shown: facts)
+        // A product: bullets on what the card doesn't show yet. Anything else: what the page is
+        // and its main point, then its key points.
+        let product = facts.kind == .product && !facts.price.isEmpty
+        func apply(_ text: String, finished: Bool) -> Int {
+            if product {
+                let split = LinkFactsParser.bullets(from: text, finished: finished, shown: facts)
                 preview.bullets = split.done
                 preview.partial = split.partial
-                return split.done.count < 5
+                return split.done.count
+            }
+            let page = LinkFactsParser.pageSummary(from: text, finished: finished)
+            preview.summary = page.summary
+            preview.bullets = page.points
+            preview.partial = page.partial
+            return page.points.count + 1
+        }
+        let reply = await LocalModel.shared.previewBullets(
+            text: facts.description.isEmpty ? facts.text : facts.description + "\n" + facts.text, facts: facts.promptLines,
+            title: facts.title, site: facts.site, product: product, modelFile: settings.tabNamingModel) { text in
+                apply(text, finished: false) < 5
             }
         guard !Task.isCancelled else { return }
-        let bullets = reply.map { LinkFactsParser.bullets(from: $0, finished: true, shown: facts).done } ?? []
-        preview.bullets = bullets
+        preview.bullets = []
+        preview.summary = ""
+        _ = apply(reply ?? "", finished: true)
         preview.partial = ""
-        preview.summarized = !bullets.isEmpty
-        if bullets.isEmpty {
+        let said = !preview.bullets.isEmpty || !preview.summary.isEmpty
+        preview.summarized = said
+        if !said {
             preview.phase = facts.hasStructuredFacts ? .done : .failed("The model on this Mac didn't answer in time")
         } else {
             preview.phase = .done
-            previewer.store(preview.url, .init(facts: facts, bullets: bullets, failure: nil))
+            previewer.store(preview.url, .init(facts: facts, bullets: preview.bullets, failure: nil, summary: preview.summary))
         }
     }
 }

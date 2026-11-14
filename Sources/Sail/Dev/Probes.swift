@@ -4,6 +4,7 @@ import WebKit
 import PDFKit
 
 // Developer-only hooks, switched on with environment variables. None run in normal use.
+//   SAIL_NO_ACTIVATE=1     don't bring Sail to the front at launch (test runs with `open -g` while the Mac is in use)
 //   SAIL_BENCH_URLS=a,b,c  open these sites one by one (benchmark mode; uses a fresh, unsaved state)
 //   SAIL_BENCH_SLEEP=1     ...then put every background tab to sleep
 //   SAIL_SELFTEST=1        run the self-test, print PASS/FAIL, quit. Launch with `open` (not `open -g`):
@@ -39,7 +40,8 @@ import PDFKit
 //                          Dev/TabNamingProbes.swift), then quit. SAIL_TAB_NAMING_REAL=1 also asks the real local model once
 //   SAIL_PEEK_TEST=1       only the Peek and shift-hover preview checks (a local site: links, an article, a JSON-LD
 //                          product, a page with no metadata, one that never answers, a streaming stand-in for the
-//                          local model; Dev/PeekProbes.swift), then quit. ~20 s, needs the window in front
+//                          local model; Dev/PeekProbes.swift), then quit. ~20 s, needs the window in front for real
+//                          clicks; SAIL_PEEK_BACKGROUND=1 (with `open -g -j`) never takes focus and calls the handlers
 //   SAIL_PREVIEW_FETCH=<url,url…>  what the shift-hover preview reads from each page (plain fetch, else a hidden web
 //                          view), with times, printed, then quit. Use a throwaway SAIL_STATE_DIR (a fresh profile)
 //   SAIL_RENDER_PEEK=<dir> draw the Peek (with a stand-in page) and the preview card, light and dark, as PNGs, then quit

@@ -10,7 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // When run with `swift run` there's no .app bundle; this makes it a normal foreground app.
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        // SAIL_NO_ACTIVATE=1 (test runs with `open -g`): open behind the app in use, never take focus.
+        if ProcessInfo.processInfo.environment["SAIL_NO_ACTIVATE"] == nil { NSApp.activate(ignoringOtherApps: true) }
         handleOpenDocuments()
     }
 

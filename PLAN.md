@@ -1552,6 +1552,17 @@ answer 403 to fetches), TidBITS, warrenweb.net, hails.info's teardown of the pre
   name, the 2B made claims about the site ("offers a free online lab"), so the prompt has the
   title and text only, and says "use only what the page text says". A model that doesn't
   answer (6 s between pieces) leaves just the page's own data.
+- **Pages that aren't products get a summary (the owner, 2026-11-13: "it should still briefly
+  summarize and/or explain the main point of non shopping websites").** The first version gave
+  every page the shop prompt, and the 2B wrote "Price not listed" and "Most important specs"
+  about AP News's front page. Now a product with a price gets the product prompt, and every
+  other page gets one asking for "Summary:" (one sentence: what the page is and its main point)
+  then 2–4 key points. The card shows that sentence under the title, in place of the page's
+  own description, with the points below. The 2B marks lines loosely ("Summary:", "Key
+  point:", "- A key point:", or nothing), so the first line is the summary and the rest are
+  points. Real pages, warm 2B (2026-11-13): AP News 5.8 s, Wikipedia "Momentum" 1.8 s, the
+  llama.cpp GitHub page 3.4 s, Physics Classroom 2.6 s, Hacker News 3.2 s, all on topic. One
+  2B slip: Physics Classroom's unit came out as "kilograms per meter per second" (kg·m/s).
 - **Cache:** facts and bullets per address (no fragment) for the session, 150 entries. Failures
   are cached too, except timeouts.
 - **Card:** 330 pt wide, below-right of the mouse (flipped to stay in the window), never takes
@@ -1600,7 +1611,12 @@ that streams. It checks:
   model off; previews off.
 
 All 36 passed with real mouse and key events while the window was in front. After the fetch fix,
-all 38 (the 1.5 MB page, the hidden web view, labelled prices) passed. The Peek code didn't change. When Sail isn't in
+all 38 (the 1.5 MB page, the hidden web view, labelled prices) passed. With page summaries, 40
+(the summary parser on real 2B replies, the page prompt for a non-product). The Peek code didn't
+change. The last runs used `open -g` with `SAIL_NO_ACTIVATE=1` and `SAIL_PEEK_BACKGROUND`, while
+the owner used the Mac. Sail normally brings itself to the front at launch, even under `open -g`;
+the switch stops that. With no window, Peek's clicks and keys go to Sail's handlers and the
+on-screen check is skipped; the test prints both. When Sail isn't in
 front (the Mac in use), WebKit ignores clicks into its window, so the test sends those clicks and
 keys straight to Sail's handlers and prints which ones. `SAIL_PREVIEW_FETCH=<url,…>` prints what a preview reads from real pages, with
 times. `SAIL_RENDER_PEEK=<dir>` draws the Peek

@@ -52,6 +52,17 @@ extension Browser {
         check(kept == ["Includes 350 micro-filters, stirrer, and scoop", "BPA-free and dishwasher safe", "Free shipping on orders over $35",
                        "30-day returns available", "Makes smooth, grit-free coffee"],
               "preview: bullets that repeat the card's name, price, discount and stock are dropped, at most 5 kept (the real 2B model's reply; got \(kept))")
+        // The real 2B's replies to the page prompt (2026-11-13): "Key point:" lines, bare lines.
+        let wiki = LinkFactsParser.pageSummary(from: "Summary: Linear momentum is defined as the product of mass and velocity in physics.\nKey point: Momentum is a vector quantity with magnitude and direction.\nKey point: Momentum is conserved in isolated systems.", finished: true)
+        let github = LinkFactsParser.pageSummary(from: "This page describes LLM inference in C/C++ for the llama.cpp project.\nThe main goal is to enable LLM inference with minimal setup.\nThe project uses a plain C/C++ implementation.", finished: true)
+        let hn = LinkFactsParser.pageSummary(from: "Summary: Hacker News lists recent tech news.\n- A key point: Each entry has a title and comment count.\n- Key point: Votes rank the list.", finished: true)
+        check(hn.points == ["Each entry has a title and comment count.", "Votes rank the list."] && LinkFactsParser.clean("p = m &bull; v") == "p = m • v",
+              "preview: \"- A key point:\" labels are dropped and &bull; is decoded (got \(hn.points))")
+        let streaming = LinkFactsParser.pageSummary(from: "Summary: Hacker News is a platform for tech", finished: false)
+        check(wiki.summary.hasPrefix("Linear momentum") && wiki.points == ["Momentum is a vector quantity with magnitude and direction.", "Momentum is conserved in isolated systems."]
+              && github.summary.hasPrefix("This page describes") && github.points.count == 2
+              && streaming.summary == "Hacker News is a platform for tech" && streaming.points.isEmpty,
+              "preview: a page summary's first line is the summary, the rest key points, however the model marks them (got \(wiki.points) | \(github.points.count) | \(streaming.summary))")
         check(LinkPreviewer.looksLikeAnAction(URL(string: "https://x.com/account/logout")!)
               && LinkPreviewer.looksLikeAnAction(URL(string: "https://x.com/list?action=delete&id=4")!)
               && !LinkPreviewer.looksLikeAnAction(URL(string: "https://x.com/products/remote-control")!),
@@ -148,17 +159,18 @@ extension Browser {
             try? await Task.sleep(for: .milliseconds(150))
         }
         func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
-            guard let window = NSApp.windows.first(where: \.isBrowserWindow) else { return }
-            // Not in front: straight to the handler the key monitor calls.
-            if !window.isKeyWindow {
+            let window = NSApp.windows.first(where: \.isBrowserWindow)
+            // Not in front (or no window, launched in the background): straight to the handler the key monitor calls.
+            if window?.isKeyWindow != true {
                 simulated.append("key \(characters)")
                 if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                                                windowNumber: window.windowNumber, context: nil, characters: characters,
+                                                windowNumber: window?.windowNumber ?? 0, context: nil, characters: characters,
                                                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) {
                     _ = handlePeekKey(event)
                 }
                 return
             }
+            guard let window else { return }
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                                 windowNumber: window.windowNumber, context: nil, characters: characters,
@@ -170,7 +182,11 @@ extension Browser {
         await settle(source.webView)
         let tabsBefore = allTabs.count
         let browserWindow = NSApp.windows.first(where: \.isBrowserWindow)
-        for _ in 0..<20 where browserWindow?.isKeyWindow != true {
+        // SAIL_PEEK_BACKGROUND=1: never bring the window forward (the Mac is in use); clicks and
+        // keys then go to Sail's handlers directly.
+        let mayActivate = ProcessInfo.processInfo.environment["SAIL_PEEK_BACKGROUND"] == nil
+            && ProcessInfo.processInfo.environment["SAIL_NO_ACTIVATE"] == nil
+        for _ in 0..<20 where mayActivate && browserWindow?.isKeyWindow != true {
             NSApp.activate()
             browserWindow?.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(250))
@@ -185,7 +201,9 @@ extension Browser {
         check(peek != nil && peek?.url?.path() == "/article" && allTabs.count == tabsBefore && !allTabs.contains { $0 === peek }
               && source.url?.path() == "/start" && selectedTab === source,
               "peek: shift-click opens the link in a Peek, and the page under it stays (peek \(peek?.url?.path() ?? "none"), tabs \(tabsBefore)→\(allTabs.count), page \(source.url?.path() ?? "-"))")
-        check(peek?.webView?.configuration.websiteDataStore === space.profile.dataStore && peek?.webView?.window != nil,
+        let noWindow = NSApp.windows.first(where: \.isBrowserWindow) == nil
+        if noWindow { print("[peek-test] no browser window (launched in the background): the Peek's on-screen check is skipped") }
+        check(peek?.webView?.configuration.websiteDataStore === space.profile.dataStore && (noWindow || peek?.webView?.window != nil),
               "peek: it uses this Space's profile and is on screen (same store \(peek?.webView?.configuration.websiteDataStore === space.profile.dataStore), in window \(peek?.webView?.window != nil))")
         let cookie = await js("return document.cookie", in: peek?.webView) as? String ?? ""
         check(cookie.contains("sid=peek123"), "peek: you stay signed in inside it (cookie \(cookie.isEmpty ? "missing" : "present"))")
@@ -287,9 +305,11 @@ extension Browser {
             print("[peek-test] after the click outside: active \(NSApp.isActive), key window \(NSApp.keyWindow.map { String(describing: type(of: $0)) + " " + $0.title } ?? "none"), windows \(NSApp.windows.filter(\.isVisible).map { String(describing: type(of: $0)) })")
         }
 
-        NSApp.activate()
-        NSApp.windows.first(where: \.isBrowserWindow)?.makeKeyAndOrderFront(nil)
-        try? await Task.sleep(for: .milliseconds(300))
+        if mayActivate {
+            NSApp.activate()
+            NSApp.windows.first(where: \.isBrowserWindow)?.makeKeyAndOrderFront(nil)
+            try? await Task.sleep(for: .milliseconds(300))
+        }
 
         // Pinned tabs: off by default; on, a link to another site opens in a Peek.
         settings.peekFromPinnedTabs = true
@@ -339,7 +359,7 @@ extension Browser {
               "preview: Shift over a product link shows its name, price and discount first, in \(String(format: "%.2f", factsAfter)) s (got \(card?.facts?.price ?? "nothing"))")
         await until(4) { card?.phase == .done }
         check(card?.bullets.count == 3 && card?.summarized == true && card?.bullets.first == "Stream bullet one" && server.modelRequests == 1
-              && server.lastModelRequest.contains("\"stream\":true") && server.lastModelRequest.contains("Price: $39.95") && server.lastModelRequest.contains("don't repeat"),
+              && server.lastModelRequest.contains("\"stream\":true") && server.lastModelRequest.contains("Price: $39.95") && server.lastModelRequest.contains("don't repeat") && server.lastModelRequest.contains("For a product") && card?.summary.isEmpty == true,
               "preview: then the local model's bullets stream in (got \(card?.bullets ?? []), \(server.modelRequests) request(s))")
         check(server.productCookie.contains("sid=peek123"), "preview: the page is fetched with this Space's cookies (signed in) (got \(server.productCookie.isEmpty ? "no cookie" : "the cookie"))")
         check(server.streamedPieces >= 3, "preview: the model's answer arrived in pieces, as llama-server streams it (\(server.streamedPieces))")
@@ -376,8 +396,10 @@ extension Browser {
         let modelBeforeBare = server.modelRequests
         await hover("bare")
         await until(4) { hoverPreview?.url.path() == "/bare" && hoverPreview?.phase == .done }
-        check(hoverPreview?.url.path() == "/bare" && hoverPreview?.bullets.count == 3 && server.modelRequests == modelBeforeBare + 1,
-              "preview: a page with no metadata is summarized by the model (got \(hoverPreview?.bullets ?? []), phase \(String(describing: hoverPreview?.phase)))")
+        check(hoverPreview?.url.path() == "/bare" && hoverPreview?.summary == "Spinach leaf disks float as they fill with oxygen."
+              && hoverPreview?.bullets.count == 3 && server.modelRequests == modelBeforeBare + 1
+              && server.lastModelRequest.contains("Summary: one sentence") && !server.lastModelRequest.contains("For a product"),
+              "preview: a page that isn't a product gets what it is and its main point, then key points, from the page prompt (got \(hoverPreview?.summary ?? "-") | \(hoverPreview?.bullets ?? []), phase \(String(describing: hoverPreview?.phase)))")
 
         // The mouse leaves the link while it loads: gone, and its fetch cancelled.
         await hover("hang")
@@ -458,6 +480,14 @@ extension Browser {
                         print("[preview-fetch] labelled: " + LinkFactsParser.matches(#".{0,40}\b(?:From|Price|Now|Starting at)\s*:?\s*[$€£]\s?\d[\d,.]*.{0,25}"#, in: text, limit: 12).joined(separator: " ‖ "))
                     }
                     print("[preview-fetch] \(url.host() ?? "") \(seconds) s via \(how), \(page.html.utf8.count) B: kind \(f.kind.rawValue) | \(f.kind == .product ? f.productName : f.title) | price \(f.price) | list \(f.listPrice) | \(f.discount) | \(f.availability) | \(f.rating) | text \(f.text.count) chars")
+                    if ProcessInfo.processInfo.environment["SAIL_PREVIEW_FETCH_MODEL"] != nil {
+                        print("[preview-fetch]   description: \(f.description.prefix(160)) | worth summarizing \(Self.worthSummarizing(f))")
+                        let asked = Date.now
+                        let reply = await LocalModel.shared.previewBullets(
+                            text: f.description.isEmpty ? f.text : f.description + "\n" + f.text, facts: f.promptLines,
+                            title: f.title, site: f.site, product: f.kind == .product && !f.price.isEmpty, modelFile: settings.tabNamingModel) { _ in true }
+                        print("[preview-fetch]   model \(String(format: "%.1f", Date.now.timeIntervalSince(asked))) s:\n" + (reply ?? "(no answer)"))
+                    }
                 case .failure(let failure):
                     print("[preview-fetch] \(url.host() ?? "") \(seconds) s via \(how): failed, \(failure.message)")
                 }
@@ -526,9 +556,9 @@ extension Browser {
             article.byline = "Ms. Rivera · Nov 3, 2026"
             render("preview-article", card { preview in
                 preview.facts = article
+                preview.summary = "Explains momentum as mass in motion and how it's conserved when objects collide."
                 preview.bullets = ["Momentum is mass times velocity and is a vector",
                                    "Total momentum is conserved when no outside force acts",
-                                   "Elastic collisions also conserve kinetic energy",
                                    "Worked example: two carts on an air track"]
                 preview.summarized = true
                 preview.phase = .done
@@ -694,17 +724,19 @@ final class PeekServer: @unchecked Sendable {
         case "/v1/chat/completions":
             modelRequests += 1
             lastModelRequest = request
-            stream(on: connection)
+            stream(on: connection, page: request.contains("Summary: one sentence"))
         default:
             send(Self.reply("404 Not Found", ""))
         }
     }
 
     /// llama-server's streamed answer: server-sent events, a few words at a time.
-    private func stream(on connection: NWConnection) {
+    private func stream(on connection: NWConnection, page: Bool) {
         let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in })
-        let pieces = ["- Stream bullet", " one\n- Stream", " bullet two\n", "- Stream bullet three\n"]
+        let pieces = page
+            ? ["Summary: Spinach leaf", " disks float as they fill with oxygen.\n", "- Stream bullet one\n- Stream", " bullet two\n", "- Stream bullet three\n"]
+            : ["- Stream bullet", " one\n- Stream", " bullet two\n", "- Stream bullet three\n"]
         for (index, piece) in pieces.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08 * Double(index + 1)) { [weak self] in
                 let chunk: [String: Any] = ["choices": [["delta": ["content": piece], "index": 0]]]
