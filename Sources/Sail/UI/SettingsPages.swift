@@ -61,6 +61,20 @@ struct GeneralSettings: View {
             TabNamingSection()
 
             Section {
+                Toggle("Shift-click a link to Peek at it", isOn: browser.setting(\.peekEnabled))
+                Toggle("Peek at other sites' links from pinned tabs", isOn: browser.setting(\.peekFromPinnedTabs))
+                    .disabled(!browser.settings.peekEnabled)
+                Toggle("Hold Shift over a link to preview it", isOn: browser.setting(\.linkPreviews))
+                Toggle("Summarize previews with the model on this Mac", isOn: browser.setting(\.linkPreviewUsesModel))
+                    .disabled(!browser.settings.linkPreviews)
+            } header: {
+                Text("Links")
+            } footer: {
+                Text("A Peek floats over the page with your sign-ins; Esc, ⌘W or a click outside closes it, ⌘↩ or Open as Tab keeps it. A preview reads the page in the background (with this Space's cookies, keeping none it sends back) and shows its price, discount and stock first, then a few bullets from the same local model as Tab Names. Nothing is sent anywhere but the site itself.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle("Offer the clipboard and recent files when a site asks for a file",
                        isOn: browser.setting(\.uploadSuggestions))
             } header: {

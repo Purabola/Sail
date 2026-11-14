@@ -133,6 +133,8 @@ A one-time import so switching is painless. Read-only: never modifies Arc's file
 
 ## 4. Explicitly out (not in v1, no debate)
 
+(Peek and the shift-hover preview, which is Arc Max's "5-second previews", are now in: the owner asked for both on 2026-11-13, a deliberate change. See section 60.)
+
 Easels, Arc Max / any AI, auto tab tidying, Peek, Boosts, Notes, Live Folders, Library/media gallery, sync / accounts, Air Traffic Control, calendar previews, mobile app, extension store/manager, **Favorites grid**, **Little Arc**, theming beyond one flat color per Space, multiple windows.
 
 ## 5. Later / maybe (only after v1 ships)
@@ -1457,3 +1459,129 @@ asked once and never for rule-named tabs; the switch off; a model that never ans
 in 3.0 s. `SAIL_TAB_NAMING_REAL=1` also asks the real model twice (2026-11-13: "AP Physics 1 Unit 4
 Review Packet" 2.7 s including start-up, "Lab: Conservation of Momentum" 0.3 s) and checks the
 server is stopped after. All 17 passed.
+
+## 60. Peek and the shift-hover preview
+
+**Status: done (2026-11-13).** The owner asked for two things: "Shift-Clicking on a url should
+open a temporary window, floating over the screen like arc does in peek", and "Shift-hovering on a
+URL should give me a very brief 3-5 point summary of the webpage. If it's a product, focus on the
+price, full name of product, discount, etc." **This is a deliberate change.** Section 4 lists Peek
+(and Arc Max / any AI) as explicitly out, and the owner now wants both. The preview is local only,
+like §59: the page goes straight from the site to Sail and the model runs on this Mac.
+
+**What Arc does** (researched 2026-11-13: Arc's release notes, its help-center snippets (the pages
+answer 403 to fetches), TidBITS, warrenweb.net, hails.info's teardown of the preview prompt):
+- *Peek triggers:* Shift-click on any link (on by default since July 2023). Cmd-Shift-click also
+  opens one. Links from a Pinned tab or a Favorite to another site open in Peek automatically,
+  and so does another subdomain (docs.google.com from google.com). Same-site links stay in the
+  tab. Both triggers have switches (Settings › Links). Meeting links open a tab instead.
+- *Look:* a card over the current tab, like Quick Look: no title bar, tabs or sidebar. Split
+  View, Expand and × sit at the top right. A dimmed backdrop and the exact size: unconfirmed.
+- *Closing:* click outside, ×, ⌘W (⌘Z / ⇧⌘T bring it back). Esc: unconfirmed.
+- *Into a tab:* Expand or ⌘O. Where the tab lands: undocumented. Links inside a Peek: you
+  "click around" in it (navigation stays there). A page's own shift-click handling: undocumented.
+- *5-second previews (Arc Max):* hold Shift and hover a link (hover alone on Google, Hacker News
+  and a few other sites). A small card near the link fills in as the model streams: a short
+  summary plus 2–4 details with an icon each (first paragraphs, later bullets). Takes about
+  5 s. The model flags pages that need JavaScript or a security check. No special product
+  handling was found.
+
+**Sail's Peek** (`Browser/Peek.swift`, `UI/PeekViews.swift`):
+- **Shift-click** a link (only Shift held) opens it in a card over the window, which is dimmed
+  behind it. The card is most of the window (60 pt margins), with the page under it still in
+  view. A shift-clicked target=_blank link opens there too, using the web view WebKit set up.
+- **Arc's pinned-tab trigger** is in Settings but **off**: it changes what a plain click does,
+  and the owner didn't ask for it. On, a pinned tab's link to another host (www. ignored)
+  opens in a Peek.
+- **It's a real `Tab` in no Space.** It uses the current Space's profile (signed in), but nothing
+  about it is saved, it isn't in the sidebar, extensions aren't told about it and its pages
+  aren't added to History. Closing it closes its page at once; ⇧⌘T doesn't bring it back
+  (the owner: nothing saved).
+- **Closing:** Esc (video full screen inside it keeps its Esc), ⌘W or File › Close Tab (never
+  the tab under it), a click on the dimmed part, ×, or switching tab or Space.
+- **Open as Tab:** ⌘↩ (the owner's key), ⌘O (Arc's) or the button. This very tab, with its web
+  view (nothing reloads) and back/forward history, moves into Today right after the tab it came
+  from and is shown.
+- **The bar:** back/forward, favicon, title, host, a loading spinner, then Open as Tab and × at
+  the top right (where Arc has them). Arc's split-view button is left out.
+- **Links inside the Peek** open in the Peek. A shift-click there just goes there.
+- **A page's own shift-click** (Gmail selecting a range, sheets) wins. Sail only acts on a
+  navigation the page let through, so a handler that calls preventDefault keeps its click.
+- **Memory:** one extra page process while a Peek is open, none after.
+
+**Sail's preview** (`Browser/LinkPreviews.swift`, the card in `UI/PeekViews.swift`):
+- **Trigger:** hold Shift alone, with the mouse over a link in the page you're looking at, for
+  0.3 s (or move onto another link with Shift held). A key typed while Shift is down (a capital
+  letter) cancels it. Letting go of Shift, leaving the link (the link script now also reports
+  leaving the page), a click, a scroll, a tab or Space switch, or Sail losing focus closes the
+  card and cancels its work.
+- **Fetch:** one plain GET with the Space profile's cookies for that address (so it sees what you
+  would), Safari's user agent, a 4 s limit, HTML only, at most 2 MB. Cookies the answer sets are
+  not kept. No web view and no page process. Sign-out, unsubscribe, delete and cancel links are
+  never fetched, and the card says why. A PDF or other file shows what it is.
+- **The page's own data first, shown at once:** JSON-LD Product / Offer / AggregateOffer
+  (name, brand, price, list or strikethrough price, availability, rating) and Article
+  (headline, author, date). Then OpenGraph product tags (`product:price:amount`,
+  `product:original_price:amount`, availability), microdata `itemprop="price"`, and Amazon's
+  title and price spans (Amazon has no JSON-LD). Then og:title / og:description / meta
+  description. Discount = list − price, as "20% off".
+- **Then the model:** the same local server and model as §59 (Qwen3.5 2B through llama-server
+  on 127.0.0.1, started on demand, 5-minute idle stop). It gets up to 2,500 characters of the
+  page's readable text (its `<article>`/`<main>` if there's one), streams its answer (SSE), and
+  the bullets appear line by line. The 2B model repeated the price lines whatever the prompt
+  said, so for a product with a known price Sail drops bullets that only restate name, price,
+  discount or stock. It stops reading at 5 bullets. Measured on real pages: given the site's
+  name, the 2B made claims about the site ("offers a free online lab"), so the prompt has the
+  title and text only, and says "use only what the page text says". A model that doesn't
+  answer (6 s between pieces) leaves just the page's own data.
+- **Cache:** facts and bullets per address (no fragment) for the session, 150 entries. Failures
+  are cached too, except timeouts.
+- **Card:** 330 pt wide, below-right of the mouse (flipped to stay in the window), never takes
+  clicks. It shows the site, the title or product name, then for products the price (big), the
+  struck-out list price, a green "20% off", stock (green, or orange when out) · rating · brand.
+  Then the bullets, then a status line: "Reading the page…", "Summarizing on this Mac…",
+  "Summarized on this Mac", "From the page's own details", or why it gave up.
+- **Settings › General › Links:** "Shift-click a link to Peek at it", "Peek at other sites' links
+  from pinned tabs" (off), "Hold Shift over a link to preview it", "Summarize previews with the
+  model on this Mac". The model is the one picked under Tab Names (one server, one model).
+
+**2B vs 4B for previews** (measured 2026-11-13 with the final prompt on a product page and an
+article, OpenWhispr's Q4_K_M GGUFs, llama-server with every layer on the GPU, the Mac in use):
+
+| | Qwen3.5 2B (default) | Qwen3.5 4B |
+|---|---|---|
+| File | 1.4 GB | 3.0 GB |
+| Load (warm disk) | 0.8 s (9 s cold) | 3.3 s |
+| First words | 0.3–0.9 s | 1.4–5 s |
+| Whole answer | 1.8–8 s (13–36 words/s) | 10–15 s (6–8 words/s) |
+| CPU | ≤ 0.3 CPU-s per answer (3–8 %): it runs on the GPU | the same, ≤ 0.3 CPU-s |
+| GPU | ~95 % while answering, for 2–8 s | ~95–100 % for 10–15 s (about 4× the GPU time and energy per preview) |
+| Memory | resident 1.5–1.6 GB (the model file mapped: shared, reclaimable), own footprint 180–340 MB | resident 3.1–3.3 GB, footprint 240–440 MB |
+| Output | faithful after the prompt fix; repeats the card's facts (filtered); runs on past 5 bullets (cut) | follows the prompt: 5 faithful bullets, no repeats |
+
+The 4B writes the better bullets but can't make a "5-second" preview: the card would sit on
+"Summarizing…" for 10–15 s, and the GPU stays busy that long. The 2B is the default; the Tab
+Names picker can switch both features to the 4B. Neither model is resident while unused.
+
+**Self-test `SAIL_PEEK_TEST`** (~25 s, also part of `SAIL_SELFTEST`; `Dev/PeekProbes.swift`) uses a
+local server: a page of links that sets a "signed in" cookie, an article, a JSON-LD product, a
+page with no metadata, one that never answers, a sign-out link, and a stand-in for llama-server
+that streams. It checks:
+- the parser on its own: JSON-LD, OpenGraph-only products, articles, bare pages, streamed
+  bullets, the real 2B reply's repeats dropped, action links;
+- Peek: a real shift-click opens it with the page under it unchanged; it uses the Space's
+  profile, is on screen, is signed in and isn't saved; a link inside goes there;
+- closing: Esc, a click outside, ⌘W (the tab stays); a shift-click right after Esc works (the
+  fading backdrop no longer takes clicks: a bug this test found);
+- a page's own preventDefault handler; a target=_blank link; ⌘↩ and ⌘O into a tab (same web
+  view, history, next to its opener, then saved); the pinned-tab switch; Peek off;
+- the preview: facts in 0.13 s, then 3 streamed bullets, fetched with the profile's cookie;
+  letting go of Shift; the cache (no second fetch); a bare page; leaving the link cancels; a page
+  that never answers is given up on in 1.6 s; the sign-out link is never fetched; typing; the
+  model off; previews off.
+
+All 36 passed with real mouse and key events while the window was in front. When Sail isn't in
+front (the Mac in use), WebKit ignores clicks into its window, so the test sends those clicks and
+keys straight to Sail's handlers and prints which ones. `SAIL_RENDER_PEEK=<dir>` draws the Peek
+(with a stand-in page) and the preview card (product, streaming, article, loading, failed), light
+and dark.

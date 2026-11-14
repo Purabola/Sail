@@ -37,6 +37,10 @@ import PDFKit
 //   SAIL_TAB_NAMING_TEST=1  only the tab auto-naming checks (a local stand-in for Schoology: a PDF with a title, an
 //                          attachment, link text, the assignment name; the model against a mock endpoint;
 //                          Dev/TabNamingProbes.swift), then quit. SAIL_TAB_NAMING_REAL=1 also asks the real local model once
+//   SAIL_PEEK_TEST=1       only the Peek and shift-hover preview checks (a local site: links, an article, a JSON-LD
+//                          product, a page with no metadata, one that never answers, a streaming stand-in for the
+//                          local model; Dev/PeekProbes.swift), then quit. ~20 s, needs the window in front
+//   SAIL_RENDER_PEEK=<dir> draw the Peek (with a stand-in page) and the preview card, light and dark, as PNGs, then quit
 //   SAIL_TAB_NAMER_ENDPOINT=<http://127.0.0.1:port>  name tabs with this local server instead of starting llama.cpp
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
@@ -163,6 +167,22 @@ extension Browser {
                 fflush(stdout)
                 exit(failures == 0 ? 0 : 1)
             }
+        }
+        if env["SAIL_PEEK_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runPeekSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if let directory = env["SAIL_RENDER_PEEK"] {
+            runPeekRender(into: directory)
         }
         if env["SAIL_TAB_NAMING_TEST"] != nil {
             Task { @MainActor in
@@ -1762,6 +1782,7 @@ extension Browser {
             await runDownloadSelfTest(check)
             await runDownloadPolicySelfTest(check)
             await runTabNamingSelfTest(check)
+            await runPeekSelfTest(check)
             await runNotificationSelfTest(check)
             // Verification codes on made-up Messages and Mail files (Dev/CodeProbes.swift).
             await runCodesSelfTest(check)

@@ -111,6 +111,9 @@ extension Browser {
             guard let self, let window = event.window, window.isBrowserWindow, window.attachedSheet == nil,
                   window.isMainWindow else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            previewKeyPressed()  // typing (a capital letter) isn't a shift-hover
+            // Esc, ⌘W, ⌘↩ while a Peek is up (PLAN.md 60).
+            if focusSetup == nil, handlePeekKey(event) { return nil }
             // Esc closes the Start Focus sheet (the challenge handles its own Esc: "Never mind").
             if event.keyCode == 53, modifiers.isEmpty, focusSetup != nil {
                 focusSetup = nil

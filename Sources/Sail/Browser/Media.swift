@@ -142,6 +142,13 @@ enum Media {
           try { window.webkit.messageHandlers.\(linkHandlerName).postMessage({ href, text }); } catch (err) {}
         }
       }, true);
+      // The mouse left the page (to the sidebar, another window): no link under it any more.
+      document.addEventListener('mouseout', (e) => {
+        if (!e.relatedTarget && last) {
+          last = '';
+          try { window.webkit.messageHandlers.\(linkHandlerName).postMessage({ href: '', text: '' }); } catch (err) {}
+        }
+      }, true);
     })();
     """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
 
@@ -154,6 +161,7 @@ enum Media {
             MainActor.assumeIsolated {
                 tab?.hoveredLink = href.isEmpty ? nil : href
                 tab?.hoveredLinkText = href.isEmpty ? nil : text
+                if let tab { tab.browser?.hoveredLinkChanged(tab) }  // the shift-hover preview (PLAN.md 60)
             }
         }
     }

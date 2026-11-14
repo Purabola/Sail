@@ -223,6 +223,14 @@ final class Browser {
     let focusSiteField = FocusSiteField()
     /// Classes: what each Space shows now, the timer to the next change, the editor (Browser+Classes.swift).
     let classCenter = ClassCenter()
+    /// Peek (PLAN.md 60): a shift-clicked link opens in this temporary tab, floating over the page.
+    /// It's in no Space, never saved and never in the sidebar; Open as Tab moves this very tab
+    /// (its web view and history) into Today.
+    var linkPeek: Tab?
+    @ObservationIgnored weak var linkPeekSource: Tab?
+    /// The shift-hover preview card (PLAN.md 60; Browser/LinkPreviews.swift).
+    var hoverPreview: HoverPreview?
+    @ObservationIgnored let previewer = LinkPreviewer()
 
     init() {
         let env = ProcessInfo.processInfo.environment
@@ -337,6 +345,10 @@ final class Browser {
             self.activate(tab)
         }) { return }
         let previous = selectedTab
+        if tab !== previous {
+            if linkPeek != nil { closePeek() }  // the Peek belongs to the page it was opened over
+            hoverPreview = nil
+        }
         if isFinding && tab !== previous { closeFind() }
         if isGoingToPage && tab !== previous { closeGoToPage() }
         if settings.autoPictureInPicture, let previous, tab !== previous,
@@ -401,6 +413,7 @@ final class Browser {
     /// `discard`: the page closed itself (a finished sign-in popup, a link that was only a
     /// download), so it isn't offered by ⇧⌘T. Works for a tab in any Space.
     func close(_ tab: Tab, discard: Bool = false) {
+        if tab === linkPeek { closePeek(); return }
         guard let space = spaces.first(where: { $0.allTabs.contains { $0 === tab } }) else { return }
         // A video in full screen (⌘W in it): sound stops now, full screen ends the way Esc ends
         // it, and the tab closes once WebKit has put the page back (2 s at most).
@@ -495,6 +508,8 @@ final class Browser {
             self.switchSpace(to: newSpace)
         }) { return }
         let previous = selectedTab
+        closePeek()
+        hoverPreview = nil
         if isFinding { closeFind() }
         if isGoingToPage { closeGoToPage() }
         if settings.autoPictureInPicture { floatPlayingVideos(visibleTabs) }  // leaving them behind
