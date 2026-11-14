@@ -158,7 +158,9 @@ extension Browser {
     /// ⌘W: the "Close Tab" menu item wins the shortcut in every window, so route it here: other
     /// windows (Settings, History, Passwords, Archive…) close themselves.
     func closeFrontmost() {
-        if editingSpaceID != nil {
+        if linkPeek != nil, NSApp.keyWindow?.isBrowserWindow != false {
+            closePeek()  // a Peek over the page closes first, never the tab under it (PLAN.md 60)
+        } else if editingSpaceID != nil {
             editingSpaceID = nil  // the Space editor is a sheet on the browser window
         } else if focusSetup != nil, NSApp.keyWindow?.isBrowserWindow != false {
             focusSetup = nil  // Start Focus sheet: close it, never a tab hidden behind it

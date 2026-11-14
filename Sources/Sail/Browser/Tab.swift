@@ -380,6 +380,8 @@ final class Tab: NSObject, Identifiable {
     }
 
     private func changed(_ properties: WKWebExtension.TabChangedProperties) {
+        // A Peek isn't a tab yet: extensions don't know it and nothing about it is saved.
+        if browser?.linkPeek === self { return }
         browser?.extensions.controller.didChangeTabProperties(properties, for: self)
         if properties != .loading { browser?.markDirty() }
     }

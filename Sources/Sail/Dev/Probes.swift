@@ -4,6 +4,7 @@ import WebKit
 import PDFKit
 
 // Developer-only hooks, switched on with environment variables. None run in normal use.
+//   SAIL_NO_ACTIVATE=1     don't bring Sail to the front at launch (test runs with `open -g` while the Mac is in use)
 //   SAIL_BENCH_URLS=a,b,c  open these sites one by one (benchmark mode; uses a fresh, unsaved state)
 //   SAIL_BENCH_SLEEP=1     ...then put every background tab to sleep
 //   SAIL_SELFTEST=1        run the self-test, print PASS/FAIL, quit. Launch with `open` (not `open -g`):
@@ -37,6 +38,13 @@ import PDFKit
 //   SAIL_TAB_NAMING_TEST=1  only the tab auto-naming checks (a local stand-in for Schoology: a PDF with a title, an
 //                          attachment, link text, the assignment name; the model against a mock endpoint;
 //                          Dev/TabNamingProbes.swift), then quit. SAIL_TAB_NAMING_REAL=1 also asks the real local model once
+//   SAIL_PEEK_TEST=1       only the Peek and shift-hover preview checks (a local site: links, an article, a JSON-LD
+//                          product, a page with no metadata, one that never answers, a streaming stand-in for the
+//                          local model; Dev/PeekProbes.swift), then quit. ~20 s, needs the window in front for real
+//                          clicks; SAIL_PEEK_BACKGROUND=1 (with `open -g -j`) never takes focus and calls the handlers
+//   SAIL_PREVIEW_FETCH=<url,url…>  what the shift-hover preview reads from each page (plain fetch, else a hidden web
+//                          view), with times, printed, then quit. Use a throwaway SAIL_STATE_DIR (a fresh profile)
+//   SAIL_RENDER_PEEK=<dir> draw the Peek (with a stand-in page) and the preview card, light and dark, as PNGs, then quit
 //   SAIL_TAB_NAMER_ENDPOINT=<http://127.0.0.1:port>  name tabs with this local server instead of starting llama.cpp
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
@@ -163,6 +171,25 @@ extension Browser {
                 fflush(stdout)
                 exit(failures == 0 ? 0 : 1)
             }
+        }
+        if env["SAIL_PEEK_TEST"] != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runPeekSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if let list = env["SAIL_PREVIEW_FETCH"] {
+            runPreviewFetch(list)
+        }
+        if let directory = env["SAIL_RENDER_PEEK"] {
+            runPeekRender(into: directory)
         }
         if env["SAIL_TAB_NAMING_TEST"] != nil {
             Task { @MainActor in
@@ -1762,6 +1789,7 @@ extension Browser {
             await runDownloadSelfTest(check)
             await runDownloadPolicySelfTest(check)
             await runTabNamingSelfTest(check)
+            await runPeekSelfTest(check)
             await runNotificationSelfTest(check)
             // Verification codes on made-up Messages and Mail files (Dev/CodeProbes.swift).
             await runCodesSelfTest(check)

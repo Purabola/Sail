@@ -6,7 +6,7 @@ import os
 /// Only the site and path are logged: never query strings, which can carry sign-in tokens.
 let navigationLog = Logger(subsystem: "com.example.sail", category: "navigation")
 
-private func logged(_ url: URL?) -> String {
+func logged(_ url: URL?) -> String {
     guard let url else { return "-" }
     return "\(url.scheme ?? "")://\(url.host() ?? "")\(url.path())"
 }
@@ -61,6 +61,11 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 return nil
             }
             let flags = navigationAction.modifierFlags
+            // Shift-click on a target=_blank link: Peek (PLAN.md 60).
+            if navigationAction.navigationType == .linkActivated, browser?.wantsPeek(flags, from: tab) == true,
+               let browser, let tab, browser.linkPeek !== tab {
+                return browser.openPeekPopup(navigationAction.request.url, from: tab, configuration: configuration)
+            }
             return browser?.openPopup(navigationAction.request.url, from: tab, configuration: configuration,
                                       inBackground: flags.contains(.command) && !flags.contains(.shift))
         }
@@ -71,6 +76,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         navigationLog.log("page closed itself: \(logged(webView.url), privacy: .public)")
         MainActor.assumeIsolated {
             guard let tab, tab.webView === webView else { return }
+            if browser?.linkPeek === tab { browser?.closePeek(); return }
             browser?.close(tab, discard: true)
         }
     }
@@ -111,6 +117,25 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         // ⌘-click or middle-click a link: new background tab (⌘⇧-click: new tab, switch to it).
         let flags = navigationAction.modifierFlags
         let middleClick = navigationAction.buttonNumber == 4
+        // Shift-click a link: Peek (PLAN.md 60). Only when the page let the click through: a page
+        // that uses shift-click itself (selecting a range of mail, cells) calls preventDefault, and
+        // then no navigation reaches Sail. A shift-click inside the Peek just goes there.
+        if navigationAction.navigationType == .linkActivated, navigationAction.targetFrame?.isMainFrame ?? true,
+           !middleClick, let url = navigationAction.request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+           MainActor.assumeIsolated({ browser?.wantsPeek(flags, from: tab) == true }) {
+            decisionHandler(.cancel)
+            MainActor.assumeIsolated { browser?.openPeek(url, from: tab) }
+            return
+        }
+        // Arc's other trigger, a switch here (off unless turned on): a plain click in a pinned tab
+        // on a link to another site opens it in a Peek, so the pinned tab stays where it was.
+        if navigationAction.navigationType == .linkActivated, navigationAction.targetFrame?.isMainFrame ?? true,
+           !middleClick, flags.intersection([.shift, .command, .option, .control]).isEmpty, let url = navigationAction.request.url,
+           MainActor.assumeIsolated({ browser?.wantsPinnedPeek(url, from: tab) == true }) {
+            decisionHandler(.cancel)
+            MainActor.assumeIsolated { browser?.openPeek(url, from: tab) }
+            return
+        }
         if navigationAction.navigationType == .linkActivated, flags.contains(.command) || middleClick,
            let url = navigationAction.request.url {
             decisionHandler(.cancel)

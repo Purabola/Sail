@@ -42,6 +42,9 @@ struct BrowserView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .leading) { hiddenSidebarReveal }
         .overlay(alignment: .bottom) { Toast() }
+        // Peek and the shift-hover preview (PLAN.md 60), under the command bar and Focus.
+        .overlay { PeekOverlay() }
+        .overlay { HoverPreviewLayer() }
         // Windows the model asks for (the command bar's "Screen Time"; only views can open them).
         .onChange(of: browser.windowToOpen) { _, id in
             guard let id else { return }
@@ -99,6 +102,7 @@ struct BrowserView: View {
             browser.installPaneFocusMonitor()
             browser.installTabDragMonitor()
             browser.installShortcutMonitor()
+            browser.installPreviewMonitor()
         }
     }
 

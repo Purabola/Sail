@@ -40,6 +40,8 @@ final class LocalModel {
     var testEndpoint: URL? = ProcessInfo.processInfo.environment["SAIL_TAB_NAMER_ENDPOINT"].flatMap(URL.init(string:))
     /// How long to wait for an answer.
     var timeout: TimeInterval = 3
+    /// How long a preview waits between pieces of its streamed answer.
+    var previewTimeout: TimeInterval = 6
     /// Close the server after this long unused.
     var idleLimit: TimeInterval = 300
 
@@ -159,6 +161,86 @@ final class LocalModel {
         return title
     }
 
+    // MARK: Summaries for the shift-hover preview (PLAN.md 60)
+
+    static let previewPrompt = """
+        You preview web pages for a browser. Reply with 3 to 5 bullet points, one per line, each \
+        starting with "- ". Each bullet is one plain fact under 15 words. Use only what the page text \
+        says: never guess, never add anything it doesn't state. No intro, no closing line. For a \
+        product, cover its full name, price, any discount or list price, availability, and its most \
+        important specs, except what's listed as already shown.
+        """
+
+    /// Every other page: what it is and its main point first, then a few key points. (The one
+    /// shop-minded prompt made the 2B write "Price not listed" about AP News's front page.)
+    static let pagePreviewPrompt = """
+        You preview web pages for a browser. Reply in this shape and nothing else:
+        Summary: one sentence under 25 words saying what this page is and its main point.
+        - a key point under 15 words
+        - a key point under 15 words
+        (2 to 4 key points in all.)
+        Use only what the page text says: never guess, never add anything it doesn't state.
+        """
+
+    /// Streams 3–5 bullets about a page (`onText` gets the whole reply so far as it grows). nil if
+    /// there's no model, the server didn't come up, or no answer came in time; stops when the task
+    /// is cancelled (the mouse left the link). The server is started if needed (3–10 s once).
+    func previewBullets(text: String, facts: String, title: String, site: String, product: Bool = true, modelFile: String,
+                        onText: @MainActor (String) -> Bool) async -> String? {
+        guard let endpoint = await endpoint(modelFile: modelFile), Self.isLocal(endpoint), !Task.isCancelled else { return nil }
+        // The card already shows the page's own facts (name, price, discount, stock): the bullets
+        // shouldn't spend their lines repeating them.
+        // No "Site:" line: given the site's name, the 2B model invented claims about the site
+        // ("offers a free online lab") instead of sticking to the text (measured 2026-11-13).
+        let user = "Page: \(title)\n"
+            + (facts.isEmpty ? "" : "Already shown above your bullets (don't repeat):\n\(facts)\n")
+            + "\nPage text:\n\(String(text.prefix(2500)))"
+        let body: [String: Any] = [
+            "messages": [["role": "system", "content": product ? Self.previewPrompt : Self.pagePreviewPrompt], ["role": "user", "content": user]],
+            "max_tokens": 170, "temperature": 0.2, "stream": true,
+            "chat_template_kwargs": ["enable_thinking": false],
+        ]
+        var request = URLRequest(url: endpoint.appendingPathComponent("v1/chat/completions"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = previewTimeout
+        configuration.timeoutIntervalForResource = previewTimeout + 4
+        configuration.connectionProxyDictionary = [:]  // never through a proxy
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        calls += 1
+        resetIdleTimer()
+        defer { resetIdleTimer() }
+        guard let (bytes, response) = try? await session.bytes(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        var reply = ""
+        do {
+            for try await line in bytes.lines {
+                if Task.isCancelled { return nil }
+                if line.hasPrefix("data:") {
+                    let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                    if payload == "[DONE]" { break }
+                    guard let json = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
+                          let choice = (json["choices"] as? [[String: Any]])?.first else { continue }
+                    let piece = (choice["delta"] as? [String: Any])?["content"] as? String
+                        ?? (choice["message"] as? [String: Any])?["content"] as? String ?? ""
+                    if piece.isEmpty { continue }
+                    reply += piece
+                    if !onText(reply) { break }  // enough bullets: stop reading (and generating)
+                } else if line.hasPrefix("{"), let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                          let content = ((json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String {
+                    reply = content  // a server that ignored "stream"
+                    _ = onText(reply)
+                }
+            }
+        } catch {
+            if reply.isEmpty { return nil }
+        }
+        return reply.isEmpty ? nil : reply
+    }
+
     /// Loopback only: names are never asked of anything off this Mac.
     nonisolated static func isLocal(_ url: URL) -> Bool {
         ["127.0.0.1", "localhost", "::1", "[::1]"].contains(url.host()?.lowercased() ?? "") && url.scheme == "http"
@@ -168,7 +250,7 @@ final class LocalModel {
 
     /// The running server's address, starting it (and waiting until its model has loaded, ~10 s
     /// the first time) if needed. nil if there's no model or llama.cpp, or it didn't come up.
-    private func endpoint(modelFile: String) async -> URL? {
+    func endpoint(modelFile: String) async -> URL? {
         if let testEndpoint { return testEndpoint }
         let wanted = Self.pick(Self.installedModels(), preferred: modelFile)
         if let process, process.isRunning, state == .running, loaded == wanted {

@@ -74,6 +74,15 @@ struct Settings: Codable {
     var tabAutoNaming = true
     var tabNamingUsesModel = true
     var tabNamingModel = ""
+    /// Peek (PLAN.md 60): shift-click a link to open it in a card floating over the page. And the
+    /// shift-hover preview: a few facts and bullets about a link's page, near the mouse
+    /// (`linkPreviewUsesModel`: the bullets come from the local model; off = only the page's own data).
+    var peekEnabled = true
+    /// Arc's other Peek: links from a pinned tab to another site. Off here: it changes what a
+    /// plain click does, which the owner didn't ask for.
+    var peekFromPinnedTabs = false
+    var linkPreviews = true
+    var linkPreviewUsesModel = true
 
     /// Settings offers 3, 5 and 10 minutes; a hand-edited save file can't make one passed
     /// challenge a break of hours.
@@ -135,6 +144,10 @@ struct Settings: Codable {
         tabAutoNaming = (try? c.decodeIfPresent(Bool.self, forKey: .tabAutoNaming)) ?? defaults.tabAutoNaming
         tabNamingUsesModel = (try? c.decodeIfPresent(Bool.self, forKey: .tabNamingUsesModel)) ?? defaults.tabNamingUsesModel
         tabNamingModel = (try? c.decodeIfPresent(String.self, forKey: .tabNamingModel)) ?? defaults.tabNamingModel
+        peekEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .peekEnabled)) ?? defaults.peekEnabled
+        peekFromPinnedTabs = (try? c.decodeIfPresent(Bool.self, forKey: .peekFromPinnedTabs)) ?? defaults.peekFromPinnedTabs
+        linkPreviews = (try? c.decodeIfPresent(Bool.self, forKey: .linkPreviews)) ?? defaults.linkPreviews
+        linkPreviewUsesModel = (try? c.decodeIfPresent(Bool.self, forKey: .linkPreviewUsesModel)) ?? defaults.linkPreviewUsesModel
     }
 
     /// The keywords in effect: the built-in ones you kept, plus yours (yours win).
