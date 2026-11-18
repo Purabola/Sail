@@ -1380,6 +1380,8 @@ assumed the window was uncovered (fixed: it now expects no refreshes while cover
 
 ## 59. Tab names for links you open (first piece of "air traffic control")
 
+*The model and engine described here were replaced in section 61 (Ollama, no OpenWhispr).*
+
 **Status: done (2026-11-13).** The owner: "I want new tabs that open from links (such as pdfs or
 other attachments im viewing) to be auto renamed to what the tab contains, instead of
 'schoology'. Im thinking of making a quick local qwen0.8 - 4b call." This is the first piece of
@@ -1461,6 +1463,8 @@ Review Packet" 2.7 s including start-up, "Lab: Conservation of Momentum" 0.3 s) 
 server is stopped after. All 17 passed.
 
 ## 60. Peek and the shift-hover preview
+
+*The preview's model and engine were replaced in section 61.*
 
 **Status: done (2026-11-13).** The owner asked for two things: "Shift-Clicking on a url should
 open a temporary window, floating over the screen like arc does in peek", and "Shift-hovering on a
@@ -1622,3 +1626,54 @@ keys straight to Sail's handlers and prints which ones. `SAIL_PREVIEW_FETCH=<url
 times. `SAIL_RENDER_PEEK=<dir>` draws the Peek
 (with a stand-in page) and the preview card (product, streaming, article, loading, failed), light
 and dark.
+
+## 61. Local models on the M5 Pro: Ollama and Nemotron 3.5 Bolt E4B
+
+**Status: done (2026-11-17).** The owner, on a new Mac (M5 Pro, 20-core GPU, 48 GB): update the
+tab-naming and summarizing models "for better answers and much faster token generation", compare
+them, and run them separately from OpenWhispr. This Mac had no OpenWhispr model files, so the
+model half of both features had nothing to run.
+
+**Decision:** `nemotron-3.5-bolt:e4b-nvfp4` for both jobs, through Ollama (its MLX runner). One
+model means no swapping between jobs. The owner chose nvfp4 as the 4-bit format for this chip, so
+other formats weren't compared. `LocalModel` now only talks to Ollama on 127.0.0.1 (`/api/chat`,
+`think:false`, `num_ctx` 4096, `keep_alive` 5 minutes, NDJSON streaming). Sail no longer starts
+llama.cpp or reads OpenWhispr's files. Leaving a link closes the connection and generation stops.
+
+**Test:** 10 made-up school and everyday documents to title (twice), 8 real non-shopping pages and
+2 real product pages to preview (twice), with Sail's prompts. Warm times unless noted; "right"
+titles use strict keyword checks, so the answers were also read by hand. "Backed" is the median
+share of an answer's words found in the page; "invented" counts numbers not in the page, of 20
+previews.
+
+| Model | Load s | Title s | Tokens/s | Preview s | Titles right | Backed | Invented | GPU memory |
+|---|---|---|---|---|---|---|---|---|
+| Qwen3.5 0.8B | 1.1 | 0.05 | 220 | 0.4 | 8/20 | 67% | 21 | 2.6 GB |
+| LFM3 1.7B | 1.6 | 0.16 | 125 | 0.8 | 16/20 (8/20 well-formed) | 76% | 0 | 2.0 GB |
+| Bonsai 2 4B (q2) | 1.8 | 0.18 | 105 | 0.8 | 15/20 | 82% | 0 | 1.7 GB |
+| Qwen3.5 2B | 0.7 | 0.12 | 109 | 0.6 | 15/20 | 71% | 8 | 3.9 GB |
+| Qwen3.5 4B | 1.0 | 0.16 | 67 | 1.2 | 13/20 | 81% | 1 | 7.9 GB |
+| Bonsai 2 9B (q2) | 1.3 | 0.30 | 69 | 1.5 | 16/20 | 84% | 0 | 2.5 GB |
+| Gemma 4 E2B | 3.1 | 0.08 | 152 | 0.3 | 14/20 | 88% | 0 | 7.7 GB |
+| Gemma 4 E4B | 1.9 | 0.11 | 113 | 0.6 | 16/20 | 84% | 0 | 10.6 GB |
+| **Nemotron 3.5 Bolt E4B** | 1.5 | 0.10 | 115 | 0.5 | 16/20 | 89% | 0 | 8.9 GB |
+| Qwen3.5 9B | 1.3 | 0.26 | 45 | 1.9 | 15/20 | 88% | 0 | 11.2 GB |
+| Gemma 4 12B | 1.8 | 0.26 | 52 | 1.6 | 14/20 | 79% | 0 | 16.2 GB |
+
+**Why Nemotron:** the best-grounded answers, none invented, at twice the 4B Qwen's speed, with the
+most specific titles ("Gatsby Chapter 5 Annotation Guide" where Qwen 4B wrote "Chapter 5 Annotation
+Guide"). The names and figures spot-checked in its answers were all in the pages. Gemma E2B is
+faster but vaguer ("List methods are described"). Bonsai 2 4B is the smallest good option, but it
+isn't nvfp4 and titled the hovercraft rules a "DBQ". While answering, Nemotron used about 0.2 CPU-s
+a preview (it runs on the GPU). Loaded it takes ~8.9 GB, returned 5 minutes after the last use.
+
+**Prompt:** product bullets now skip part numbers and SKUs, and plain-sentence repeats of the
+price and stock ("Price is $245") are dropped.
+
+**Settings › General › Tab Names:** a picker of Ollama's installed text models, what's in use, and
+Download when the default is missing. A saved `.gguf` choice from before is ignored. Without Ollama
+or the model, the naming rules and the page's own facts still work.
+
+**Self-tests** (`open -g`, `SAIL_NO_ACTIVATE=1`, no window, so Peek's clicks and keys go to the
+handlers): `SAIL_PEEK_TEST` 41 passed; `SAIL_TAB_NAMING_TEST` with `SAIL_TAB_NAMING_REAL=1` 17
+passed. The real model named two documents in 1.2 s from unloaded and 0.2 s loaded.
