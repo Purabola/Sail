@@ -385,6 +385,9 @@ enum LinkFactsParser {
             return lower.range(of: #"^(product( name)?|name|title|brand|price|sale price|list price|original price|discount|savings|availability|stock)\s*:"#,
                                options: .regularExpression) != nil
                 || lower == shown.productName.lowercased()
+                || (!shown.availability.isEmpty && lower.hasPrefix(shown.availability.lowercased())
+                    && line.split(separator: " ").count <= shown.availability.split(separator: " ").count + 1)  // "In stores only availability"
+                || (lower.contains(shown.price.lowercased()) && line.split(separator: " ").count <= 6)  // "Price is $245"
         }
         let done = lines.map(tidy).filter { $0.count > 2 && !repeatsCard($0) }
         let partial = tidy(last)

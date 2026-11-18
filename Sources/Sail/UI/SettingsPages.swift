@@ -96,7 +96,7 @@ struct TabNamingSection: View {
 
     var body: some View {
         let model = LocalModel.shared
-        let models = LocalModel.installedModels()
+        let models = model.installed
         Section {
             Toggle("Name tabs opened from links after what they show", isOn: browser.setting(\.tabAutoNaming))
             Toggle("When the page doesn't say, let a model on this Mac read it", isOn: browser.setting(\.tabNamingUsesModel))
@@ -104,8 +104,8 @@ struct TabNamingSection: View {
             if browser.settings.tabAutoNaming && browser.settings.tabNamingUsesModel {
                 if models.count > 1 {
                     Picker("Model", selection: browser.setting(\.tabNamingModel)) {
-                        Text("Automatic (\(LocalModel.pick(models, preferred: "")?.name ?? "none"))").tag("")
-                        ForEach(models) { Text($0.billions > 3 ? "\($0.name) (slower than 3 s)" : $0.name).tag($0.id) }
+                        Text("Automatic (\(LocalModel.defaultModel))").tag("")
+                        ForEach(models) { Text("\($0.name) (\($0.size))").tag($0.name) }
                     }
                 }
                 LabeledContent("In use") {
@@ -115,21 +115,26 @@ struct TabNamingSection: View {
                     }
                     .multilineTextAlignment(.trailing)
                 }
+                if case .missing = model.state {
+                    Button("Download \(LocalModel.defaultModel)") { Task { await model.download() } }
+                }
             }
         } header: {
             Text("Tab Names")
         } footer: {
-            Text("A PDF or attachment opened from a page (a Schoology file, a Drive file) is named from the PDF's title, the file's name, the link you clicked or the Schoology assignment, instead of “Schoology” or “document.pdf”. Only if none of those says anything does the model read the start of the page, on this Mac: nothing is sent anywhere. Tabs you renamed are never changed; right-click → Use Page Title undoes a name.")
+            Text("A PDF or attachment opened from a page (a Schoology file, a Drive file) is named from the PDF's title, the file's name, the link you clicked or the Schoology assignment, instead of “Schoology” or “document.pdf”. Only if none of those says anything does the model read the start of the page, on this Mac: nothing is sent anywhere. Tabs you renamed are never changed; right-click → Use Page Title undoes a name. Link previews use the same model.")
                 .foregroundStyle(.secondary)
         }
+        .task { await model.refresh() }
     }
 
     private func statusText(_ model: LocalModel) -> String {
         switch model.state {
-        case .stopped: "Starts when a tab needs it; stops after 5 minutes unused"
-        case .starting: "Starting…"
-        case .running: "Running · \(model.calls) tab\(model.calls == 1 ? "" : "s") named by the model this session"
-        case .failed(let why): "Not available: \(why)"
+        case .notRunning: "Open Ollama to use the model"
+        case .missing: "Tab names still work from the rules"
+        case .downloading: "Downloading through Ollama"
+        case .failed: "Not available"
+        default: "Loads when needed; unloads after 5 minutes unused · \(model.calls) request\(model.calls == 1 ? "" : "s") this session"
         }
     }
 }

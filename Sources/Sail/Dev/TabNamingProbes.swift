@@ -9,7 +9,7 @@ import WebKit
 // heading) whose links open in new tabs: a PDF with Title metadata, an attachment PDF named only by
 // its Content-Disposition, pages titled "Schoology" and "document.pdf", and a page with a real
 // title. Another page off "Schoology" leaves only the model, which is a mock endpoint here
-// (SAIL_TAB_NAMING_REAL=1 also asks the real llama.cpp server once). Never the real Schoology.
+// (SAIL_TAB_NAMING_REAL=1 also asks the real Ollama model once). Never the real Schoology.
 extension Browser {
     func runTabNamingSelfTest(_ check: (Bool, String) -> Void) async {
         // 1. The rules on their own.
@@ -32,9 +32,10 @@ extension Browser {
         check(!LocalModel.isLocal(URL(string: "http://example.com:11434")!) && !LocalModel.isLocal(URL(string: "https://127.0.0.1:1")!)
               && LocalModel.isLocal(URL(string: "http://127.0.0.1:8080")!),
               "tab names: the model is only ever asked on this Mac (loopback, plain http)")
-        let picked = LocalModel.pick(["Qwen_Qwen3.5-0.8B-Q4_K_M.gguf", "Qwen_Qwen3.5-2B-Q4_K_M.gguf", "Qwen_Qwen3.5-4B-Q4_K_M.gguf"]
-            .map { LocalModel.model(URL(fileURLWithPath: "/m/\($0)")) }, preferred: "")
-        check(picked?.name == "Qwen3.5 2B", "tab names: the 2B Qwen is picked by default (got \(picked?.name ?? "none"))")
+        let names = ["qwen3.5:0.8b-nvfp4", LocalModel.defaultModel, "other:1b"]
+        check(LocalModel.pick(names, preferred: "") == LocalModel.defaultModel && LocalModel.pick(names, preferred: "other:1b") == "other:1b"
+              && LocalModel.pick(names, preferred: "Qwen_Qwen3.5-2B-Q4_K_M.gguf") == LocalModel.defaultModel && LocalModel.pick(["other:1b"], preferred: "") == nil,
+              "tab names: the chosen Ollama model is used, else the default; an old .gguf choice is ignored")
 
         // 2. Tabs opened from links on a local "Schoology".
         guard let server = try? TabNamingServer(), let port = await server.start() else {
@@ -156,7 +157,7 @@ extension Browser {
         let modelTitle = await title(of: modelTab, becomes: "Photosynthesis Lab Report")
         let prompt = server.lastModelRequest
         check(modelTab?.displayTitle == "Photosynthesis Lab Report" && modelTab?.autoTitleSource == .model
-              && server.modelRequests == callsBefore + 1 && prompt.contains("chloroplasts") && prompt.contains("enable_thinking"),
+              && server.modelRequests == callsBefore + 1 && prompt.contains("chloroplasts") && prompt.contains("\"think\":false"),
               "tab names: when the rules find nothing, the local model names the page from its text (got \(modelTitle), \(server.modelRequests - callsBefore) request(s))")
         // Named rule tabs never asked the model, and the same page isn't asked twice.
         let again = await model.title(forText: "Photosynthesis in chloroplasts…", site: "localhost",
@@ -179,14 +180,15 @@ extension Browser {
             let none = await model.title(forText: "Some text about cells and mitochondria", site: "x", url: "http://x/hang", modelFile: "")
             let waited = Date.now.timeIntervalSince(started)
             hanging.stop()
-            check(none == nil && waited < 4.5 && waited > 2, "tab names: a model that doesn't answer is given up on in ~3 s (waited \(String(format: "%.1f", waited)) s)")
+            check(none == nil && waited < 6.5 && waited > 4, "tab names: a model that doesn't answer is given up on in ~5 s (waited \(String(format: "%.1f", waited)) s)")
             model.testEndpoint = URL(string: "http://127.0.0.1:\(port)")
         }
 
-        // The real thing, once, only when asked (starts llama.cpp with the Qwen model on this Mac).
+        // The real thing, once, only when asked (Ollama, on this Mac).
         if ProcessInfo.processInfo.environment["SAIL_TAB_NAMING_REAL"] != nil {
             model.testEndpoint = nil
             model.resetForTest()
+            await model.refresh()
             print("[selftest] model: \(model.summary(preferred: ""))")
             let started = Date.now
             let first = await model.title(forText: "AP Physics 1 Unit 4 Review Packet\nName: ____ Period: __\n1. A 2.0 kg block slides down a frictionless incline…",
@@ -198,7 +200,6 @@ extension Browser {
             let warm = Date.now.timeIntervalSince(warmStart)
             print("[selftest] model answers: \(first ?? "nil") (\(String(format: "%.1f", cold)) s with start-up), \(second ?? "nil") (\(String(format: "%.1f", warm)) s)")
             check(first != nil && second != nil && warm < 3.5, "tab names: the real local model names pages (\(first ?? "nil"); \(second ?? "nil"))")
-            model.stop()
         }
     }
 }
@@ -265,10 +266,10 @@ final class TabNamingServer: @unchecked Sendable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { send(Self.respond(to: path)) }
             return
         }
-        if path == "/v1/chat/completions" {
+        if path == "/api/chat" {
             modelRequests += 1
             lastModelRequest = request
-            let reply: [String: Any] = ["choices": [["message": ["role": "assistant", "content": "Title: \"Photosynthesis Lab Report.\""]]]]
+            let reply: [String: Any] = ["message": ["role": "assistant", "content": "Title: \"Photosynthesis Lab Report.\""], "done": true]
             send(Self.reply("200 OK", "Content-Type: application/json\r\n", (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()))
             return
         }

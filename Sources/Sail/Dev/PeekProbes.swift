@@ -7,7 +7,7 @@ import WebKit
 // Peek and the shift-hover preview (PLAN.md 60; run from `runSelfTest`, alone with SAIL_PEEK_TEST=1).
 // A local server has a page of links (and sets a "signed in" cookie), an article, a product with
 // JSON-LD, a page with no metadata at all, a page that never answers, a sign-out link, and a
-// stand-in for the local model that streams its answer the way llama-server does. Never the
+// stand-in for the local model that streams its answer the way Ollama does. Never the
 // network, never the real model.
 extension Browser {
     func runPeekSelfTest(_ check: (Bool, String) -> Void) async {
@@ -55,6 +55,8 @@ extension Browser {
         // The real 2B's replies to the page prompt (2026-11-13): "Key point:" lines, bare lines.
         let wiki = LinkFactsParser.pageSummary(from: "Summary: Linear momentum is defined as the product of mass and velocity in physics.\nKey point: Momentum is a vector quantity with magnitude and direction.\nKey point: Momentum is conserved in isolated systems.", finished: true)
         let github = LinkFactsParser.pageSummary(from: "This page describes LLM inference in C/C++ for the llama.cpp project.\nThe main goal is to enable LLM inference with minimal setup.\nThe project uses a plain C/C++ implementation.", finished: true)
+        let plain = LinkFactsParser.bullets(from: "- Price is $39.95\n- In stock\n- Free shipping over $35\n", finished: true, shown: product).done
+        check(plain == ["Free shipping over $35"], "preview: plain-sentence repeats of the price and stock are dropped too (got \(plain))")
         let hn = LinkFactsParser.pageSummary(from: "Summary: Hacker News lists recent tech news.\n- A key point: Each entry has a title and comment count.\n- Key point: Votes rank the list.", finished: true)
         check(hn.points == ["Each entry has a title and comment count.", "Votes rank the list."] && LinkFactsParser.clean("p = m &bull; v") == "p = m • v",
               "preview: \"- A key point:\" labels are dropped and &bull; is decoded (got \(hn.points))")
@@ -362,7 +364,7 @@ extension Browser {
               && server.lastModelRequest.contains("\"stream\":true") && server.lastModelRequest.contains("Price: $39.95") && server.lastModelRequest.contains("don't repeat") && server.lastModelRequest.contains("For a product") && card?.summary.isEmpty == true,
               "preview: then the local model's bullets stream in (got \(card?.bullets ?? []), \(server.modelRequests) request(s))")
         check(server.productCookie.contains("sid=peek123"), "preview: the page is fetched with this Space's cookies (signed in) (got \(server.productCookie.isEmpty ? "no cookie" : "the cookie"))")
-        check(server.streamedPieces >= 3, "preview: the model's answer arrived in pieces, as llama-server streams it (\(server.streamedPieces))")
+        check(server.streamedPieces >= 3, "preview: the model's answer arrived in pieces, as Ollama streams it (\(server.streamedPieces))")
 
         // Shift let go: gone.
         shiftChanged(false)
@@ -721,7 +723,7 @@ final class PeekServer: @unchecked Sendable {
             send(Self.html("<p>Signed out.</p>"))
         case "/hang":
             held.append(connection)  // never answered
-        case "/v1/chat/completions":
+        case "/api/chat":
             modelRequests += 1
             lastModelRequest = request
             stream(on: connection, page: request.contains("Summary: one sentence"))
@@ -730,23 +732,23 @@ final class PeekServer: @unchecked Sendable {
         }
     }
 
-    /// llama-server's streamed answer: server-sent events, a few words at a time.
+    /// Ollama's streamed answer: one JSON object a line, a few words at a time.
     private func stream(on connection: NWConnection, page: Bool) {
-        let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in })
         let pieces = page
             ? ["Summary: Spinach leaf", " disks float as they fill with oxygen.\n", "- Stream bullet one\n- Stream", " bullet two\n", "- Stream bullet three\n"]
             : ["- Stream bullet", " one\n- Stream", " bullet two\n", "- Stream bullet three\n"]
         for (index, piece) in pieces.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08 * Double(index + 1)) { [weak self] in
-                let chunk: [String: Any] = ["choices": [["delta": ["content": piece], "index": 0]]]
+                let chunk: [String: Any] = ["message": ["role": "assistant", "content": piece], "done": false]
                 let json = String(decoding: (try? JSONSerialization.data(withJSONObject: chunk)) ?? Data(), as: UTF8.self)
-                connection.send(content: Data("data: \(json)\n\n".utf8), completion: .contentProcessed { _ in })
+                connection.send(content: Data("\(json)\n".utf8), completion: .contentProcessed { _ in })
                 self?.streamedPieces += 1
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08 * Double(pieces.count + 1)) {
-            connection.send(content: Data("data: [DONE]\n\n".utf8), isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
+            connection.send(content: Data("{\"done\":true}\n".utf8), isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
         }
     }
 
