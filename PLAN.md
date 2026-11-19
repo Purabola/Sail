@@ -1629,6 +1629,8 @@ and dark.
 
 ## 61. Local models on the M5 Pro: Ollama and Nemotron 3.5 Bolt E4B
 
+*Superseded for the engine by section 62: Ollama is gone. The comparison below was run in nvfp4.*
+
 **Status: done (2026-11-17).** The owner, on a new Mac (M5 Pro, 20-core GPU, 48 GB): update the
 tab-naming and summarizing models "for better answers and much faster token generation", compare
 them, and run them separately from OpenWhispr. This Mac had no OpenWhispr model files, so the
@@ -1677,3 +1679,29 @@ or the model, the naming rules and the page's own facts still work.
 **Self-tests** (`open -g`, `SAIL_NO_ACTIVATE=1`, no window, so Peek's clicks and keys go to the
 handlers): `SAIL_PEEK_TEST` 41 passed; `SAIL_TAB_NAMING_TEST` with `SAIL_TAB_NAMING_REAL=1` 17
 passed. The real model named two documents in 1.2 s from unloaded and 0.2 s loaded.
+
+## 62. Local models move to Rapid-MLX
+
+**Status: built 2026-11-18.** The owner replaced Ollama with an always-on local gateway for
+Rapid-MLX on `http://127.0.0.1:8000`, so `LocalModel` now talks to that. Sail still starts nothing:
+the gateway starts a model on the first request and stops it after 15 idle minutes.
+
+- **Model:** `nemotron-3.5-bolt-e4b` (4-bit MLX) by default; `qwen3.5-4b-4bit` can be picked in
+  Settings. The gateway's two large Qwen models are never offered. An old saved choice falls back
+  to the default.
+- **API:** `GET /v1/models`; `POST /v1/chat/completions` with `max_tokens`, `temperature`,
+  `chat_template_kwargs.enable_thinking=false` and Content-Length. Previews read OpenAI-style SSE
+  (`data:` lines, `: keepalive` comments, `[DONE]`), and only the answer's `content`, never a
+  reasoning field. Pulling, `keep_alive` and the Download button are gone.
+- **Time limits:** 15 s for a title and between preview pieces, because starting the model takes
+  about 5–6 s (it was 5 s and 6 s).
+
+**Measured (M5 Pro, model already running):** 8 made-up documents titled in 0.28–0.49 s, median
+0.40 s, plus one at 1.87 s (the first); all 8 titles were sensible. Four real page previews took
+0.6–1.1 s. A first streamed request with the model stopped took 5.2 s by `curl`; a cold start
+through Sail wasn't timed. Facts in the summaries weren't checked against the pages. This is not
+the section 61 comparison, so no ranking against other models is claimed.
+
+**Self-tests** (`open -g`, `SAIL_NO_ACTIVATE=1`): `SAIL_TAB_NAMING_TEST` with
+`SAIL_TAB_NAMING_REAL=1` 18 passed; `SAIL_PEEK_TEST` with `SAIL_PEEK_BACKGROUND=1` 41 passed. The
+full self-test wasn't run.

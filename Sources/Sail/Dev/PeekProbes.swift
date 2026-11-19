@@ -7,7 +7,7 @@ import WebKit
 // Peek and the shift-hover preview (PLAN.md 60; run from `runSelfTest`, alone with SAIL_PEEK_TEST=1).
 // A local server has a page of links (and sets a "signed in" cookie), an article, a product with
 // JSON-LD, a page with no metadata at all, a page that never answers, a sign-out link, and a
-// stand-in for the local model that streams its answer the way Ollama does. Never the
+// stand-in for the local model that streams its answer the way the model gateway does. Never the
 // network, never the real model.
 extension Browser {
     func runPeekSelfTest(_ check: (Bool, String) -> Void) async {
@@ -364,7 +364,7 @@ extension Browser {
               && server.lastModelRequest.contains("\"stream\":true") && server.lastModelRequest.contains("Price: $39.95") && server.lastModelRequest.contains("don't repeat") && server.lastModelRequest.contains("For a product") && card?.summary.isEmpty == true,
               "preview: then the local model's bullets stream in (got \(card?.bullets ?? []), \(server.modelRequests) request(s))")
         check(server.productCookie.contains("sid=peek123"), "preview: the page is fetched with this Space's cookies (signed in) (got \(server.productCookie.isEmpty ? "no cookie" : "the cookie"))")
-        check(server.streamedPieces >= 3, "preview: the model's answer arrived in pieces, as Ollama streams it (\(server.streamedPieces))")
+        check(server.streamedPieces >= 3, "preview: the model's answer arrived in pieces, as the gateway streams it (\(server.streamedPieces))")
 
         // Shift let go: gone.
         shiftChanged(false)
@@ -723,7 +723,7 @@ final class PeekServer: @unchecked Sendable {
             send(Self.html("<p>Signed out.</p>"))
         case "/hang":
             held.append(connection)  // never answered
-        case "/api/chat":
+        case "/v1/chat/completions":
             modelRequests += 1
             lastModelRequest = request
             stream(on: connection, page: request.contains("Summary: one sentence"))
@@ -732,23 +732,24 @@ final class PeekServer: @unchecked Sendable {
         }
     }
 
-    /// Ollama's streamed answer: one JSON object a line, a few words at a time.
+    /// The gateway's streamed answer (OpenAI's format): `data:` lines, a few words at a time, with
+    /// a keepalive comment first and `[DONE]` last.
     private func stream(on connection: NWConnection, page: Bool) {
-        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n: keepalive\n\n"
         connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in })
         let pieces = page
             ? ["Summary: Spinach leaf", " disks float as they fill with oxygen.\n", "- Stream bullet one\n- Stream", " bullet two\n", "- Stream bullet three\n"]
             : ["- Stream bullet", " one\n- Stream", " bullet two\n", "- Stream bullet three\n"]
         for (index, piece) in pieces.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08 * Double(index + 1)) { [weak self] in
-                let chunk: [String: Any] = ["message": ["role": "assistant", "content": piece], "done": false]
+                let chunk: [String: Any] = ["choices": [["index": 0, "delta": ["content": piece]]]]
                 let json = String(decoding: (try? JSONSerialization.data(withJSONObject: chunk)) ?? Data(), as: UTF8.self)
-                connection.send(content: Data("\(json)\n".utf8), completion: .contentProcessed { _ in })
+                connection.send(content: Data("data: \(json)\n\n".utf8), completion: .contentProcessed { _ in })
                 self?.streamedPieces += 1
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08 * Double(pieces.count + 1)) {
-            connection.send(content: Data("{\"done\":true}\n".utf8), isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
+            connection.send(content: Data("data: [DONE]\n\n".utf8), isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
         }
     }
 

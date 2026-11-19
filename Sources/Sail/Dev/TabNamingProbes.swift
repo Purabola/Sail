@@ -9,7 +9,7 @@ import WebKit
 // heading) whose links open in new tabs: a PDF with Title metadata, an attachment PDF named only by
 // its Content-Disposition, pages titled "Schoology" and "document.pdf", and a page with a real
 // title. Another page off "Schoology" leaves only the model, which is a mock endpoint here
-// (SAIL_TAB_NAMING_REAL=1 also asks the real Ollama model once). Never the real Schoology.
+// (SAIL_TAB_NAMING_REAL=1 also asks the real local model once). Never the real Schoology.
 extension Browser {
     func runTabNamingSelfTest(_ check: (Bool, String) -> Void) async {
         // 1. The rules on their own.
@@ -32,10 +32,18 @@ extension Browser {
         check(!LocalModel.isLocal(URL(string: "http://example.com:11434")!) && !LocalModel.isLocal(URL(string: "https://127.0.0.1:1")!)
               && LocalModel.isLocal(URL(string: "http://127.0.0.1:8080")!),
               "tab names: the model is only ever asked on this Mac (loopback, plain http)")
-        let names = ["qwen3.5:0.8b-nvfp4", LocalModel.defaultModel, "other:1b"]
+        let names = ["qwen3.5-4b-4bit", LocalModel.defaultModel, "other:1b"]
         check(LocalModel.pick(names, preferred: "") == LocalModel.defaultModel && LocalModel.pick(names, preferred: "other:1b") == "other:1b"
-              && LocalModel.pick(names, preferred: "Qwen_Qwen3.5-2B-Q4_K_M.gguf") == LocalModel.defaultModel && LocalModel.pick(["other:1b"], preferred: "") == nil,
-              "tab names: the chosen Ollama model is used, else the default; an old .gguf choice is ignored")
+              && LocalModel.pick(names, preferred: "Qwen_Qwen3.5-2B-Q4_K_M.gguf") == LocalModel.defaultModel
+              && LocalModel.pick(names, preferred: "nemotron-3.5-bolt:e4b-nvfp4") == LocalModel.defaultModel && LocalModel.pick(["other:1b"], preferred: "") == nil,
+              "tab names: the chosen model is used, else the default; an old .gguf or Ollama choice is ignored")
+        let piece = LocalModel.streamEvent(#"data: {"choices":[{"delta":{"content":"Hi"}}]}"#)
+        let last = LocalModel.streamEvent(#"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#)
+        let reasoning = LocalModel.streamEvent(#"data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#)
+        check(piece?.text == "Hi" && piece?.done == false && last?.done == true && reasoning?.text == ""
+              && LocalModel.streamEvent("data: [DONE]")?.done == true && LocalModel.streamEvent(": keepalive") == nil
+              && !LocalModel.usableModels.contains("qwen3.6-35b-4bit") && !LocalModel.usableModels.contains("qwen3.8-27b-4bit"),
+              "tab names: the model's stream is read (text, end, keepalives, no reasoning); the large models aren't offered")
 
         // 2. Tabs opened from links on a local "Schoology".
         guard let server = try? TabNamingServer(), let port = await server.start() else {
@@ -157,7 +165,7 @@ extension Browser {
         let modelTitle = await title(of: modelTab, becomes: "Photosynthesis Lab Report")
         let prompt = server.lastModelRequest
         check(modelTab?.displayTitle == "Photosynthesis Lab Report" && modelTab?.autoTitleSource == .model
-              && server.modelRequests == callsBefore + 1 && prompt.contains("chloroplasts") && prompt.contains("\"think\":false"),
+              && server.modelRequests == callsBefore + 1 && prompt.contains("chloroplasts") && prompt.contains("enable_thinking"),
               "tab names: when the rules find nothing, the local model names the page from its text (got \(modelTitle), \(server.modelRequests - callsBefore) request(s))")
         // Named rule tabs never asked the model, and the same page isn't asked twice.
         let again = await model.title(forText: "Photosynthesis in chloroplasts…", site: "localhost",
@@ -173,18 +181,21 @@ extension Browser {
               "tab names: with the Settings switch off, tabs keep their page titles (got \(off?.displayTitle ?? "no tab"))")
         settings.tabAutoNaming = true
 
-        // A model that never answers: given up on after ~3 s, without holding anything up.
+        // A model that never answers is given up on after the time limit (shortened here).
         if let hanging = try? CannedServer(status: 0, contentType: "application/json"), let hangPort = await hanging.start() {
             model.testEndpoint = URL(string: "http://127.0.0.1:\(hangPort)")
+            let savedTimeout = model.timeout
+            model.timeout = 2
+            defer { model.timeout = savedTimeout }
             let started = Date.now
             let none = await model.title(forText: "Some text about cells and mitochondria", site: "x", url: "http://x/hang", modelFile: "")
             let waited = Date.now.timeIntervalSince(started)
             hanging.stop()
-            check(none == nil && waited < 6.5 && waited > 4, "tab names: a model that doesn't answer is given up on in ~5 s (waited \(String(format: "%.1f", waited)) s)")
+            check(none == nil && waited < 3.5 && waited > 1, "tab names: a model that doesn't answer is given up on at the limit (waited \(String(format: "%.1f", waited)) s)")
             model.testEndpoint = URL(string: "http://127.0.0.1:\(port)")
         }
 
-        // The real thing, once, only when asked (Ollama, on this Mac).
+        // The real thing, once, only when asked (the gateway, on this Mac).
         if ProcessInfo.processInfo.environment["SAIL_TAB_NAMING_REAL"] != nil {
             model.testEndpoint = nil
             model.resetForTest()
@@ -266,10 +277,10 @@ final class TabNamingServer: @unchecked Sendable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { send(Self.respond(to: path)) }
             return
         }
-        if path == "/api/chat" {
+        if path == "/v1/chat/completions" {
             modelRequests += 1
             lastModelRequest = request
-            let reply: [String: Any] = ["message": ["role": "assistant", "content": "Title: \"Photosynthesis Lab Report.\""], "done": true]
+            let reply: [String: Any] = ["choices": [["index": 0, "message": ["role": "assistant", "content": "Title: \"Photosynthesis Lab Report.\""]]]]
             send(Self.reply("200 OK", "Content-Type: application/json\r\n", (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()))
             return
         }

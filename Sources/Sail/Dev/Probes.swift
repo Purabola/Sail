@@ -45,7 +45,7 @@ import PDFKit
 //   SAIL_PREVIEW_FETCH=<url,url…>  what the shift-hover preview reads from each page (plain fetch, else a hidden web
 //                          view), with times, printed, then quit. Use a throwaway SAIL_STATE_DIR (a fresh profile)
 //   SAIL_RENDER_PEEK=<dir> draw the Peek (with a stand-in page) and the preview card, light and dark, as PNGs, then quit
-//   SAIL_TAB_NAMER_ENDPOINT=<http://127.0.0.1:port>  name tabs with this local server instead of Ollama
+//   SAIL_TAB_NAMER_ENDPOINT=<http://127.0.0.1:port>  name tabs with this local server instead of the model gateway
 //   SAIL_EMBED_SIGNIN_TEST=1  only the sign-in inside an embedded frame check (FRCDesignApp in Onshape;
 //                          Dev/EmbedSignInProbes.swift), then quit
 //   SAIL_NOTIFICATIONS_TEST=1  only the website notifications checks (permission sheet, delivery to a stand-in

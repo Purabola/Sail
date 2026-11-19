@@ -103,9 +103,12 @@ struct TabNamingSection: View {
                 .disabled(!browser.settings.tabAutoNaming)
             if browser.settings.tabAutoNaming && browser.settings.tabNamingUsesModel {
                 if models.count > 1 {
-                    Picker("Model", selection: browser.setting(\.tabNamingModel)) {
+                    let chosen = browser.setting(\.tabNamingModel)
+                    // A saved choice that's no longer offered shows as Automatic, which is what it does.
+                    Picker("Model", selection: Binding(get: { models.contains { $0.name == chosen.wrappedValue } ? chosen.wrappedValue : "" },
+                                                       set: { chosen.wrappedValue = $0 })) {
                         Text("Automatic (\(LocalModel.defaultModel))").tag("")
-                        ForEach(models) { Text("\($0.name) (\($0.size))").tag($0.name) }
+                        ForEach(models) { Text($0.label).tag($0.name) }
                     }
                 }
                 LabeledContent("In use") {
@@ -114,9 +117,6 @@ struct TabNamingSection: View {
                         Text(statusText(model)).foregroundStyle(.secondary).font(.caption)
                     }
                     .multilineTextAlignment(.trailing)
-                }
-                if case .missing = model.state {
-                    Button("Download \(LocalModel.defaultModel)") { Task { await model.download() } }
                 }
             }
         } header: {
@@ -130,11 +130,8 @@ struct TabNamingSection: View {
 
     private func statusText(_ model: LocalModel) -> String {
         switch model.state {
-        case .notRunning: "Open Ollama to use the model"
-        case .missing: "Tab names still work from the rules"
-        case .downloading: "Downloading through Ollama"
-        case .failed: "Not available"
-        default: "Loads when needed; unloads after 5 minutes unused · \(model.calls) request\(model.calls == 1 ? "" : "s") this session"
+        case .notRunning, .missing: "Tab names still work from the rules"
+        default: "Starts when needed; stops after 15 minutes unused · \(model.calls) request\(model.calls == 1 ? "" : "s") this session"
         }
     }
 }

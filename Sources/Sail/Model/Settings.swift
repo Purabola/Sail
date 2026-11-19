@@ -70,7 +70,7 @@ struct Settings: Codable {
     var uploadSuggestions = true
     /// Name tabs opened from links after what they show, when the page's title says nothing
     /// (PLAN.md 59), and whether a local model may read the page when the rules find nothing.
-    /// `tabNamingModel`: the model file's name ("" = Sail picks, see LocalModel).
+    /// `tabNamingModel`: the model's id ("" = Sail picks, see LocalModel).
     var tabAutoNaming = true
     var tabNamingUsesModel = true
     var tabNamingModel = ""
