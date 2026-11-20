@@ -272,6 +272,7 @@ extension Browser {
         let space = self.space
         let tab = makeTab(url: url ?? URL(string: "about:blank")!, in: space)
         tab.opener = source
+        tab.openedAsPopupAt = .now
         noteOpenedFromLink(tab, source: source, url: url)
         if let source, let index = space.today.firstIndex(where: { $0 === source }) {
             space.today.insert(tab, at: index + 1)

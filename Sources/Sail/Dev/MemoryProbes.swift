@@ -159,8 +159,54 @@ extension Browser {
         }
 
         audible.isAudible = false
+        await runSignInSleepTest(check, folder: folder)
         switchSpace(to: home)
         deleteSpace(scratch)
+    }
+
+    /// "Signing in" keeps only a real popup and its page awake, and only for 10 minutes; a
+    /// target=_blank link's tab and the page it came from sleep as usual (PLAN.md section 63).
+    private func runSignInSleepTest(_ check: (Bool, String) -> Void, folder: URL) async {
+        let source = folder.appendingPathComponent("signin source.html")
+        let linked = folder.appendingPathComponent("signin linked.html")
+        let popup = folder.appendingPathComponent("signin popup.html")
+        try? Data("<title>Sign-in source</title><a id=l target=_blank href='signin%20linked.html'>link</a>".utf8).write(to: source)
+        try? Data("<title>Linked page</title><p>linked</p>".utf8).write(to: linked)
+        try? Data("<title>Sign-in popup</title><p>popup</p>".utf8).write(to: popup)
+        let page = open(source)
+        for _ in 0..<20 where page.isLoading || !page.isAwake { try? await Task.sleep(for: .milliseconds(250)) }
+        try? await Task.sleep(for: .milliseconds(500))
+        let before = Set(space.today.map(\.id))
+        _ = try? await page.webView?.evaluateJavaScript("document.getElementById('l').click(); 1")
+        try? await Task.sleep(for: .seconds(1.5))
+        let linkTab = space.today.first { !before.contains($0.id) }
+        _ = try? await page.webView?.evaluateJavaScript("window.open('signin%20popup.html', 'signin', 'width=500,height=600'); 1")
+        try? await Task.sleep(for: .seconds(1.5))
+        let popupTab = space.today.first { !before.contains($0.id) && $0 !== linkTab }
+        let other = open(folder.appendingPathComponent("page 8.html"))  // all three in the background now
+        try? await Task.sleep(for: .seconds(1))
+        guard let linkTab, let popupTab else {
+            check(false, "sign-in: a target=_blank link and window.open both open tabs (link \(linkTab != nil), popup \(popupTab != nil))")
+            close(page); close(other); return
+        }
+        let linkOpener = try? await linkTab.webView?.callAsyncJavaScript("return window.opener != null", contentWorld: .defaultClient)
+        check(linkTab.opener === page && popupTab.opener === page && (linkOpener as? Bool) == false,
+              "sign-in: both tabs record the page they came from; the link's page has no window.opener (\(linkOpener.map { "\($0)" } ?? "nil"))")
+        let linkReason = await hibernator.reasonToKeepAwake(linkTab)
+        let popupReason = await hibernator.reasonToKeepAwake(popupTab)
+        let pageReason = await hibernator.reasonToKeepAwake(page)
+        check(linkReason == nil, "sign-in: a tab opened by a target=_blank link may sleep (got \(linkReason?.rawValue ?? "may sleep"))")
+        check(popupReason == .signIn && pageReason == .signIn,
+              "sign-in: a fresh window.open popup and its page stay awake (popup \(popupReason?.rawValue ?? "may sleep"), page \(pageReason?.rawValue ?? "may sleep"))")
+        popupTab.openedAsPopupAt = .now.addingTimeInterval(-11 * 60)
+        let oldPopup = await hibernator.reasonToKeepAwake(popupTab)
+        let oldPage = await hibernator.reasonToKeepAwake(page)
+        check(oldPopup == nil && oldPage == nil,
+              "sign-in: after 10 minutes the popup and its page may sleep (popup \(oldPopup?.rawValue ?? "may sleep"), page \(oldPage?.rawValue ?? "may sleep"))")
+        let result = await sleepTabsFreeingMemory([page, linkTab, popupTab])
+        check(result.slept.count == 3 && !page.isAwake && !linkTab.isAwake && !popupTab.isAwake,
+              "sign-in: the source page, the linked tab and the old popup all go to sleep (kept: \(result.kept.map(\.reason)))")
+        for tab in [page, linkTab, popupTab, other] { close(tab) }
     }
 
     /// The Memory window for SAIL_RENDER_FOCUS: a made-up 2.3 GB Sail with one 1 GB YouTube page.

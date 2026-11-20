@@ -107,6 +107,9 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var makeConfiguration: () -> WKWebViewConfiguration
     /// The tab whose page opened this one with window.open (sign-in popups and the like).
     @ObservationIgnored weak var opener: Tab?
+    /// When a page opened this tab as a new window (`opener` set), for the Hibernator's sign-in
+    /// rule: only a recent popup can be a sign-in still going on (PLAN.md section 63).
+    @ObservationIgnored var openedAsPopupAt: Date?
     /// A domain typed without "https://": if https can't connect, load it over http instead.
     @ObservationIgnored var httpFallbackHost: String?
     /// This web view has committed a page. Restoring saved history fills the back-forward list

@@ -100,8 +100,7 @@ final class Hibernator {
         if webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none { return .call }
         if tab.isAudible { return .sound }
         // A sign-in popup reports back to the page that opened it: closing either breaks it.
-        if browser.allTabs.contains(where: { $0.isAwake && $0.opener === tab }) { return .signIn }
-        if let opener = tab.opener, opener.isAwake { return .signIn }
+        if await isSigningIn(tab) { return .signIn }
         if (try? await webView.callAsyncJavaScript(Self.hasDraft, contentWorld: .defaultClient)) as? Bool == true {
             return .draft
         }
@@ -113,6 +112,27 @@ final class Hibernator {
         let audible = try? await webView.callAsyncJavaScript(script, contentWorld: .defaultClient)
         return (audible as? Bool) == true ? .sound : nil
     }
+
+    /// A popup still linked to the page that opened it, opened in the last 10 minutes: a sign-in
+    /// (Google, Schoology, Microsoft) may still be going on, and closing either page breaks it.
+    ///
+    /// Every link with target=_blank also comes through WebKit's new-window path, so `opener`
+    /// alone was set for most tabs opened from Schoology, Gmail, Drive and the like, and the
+    /// tab and the page it came from kept each other awake for good: "signing in" was the
+    /// reason more than 90% of tabs refused to sleep (PLAN.md section 63). Such a link gives the
+    /// new page no `window.opener` (target=_blank implies noopener), and a real sign-in popup
+    /// closes itself within minutes, so both are required now.
+    func isSigningIn(_ tab: Tab) async -> Bool {
+        let popups = browser.allTabs.filter { $0.isAwake && $0.opener === tab } + [tab].filter { $0.opener?.isAwake == true }
+        for popup in popups where popup.openedAsPopupAt.map({ Date.now.timeIntervalSince($0) < Self.signInWindow }) ?? false {
+            guard let webView = popup.webView else { continue }
+            let linked = try? await webView.callAsyncJavaScript("return window.opener != null", contentWorld: .defaultClient)
+            if (linked as? Bool) == true { return true }
+        }
+        return false
+    }
+
+    static let signInWindow: TimeInterval = 10 * 60
 
     /// Notes the fields and editable areas you type into (only real typing: a page filling in
     /// fields itself doesn't count). Runs in Sail's own script world, invisible to the page.

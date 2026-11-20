@@ -1705,3 +1705,28 @@ the section 61 comparison, so no ranking against other models is claimed.
 **Self-tests** (`open -g`, `SAIL_NO_ACTIVATE=1`): `SAIL_TAB_NAMING_TEST` with
 `SAIL_TAB_NAMING_REAL=1` 18 passed; `SAIL_PEEK_TEST` with `SAIL_PEEK_BACKGROUND=1` 41 passed. The
 full self-test wasn't run.
+
+## 63. Tabs refusing to sleep as "signing in"
+
+**Status: fixed (2026-11-20).** The owner found that more than 90% of tabs wouldn't sleep (the
+Memory window's buttons, section 58, and the timer), kept awake as "signing in" with no sign-in
+anywhere.
+
+Cause: the Hibernator kept a tab awake while any awake tab had it as `opener`, or while its own
+`opener` was awake. `opener` is set by `openPopup`, which WebKit calls for every new window: a
+real `window.open` popup, but also **every link with target=_blank** (Schoology, Gmail, Drive,
+Docs and most school sites open links that way). So a tab opened from a link and the page it came
+from kept each other awake for as long as both were awake, which was forever, since neither could
+go first. One page that opens many links pinned all of them.
+
+Fix (`Hibernator.isSigningIn`): a pair counts as signing in only when the popup was opened in the
+last **10 minutes** (`Tab.openedAsPopupAt`, set in `openPopup`) **and** the popup page still has a
+`window.opener` (asked in Sail's own script world). A target=_blank link gives the new page no
+`window.opener` (WebKit treats it as noopener), and a real sign-in popup closes itself within a
+minute or two. `opener` itself is unchanged: closing a tab still goes back to the page it came
+from, and downloads still count clicks in the opener.
+
+Self-test (in `SAIL_MEMORY_TEST`, local pages): a target=_blank link and a `window.open` popup from
+the same page both record it as `opener`; the link's page has no `window.opener` and may sleep;
+the fresh popup and its page stay awake as signing in; with the popup 11 minutes old both may
+sleep; then all three go to sleep.
