@@ -1398,17 +1398,8 @@ extension Browser {
             try? await Task.sleep(for: .seconds(4))
             check(missing.loadError?.title.hasPrefix("Can't find") == true, "unknown site shows an error page (got \(missing.loadError?.title ?? "none"))")
             close(missing)
-            // A page with an open sign-in popup isn't put to sleep while the popup is in use.
-            let signInPage = open(URL(string: "https://example.com/signin")!)
-            try? await Task.sleep(for: .seconds(2))
-            let signInPopup = open(URL(string: "https://example.org/popup")!)
-            signInPopup.opener = signInPage
-            try? await Task.sleep(for: .seconds(2))
-            hibernator.sleepAllBackground(reason: "self-test")
-            try? await Task.sleep(for: .seconds(2))
-            check(signInPage.isAwake, "a page with an open sign-in popup isn't put to sleep")
-            close(signInPopup)
-            close(signInPage)
+            // A page with an open sign-in popup isn't put to sleep: real window.open popups, links
+            // and the 10-minute limit are checked in Dev/MemoryProbes.swift (runSignInSleepTest).
             let site = URL(string: "https://example.com/page")!
             blocker.setAllowed(true, for: site)
             check(blocker.isAllowed(URL(string: "https://www.example.com/other")), "turn blocking off for a site")

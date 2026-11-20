@@ -199,10 +199,24 @@ extension Browser {
         check(popupReason == .signIn && pageReason == .signIn,
               "sign-in: a fresh window.open popup and its page stay awake (popup \(popupReason?.rawValue ?? "may sleep"), page \(pageReason?.rawValue ?? "may sleep"))")
         popupTab.openedAsPopupAt = .now.addingTimeInterval(-11 * 60)
+        (popupTab.webView as? SailWebView)?.lastUserInput = .now.addingTimeInterval(-60)
+        let typing = await hibernator.reasonToKeepAwake(page)
+        check(typing == .signIn, "sign-in: an old popup you clicked in a minute ago still counts (got \(typing?.rawValue ?? "may sleep"))")
+        (popupTab.webView as? SailWebView)?.lastUserInput = .now.addingTimeInterval(-11 * 60)
         let oldPopup = await hibernator.reasonToKeepAwake(popupTab)
         let oldPage = await hibernator.reasonToKeepAwake(page)
         check(oldPopup == nil && oldPage == nil,
               "sign-in: after 10 minutes the popup and its page may sleep (popup \(oldPopup?.rawValue ?? "may sleep"), page \(oldPage?.rawValue ?? "may sleep"))")
+        // A popup page that doesn't answer (an alert open): kept awake, decided within about a second.
+        popupTab.openedAsPopupAt = .now
+        _ = try? await popupTab.webView?.evaluateJavaScript("setTimeout(() => { const end = Date.now() + 3000; while (Date.now() < end) {} }, 0); 1")
+        try? await Task.sleep(for: .milliseconds(200))
+        let started = Date.now
+        let busy = await hibernator.reasonToKeepAwake(page)
+        let took = Date.now.timeIntervalSince(started)
+        check(busy == .signIn && took < 2, "sign-in: a popup page that doesn't answer counts as signing in, decided in \(String(format: "%.1f", took)) s")
+        try? await Task.sleep(for: .seconds(3))
+        popupTab.openedAsPopupAt = .now.addingTimeInterval(-11 * 60)
         let result = await sleepTabsFreeingMemory([page, linkTab, popupTab])
         check(result.slept.count == 3 && !page.isAwake && !linkTab.isAwake && !popupTab.isAwake,
               "sign-in: the source page, the linked tab and the old popup all go to sleep (kept: \(result.kept.map(\.reason)))")

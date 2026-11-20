@@ -1719,14 +1719,27 @@ Docs and most school sites open links that way). So a tab opened from a link and
 from kept each other awake for as long as both were awake, which was forever, since neither could
 go first. One page that opens many links pinned all of them.
 
-Fix (`Hibernator.isSigningIn`): a pair counts as signing in only when the popup was opened in the
-last **10 minutes** (`Tab.openedAsPopupAt`, set in `openPopup`) **and** the popup page still has a
-`window.opener` (asked in Sail's own script world). A target=_blank link gives the new page no
+Fix (`Hibernator.isSigningIn`): a pair counts as signing in only when the popup was opened, or
+last clicked or typed in, in the last **10 minutes** (`Tab.openedAsPopupAt`, set in `openPopup`;
+`SailWebView.lastUserInput`) **and** the popup page still has a `window.opener` (asked in Sail's
+own script world, with a 1 s limit: a popup page that doesn't answer, say with an alert open,
+counts as signing in, and can't hold up the Memory window's buttons). A target=_blank link gives the new page no
 `window.opener` (WebKit treats it as noopener), and a real sign-in popup closes itself within a
 minute or two. `opener` itself is unchanged: closing a tab still goes back to the page it came
 from, and downloads still count clicks in the opener.
 
 Self-test (in `SAIL_MEMORY_TEST`, local pages): a target=_blank link and a `window.open` popup from
 the same page both record it as `opener`; the link's page has no `window.opener` and may sleep;
-the fresh popup and its page stay awake as signing in; with the popup 11 minutes old both may
-sleep; then all three go to sleep.
+the fresh popup and its page stay awake as signing in; an 11-minute-old popup clicked a minute
+ago still counts; with no recent click both may sleep; a popup page busy in a script counts as
+signing in, decided in 1.0 s; then all three go to sleep. The old full-suite check that faked a
+popup by setting `opener` by hand is removed (it can't pass the new rule and the real path is
+tested here). Run 2026-11-20 with `open -g`: all 7 sign-in checks passed (the Memory window's two
+window checks failed in that run only because the background launch came up without a browser
+window; they passed in the run before).
+
+Adversarial review (one subagent) found nothing serious in the rule; its points taken: the stale
+full-suite check, the 1 s limit, and counting recent input in the popup. Left as is: popups that
+cut their own opener (`noopener`, `window.opener = null`, COOP) get no protection, but those can't
+report back through the opener anyway; script-opened tabs that keep `window.opener` (some
+"open in new tab" buttons) stay awake for at most 10 minutes.

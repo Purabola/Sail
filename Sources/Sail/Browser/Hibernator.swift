@@ -121,18 +121,43 @@ final class Hibernator {
     /// tab and the page it came from kept each other awake for good: "signing in" was the
     /// reason more than 90% of tabs refused to sleep (PLAN.md section 63). Such a link gives the
     /// new page no `window.opener` (target=_blank implies noopener), and a real sign-in popup
-    /// closes itself within minutes, so both are required now.
+    /// closes itself within minutes, so both are required now. "Recent" is 10 minutes from
+    /// when it opened or from your last click or key press in it (a slow 2FA step).
     func isSigningIn(_ tab: Tab) async -> Bool {
         let popups = browser.allTabs.filter { $0.isAwake && $0.opener === tab } + [tab].filter { $0.opener?.isAwake == true }
-        for popup in popups where popup.openedAsPopupAt.map({ Date.now.timeIntervalSince($0) < Self.signInWindow }) ?? false {
+        let recent = { (date: Date?) in date.map { Date.now.timeIntervalSince($0) < Self.signInWindow } ?? false }
+        for popup in popups where popup.openedAsPopupAt != nil
+            && (recent(popup.openedAsPopupAt) || recent((popup.webView as? SailWebView)?.lastUserInput)) {
             guard let webView = popup.webView else { continue }
-            let linked = try? await webView.callAsyncJavaScript("return window.opener != null", contentWorld: .defaultClient)
-            if (linked as? Bool) == true { return true }
+            // A popup whose page doesn't answer within a second (an alert open, a busy script)
+            // counts as signing in: keeping it awake is the safe side, and one stuck page mustn't
+            // hold up the Memory window's buttons.
+            if await Self.hasOpener(webView) != false { return true }
         }
         return false
     }
 
     static let signInWindow: TimeInterval = 10 * 60
+
+    /// Whether the page still has `window.opener`, or nil when it didn't answer in time.
+    private static func hasOpener(_ webView: WKWebView) async -> Bool? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool?, Never>) in
+            var answered = false
+            let answer = { (value: Bool?) in
+                guard !answered else { return }
+                answered = true
+                continuation.resume(returning: value)
+            }
+            Task { @MainActor in
+                let linked = try? await webView.callAsyncJavaScript("return window.opener != null", contentWorld: .defaultClient)
+                answer((linked as? Bool) ?? false)  // a failed call (page gone, navigating): no link
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                answer(nil)
+            }
+        }
+    }
 
     /// Notes the fields and editable areas you type into (only real typing: a page filling in
     /// fields itself doesn't count). Runs in Sail's own script world, invisible to the page.
