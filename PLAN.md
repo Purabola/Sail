@@ -1769,9 +1769,13 @@ nothing behind ("Couldn't copy <name>"). Folders older than a day are deleted wh
 each new clipboard download. A test store uses its own `Clipboard` folder.
 
 ⌥-click (`TabDelegate.wantsClipboardDownload`: exactly ⌥, a link, not the middle button; http(s),
-blob:, data:) is answered with a download, so a PDF skips the in-tab viewer and a target=_blank link
-opens no tab. Only after a click or key press of yours in that page, and never for a resting site, so
-a page can't fill your clipboard by itself. The right-click item fetches a web link with
+blob:, data:), only after a click or key press of yours in that page and never for a resting site,
+so a page can't fill your clipboard by itself. An `<a download>` link is answered with a download at
+once. Any other link loads as usual and is decided with its response (`isClipboardFile`): a file
+(anything but HTML, or any attachment, with a 2xx status and a body) goes to the clipboard before the
+PDF viewer or a normal download could take it; **a web page or an error just opens, and nothing is
+copied** (the owner's choice, 2026-11-25: "Do nothing instead"). On a target=_blank link the request
+moves to the new tab, where the response arrives; that tab closes again if it was only a file. The right-click item fetches a web link with
 `startDownload` (the page's cookies); a blob: or data: link lives only inside the page, so it runs
 WebKit's own Download Linked File after asking (`Tab.sendNextDownloadToClipboard`) for the next
 download to go to the clipboard (valid 10 s, used by one download).
@@ -1780,12 +1784,15 @@ Self-test `SAIL_CLIPBOARD_DOWNLOAD_TEST` (Dev/ClipboardDownloadProbes.swift; a l
 folders, a private pasteboard, never ~/Downloads or your clipboard): PDF, PNG and zip contents on the
 pasteboard; 404 and empty files copy nothing; a cancel half-way leaves nothing; the running-row switch;
 a finished file moved and renamed by a stand-in sorter is found by its bookmark (also from a saved
-record) and taken; a deleted one isn't; the ⌥-click truth table; ⌥-click on a PDF and a target=_blank
-link through the navigation policy (a stand-in navigation action: WebKit gives a script's fake click
-no modifier keys, and a real click doesn't reach a page whose window isn't in front); no clipboard
-without your click; the context-menu route; a new file that took a deleted download's name isn't
+record) and taken; a deleted one isn't; the ⌥-click truth table; ⌥-click on a PDF link and an
+`<a download>` link through the navigation and response policies (stand-in navigation actions and
+responses: WebKit gives a script's fake click no modifier keys, and a real click doesn't reach a
+page whose window isn't in front; the stand-in responses are never freed, as WebKit's dealloc
+crashes on them); ⌥-click on a web page or an error copies nothing, an HTML attachment is copied; a
+target=_blank link hands its request to the new tab; no clipboard without your click; the context-menu route; a new file that took a deleted download's name isn't
 taken; a locked file that can't be moved stays a finished download, in place; the one-day sweep.
-Run 2026-11-25 with `open -g`: all 14 passed, ~/Downloads untouched. `SAIL_DOWNLOAD_POLICY_TEST` gave the same 3 window-dependent failures
+Run 2026-11-25 with `open -g`: all 14 passed, ~/Downloads untouched; after the web-page change
+(branch `clipboard-html`), all 16 passed. `SAIL_DOWNLOAD_POLICY_TEST` gave the same 3 window-dependent failures
 on this branch as on main's build (no window in a background launch), the rest passed. Not tested by
 a self-test: the menu item itself, a real ⌥-click, WebKit's item for blob: links (SHAKEDOWN).
 

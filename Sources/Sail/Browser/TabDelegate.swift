@@ -25,8 +25,12 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     var mainFrameFilename: String?
     /// A download began; true when it goes to the clipboard (PLAN.md 64).
     var didStartDownload: ((WKDownload, Bool) -> Void)?
-    /// A ⌥-click asked for the download it becomes to go to the clipboard.
+    /// A ⌥-click on an <a download> link asked for the download it becomes to go to the clipboard.
     var clipboardLinkDownloadAt: Date?
+    /// A ⌥-click on any other link: its response goes to the clipboard if it's a file, not a web page.
+    var clipboardLinkResponseAt: Date?
+    /// That response is being downloaded to the clipboard.
+    private var clipboardNextResponse = false
     /// The right-click item asked for WebKit's next context-menu download to go to the clipboard.
     var clipboardMenuDownloadAt: Date?
 
@@ -71,8 +75,15 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                let browser, let tab, browser.linkPeek !== tab {
                 return browser.openPeekPopup(navigationAction.request.url, from: tab, configuration: configuration)
             }
-            return browser?.openPopup(navigationAction.request.url, from: tab, configuration: configuration,
-                                      inBackground: flags.contains(.command) && !flags.contains(.shift))
+            let popup = browser?.openPopup(navigationAction.request.url, from: tab, configuration: configuration,
+                                           inBackground: flags.contains(.command) && !flags.contains(.shift))
+            // A ⌥-click on a target=_blank link: its response arrives in the new tab, which closes
+            // again if it was only a file for the clipboard (PLAN.md 64).
+            if let asked = clipboardLinkResponseAt, let delegate = popup?.navigationDelegate as? TabDelegate {
+                delegate.clipboardLinkResponseAt = asked
+                clipboardLinkResponseAt = nil
+            }
+            return popup
         }
     }
 
@@ -90,13 +101,19 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         // ⌥-click a link: its file goes to the clipboard, not Downloads (PLAN.md 64). Only for a
         // click of yours (a page can't fake one to fill the clipboard), and never a resting site.
+        // An <a download> link is a download already; any other link loads as usual, and its
+        // response is a download to the clipboard only if it's a file (decided with the response),
+        // so a ⌥-click on a link to a web page just opens it.
         if Self.wantsClipboardDownload(flags: navigationAction.modifierFlags, type: navigationAction.navigationType,
                                        button: navigationAction.buttonNumber, url: navigationAction.request.url),
            MainActor.assumeIsolated({ userActedRecently(in: webView) && browser?.isBlocking(navigationAction.request.url) != true }) {
-            navigationLog.log("download to clipboard \(logged(navigationAction.request.url), privacy: .public)")
-            clipboardLinkDownloadAt = .now
-            decisionHandler(.download)
-            return
+            if navigationAction.shouldPerformDownload {
+                navigationLog.log("download to clipboard \(logged(navigationAction.request.url), privacy: .public)")
+                clipboardLinkDownloadAt = .now
+                decisionHandler(.download)
+                return
+            }
+            clipboardLinkResponseAt = .now
         }
         if navigationAction.shouldPerformDownload {
             // <a download>: only from a page you've been using (not one that saves files by itself).
@@ -180,6 +197,13 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
         return ["http", "https", "blob", "data"].contains(scheme)
     }
 
+    /// What a ⌥-click's response must be to go to the clipboard: a real file (a success with a body)
+    /// that isn't a web page, or one the server sends as an attachment.
+    nonisolated static func isClipboardFile(mime: String, disposition: String, status: Int, length: Int64) -> Bool {
+        guard (200..<300).contains(status), status != 204, length != 0 else { return false }
+        return disposition.hasPrefix("attachment") || !(mime.contains("html"))
+    }
+
     /// Whether the download just starting goes to the clipboard: asked for in the last 10 seconds,
     /// on the same route (a link answered with a download, or WebKit's context menu), so a download
     /// the page starts by itself never does. Used up by that download.
@@ -245,6 +269,18 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 .value(forHTTPHeaderField: "Content-Disposition"))
         }
         let isPage = mime.isEmpty || mime.hasPrefix("text/") || mime.contains("html") || mime.contains("xml")
+        // The response to a ⌥-click (PLAN.md 64): a file (anything but a web page, or an attachment)
+        // goes to the clipboard, before the PDF viewer or a download could take it; a web page or an
+        // error opens as usual.
+        if navigationResponse.isForMainFrame, Self.take(&clipboardLinkResponseAt),
+           Self.isClipboardFile(mime: mime, disposition: disposition,
+                                status: (navigationResponse.response as? HTTPURLResponse)?.statusCode ?? 200,
+                                length: navigationResponse.response.expectedContentLength) {
+            navigationLog.log("download to clipboard \(logged(navigationResponse.response.url), privacy: .public) \(mime, privacy: .public)")
+            clipboardNextResponse = true
+            decisionHandler(.download)
+            return
+        }
         // The PDF a frame asked for to print (after redirects, so the request is remembered).
         if !navigationResponse.isForMainFrame, mime == "application/pdf", let url = navigationResponse.response.url,
            Self.isPrintSource(url), let asked = printRequestedAt, Date.now.timeIntervalSince(asked) < 20 {
@@ -385,6 +421,12 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        if clipboardNextResponse {
+            clipboardNextResponse = false
+            didStartDownload?(download, true)
+            closeIfOnlyADownload(webView)
+            return
+        }
         if viewNextDownload {
             viewNextDownload = false
             MainActor.assumeIsolated {

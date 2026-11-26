@@ -178,11 +178,12 @@ extension Browser {
               && !wants(.option, .linkActivated, 0, URL(string: "mailto:a@b.c")),
               "download to clipboard: only a plain ⌥-click on a link counts (not ⌥⌘, ⌥⇧, ⇧, ⌘, middle click, forms or mailto:)")
 
-        // 9. A ⌥-click in a page: the link is answered with a download (so a PDF skips the in-tab
-        // viewer, and a target=_blank link opens no tab), which goes to the clipboard; only after a
-        // click of yours. (WebKit gives a script's fake click no modifier keys, and a real click
-        // doesn't reach a page in a window that isn't in front, so the navigation is handed over as
-        // WebKit would. A real ⌥-click is a SHAKEDOWN check.)
+        // 9. A ⌥-click in a page: the link loads as usual, and its response goes to the clipboard if
+        // it's a file (a PDF skips the in-tab viewer); a web page just opens. An <a download> link is
+        // a download at once. Only after a click of yours. (WebKit gives a script's fake click no
+        // modifier keys, and a real click doesn't reach a page in a window that isn't in front, so
+        // the navigation and its response are handed over as WebKit would. A real ⌥-click is a
+        // SHAKEDOWN check.)
         downloads.pasteboard = pasteboard
         let realBefore = Set(files(downloads.folder))
         guard let webView = tab.webView else { check(false, "download to clipboard: the test tab has a page"); return }
@@ -193,10 +194,17 @@ extension Browser {
                 delegate.webView(webView, decidePolicyFor: action) { done.resume(returning: $0) }
             }
         }
-        func downloadAs(_ action: WKNavigationAction, _ url: String) async -> Downloads.Item? {
+        func policy(_ response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            await withCheckedContinuation { (done: CheckedContinuation<WKNavigationResponsePolicy, Never>) in
+                delegate.webView(webView, decidePolicyFor: response) { done.resume(returning: $0) }
+            }
+        }
+        /// The download WebKit then makes, handed to the delegate as it would be.
+        func downloadAs(_ url: String, action: WKNavigationAction? = nil, response: WKNavigationResponse? = nil) async -> Downloads.Item? {
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
                 webView.startDownload(using: URLRequest(url: URL(string: url)!)) { download in
-                    delegate.webView(webView, navigationAction: action, didBecome: download)
+                    if let action { delegate.webView(webView, navigationAction: action, didBecome: download) }
+                    if let response { delegate.webView(webView, navigationResponse: response, didBecome: download) }
                     done.resume()
                 }
             }
@@ -204,23 +212,54 @@ extension Browser {
             await finish(item)
             return item
         }
-        let pdfLink = TestNavigationAction(url: "\(base)/report.pdf", flags: .option)
-        let blankLink = TestNavigationAction(url: "\(base)/report.pdf?blank", flags: .option)
+        let pdfURL = "\(base)/report.pdf"
+        let pdfLink = TestNavigationAction(url: pdfURL, flags: .option)
+        let pdfResponse = TestNavigationResponse(url: pdfURL, mime: "application/pdf")
         let tabsBefore = allTabs.count
-        let pdfPolicy = await policy(pdfLink, userActed: true)
-        let clicked = pdfPolicy == .download ? await downloadAs(pdfLink, "\(base)/report.pdf") : nil
+        let pdfAction = await policy(pdfLink, userActed: true)
+        let pdfAnswer = await policy(pdfResponse)
+        let clicked = pdfAnswer == .download ? await downloadAs(pdfURL, response: pdfResponse) : nil
         let clickedFile = pasted()?.lastPathComponent
-        let blankPolicy = await policy(blankLink, userActed: true)
-        let blank = blankPolicy == .download ? await downloadAs(blankLink, "\(base)/report.pdf?blank") : nil
-        check(clicked?.toClipboard == true && clicked?.state == .finished && clickedFile == "report.pdf"
-              && blank?.toClipboard == true && pasted()?.lastPathComponent == "report.pdf" && allTabs.count == tabsBefore
+        let named = TestNavigationAction(url: "\(base)/notes", flags: .option, download: true)
+        let namedAction = await policy(named, userActed: true)
+        let namedItem = namedAction == .download ? await downloadAs("\(base)/notes", action: named) : nil
+        check(pdfAction == .allow && pdfAnswer == .download && clicked?.toClipboard == true && clicked?.state == .finished
+              && clickedFile == "report.pdf" && namedAction == .download && namedItem?.toClipboard == true
+              && pasted()?.lastPathComponent == "Notes.zip" && allTabs.count == tabsBefore
               && Set(files(downloads.folder)) == realBefore && !downloads.isShowingList,
-              "download to clipboard: a ⌥-click on a PDF link (and a target=_blank one) is a download to the clipboard; no viewer, no tab, nothing in Downloads (got policies \(pdfPolicy.rawValue)/\(blankPolicy.rawValue), \(clickedFile ?? "-"), tabs \(tabsBefore)→\(allTabs.count), files \(Set(files(downloads.folder)).subtracting(realBefore)))")
+              "download to clipboard: a ⌥-click on a PDF link copies it (no viewer), and on an <a download> link; nothing in Downloads (got \(pdfAction.rawValue)/\(pdfAnswer.rawValue), \(clickedFile ?? "-"), download link \(namedAction.rawValue), files \(Set(files(downloads.folder)).subtracting(realBefore)))")
+
+        // A ⌥-click on a link to a web page (or an error) just opens it: nothing copied. An
+        // attachment typed as HTML is a file, so it's copied.
+        let changePage = pasteboard.changeCount
+        _ = await policy(TestNavigationAction(url: "\(base)/page", flags: .option), userActed: true)
+        let pageAnswer = await policy(TestNavigationResponse(url: "\(base)/page", mime: "text/html"))
+        _ = await policy(TestNavigationAction(url: "\(base)/missing", flags: .option), userActed: true)
+        let errorAnswer = await policy(TestNavigationResponse(url: "\(base)/missing", mime: "application/pdf", status: 404))
+        _ = await policy(TestNavigationAction(url: "\(base)/export", flags: .option), userActed: true)
+        let attachmentAnswer = await policy(TestNavigationResponse(url: "\(base)/export", mime: "text/html",
+                                                                   disposition: "attachment; filename=\"export.html\""))
+        _ = await policy(TestNavigationResponse(url: "\(base)/export", mime: "text/html"))  // the request was used up
+        check(pageAnswer == .allow && errorAnswer != .download && attachmentAnswer == .download
+              && pasteboard.changeCount == changePage && delegate.clipboardLinkResponseAt == nil,
+              "download to clipboard: a ⌥-click on a web page link just opens the page (and an error isn't copied); an attachment is (got page \(pageAnswer.rawValue), error \(errorAnswer.rawValue), attachment \(attachmentAnswer.rawValue))")
+        _ = await downloadAs("\(base)/notes", response: TestNavigationResponse(url: "\(base)/notes", mime: "application/zip"))  // its download
+
+        // A target=_blank link: the ⌥-click's request moves to the new tab, where its response arrives.
+        _ = await policy(TestNavigationAction(url: pdfURL, flags: .option), userActed: true)
+        let popup = delegate.webView(webView, createWebViewWith: webView.configuration.copy() as! WKWebViewConfiguration,
+                                     for: TestNavigationAction(url: pdfURL, flags: .option), windowFeatures: WKWindowFeatures())
+        let moved = (popup?.navigationDelegate as? TabDelegate)?.clipboardLinkResponseAt != nil && delegate.clipboardLinkResponseAt == nil
+        if let popupTab = allTabs.first(where: { $0.webView === popup }) { close(popupTab, discard: true) }
+        check(moved, "download to clipboard: a ⌥-click on a target=_blank link hands its request to the new tab")
+
         let faked = await policy(pdfLink, userActed: false)
-        let plain = await policy(TestNavigationAction(url: "\(base)/report.pdf", flags: []), userActed: true)
-        let flagLeft = delegate.clipboardLinkDownloadAt
-        check(faked != .download && plain != .download && flagLeft == nil,
-              "download to clipboard: without a click of yours a ⌥-click does nothing special (a page can't fill the clipboard), nor does a plain click (got \(faked.rawValue)/\(plain.rawValue))")
+        let fakedAnswer = await policy(pdfResponse)
+        let plain = await policy(TestNavigationAction(url: pdfURL, flags: []), userActed: true)
+        let plainAnswer = await policy(pdfResponse)
+        check(faked != .download && fakedAnswer != .download && plain != .download && plainAnswer != .download
+              && delegate.clipboardLinkResponseAt == nil && delegate.clipboardLinkDownloadAt == nil,
+              "download to clipboard: without a click of yours a ⌥-click does nothing special (a page can't fill the clipboard), nor does a plain click (got \(faked.rawValue)/\(fakedAnswer.rawValue), \(plain.rawValue)/\(plainAnswer.rawValue))")
 
         // 10. The right-click item's route for blob:/data: links: WebKit's own download, sent to the
         // clipboard because it was asked for; the next one isn't.
@@ -258,9 +297,11 @@ extension Browser {
 final class TestNavigationAction: WKNavigationAction {
     private let testRequest: URLRequest
     private let flags: NSEvent.ModifierFlags
-    init(url: String, flags: NSEvent.ModifierFlags) {
+    private let download: Bool
+    init(url: String, flags: NSEvent.ModifierFlags, download: Bool = false) {
         testRequest = URLRequest(url: URL(string: url)!)
         self.flags = flags
+        self.download = download
         super.init()
     }
     override var request: URLRequest { testRequest }
@@ -268,7 +309,24 @@ final class TestNavigationAction: WKNavigationAction {
     override var modifierFlags: NSEvent.ModifierFlags { flags }
     override var buttonNumber: Int { 0 }
     override var targetFrame: WKFrameInfo? { nil }  // as for a target=_blank link
-    override var shouldPerformDownload: Bool { false }
+    override var shouldPerformDownload: Bool { download }
+}
+
+/// A main-frame response as WebKit reports it. Never freed: WebKit's own dealloc expects the
+/// internal object a real one has, and crashes without it.
+final class TestNavigationResponse: WKNavigationResponse {
+    @MainActor private static var kept: [TestNavigationResponse] = []
+    private let testResponse: URLResponse
+    init(url: String, mime: String, status: Int = 200, disposition: String? = nil) {
+        var headers = ["Content-Type": mime, "Content-Length": "4000"]
+        if let disposition { headers["Content-Disposition"] = disposition }
+        testResponse = HTTPURLResponse(url: URL(string: url)!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        super.init()
+        MainActor.assumeIsolated { Self.kept.append(self) }
+    }
+    override var response: URLResponse { testResponse }
+    override var isForMainFrame: Bool { true }
+    override var canShowMIMEType: Bool { true }
 }
 
 /// The test's page and files. Runs on the main queue.
