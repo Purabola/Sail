@@ -23,7 +23,12 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     var mainFrameMIME: String?
     /// The file name the main frame's server gave (Content-Disposition), for naming the tab.
     var mainFrameFilename: String?
-    var didStartDownload: ((WKDownload) -> Void)?
+    /// A download began; true when it goes to the clipboard (PLAN.md 64).
+    var didStartDownload: ((WKDownload, Bool) -> Void)?
+    /// A ⌥-click asked for the download it becomes to go to the clipboard.
+    var clipboardLinkDownloadAt: Date?
+    /// The right-click item asked for WebKit's next context-menu download to go to the clipboard.
+    var clipboardMenuDownloadAt: Date?
 
     /// You pressed Print in Google Docs/Slides, or a frame asked for a PDF "not as an attachment"
     /// (what Slides does for Chrome). The PDF a hidden frame then loads is printed, not downloaded.
@@ -83,6 +88,16 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        // ⌥-click a link: its file goes to the clipboard, not Downloads (PLAN.md 64). Only for a
+        // click of yours (a page can't fake one to fill the clipboard), and never a resting site.
+        if Self.wantsClipboardDownload(flags: navigationAction.modifierFlags, type: navigationAction.navigationType,
+                                       button: navigationAction.buttonNumber, url: navigationAction.request.url),
+           MainActor.assumeIsolated({ userActedRecently(in: webView) && browser?.isBlocking(navigationAction.request.url) != true }) {
+            navigationLog.log("download to clipboard \(logged(navigationAction.request.url), privacy: .public)")
+            clipboardLinkDownloadAt = .now
+            decisionHandler(.download)
+            return
+        }
         if navigationAction.shouldPerformDownload {
             // <a download>: only from a page you've been using (not one that saves files by itself).
             let intended = MainActor.assumeIsolated { userActedRecently(in: webView) }
@@ -154,6 +169,23 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             navigationLog.log("frame load \(navigationAction.request.httpMethod ?? "GET", privacy: .public) \(logged(navigationAction.request.url), privacy: .public) in \(logged(webView.url), privacy: .public)")
         }
         decisionHandler(.allow)
+    }
+
+    /// A plain ⌥-click (no other modifier, not the middle button) on a link to a web, blob: or data: address.
+    nonisolated static func wantsClipboardDownload(flags: NSEvent.ModifierFlags, type: WKNavigationType,
+                                                   button: Int, url: URL?) -> Bool {
+        guard type == .linkActivated, button != 4,
+              flags.intersection([.shift, .command, .option, .control]) == .option,
+              let scheme = url?.scheme?.lowercased() else { return false }
+        return ["http", "https", "blob", "data"].contains(scheme)
+    }
+
+    /// Whether the download just starting goes to the clipboard: asked for in the last 10 seconds,
+    /// on the same route (a link answered with a download, or WebKit's context menu), so a download
+    /// the page starts by itself never does. Used up by that download.
+    private static func take(_ request: inout Date?) -> Bool {
+        defer { request = nil }
+        return request.map { Date.now.timeIntervalSince($0) < 10 } ?? false
     }
 
     private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file",
@@ -348,7 +380,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        didStartDownload?(download)
+        didStartDownload?(download, Self.take(&clipboardLinkDownloadAt))
         closeIfOnlyADownload(webView)
     }
 
@@ -369,7 +401,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             }
             return
         }
-        didStartDownload?(download)
+        didStartDownload?(download, false)
         closeIfOnlyADownload(webView)
     }
 
@@ -389,7 +421,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     @objc(_webView:contextMenuDidCreateDownload:)
     func webView(_ webView: WKWebView, contextMenuDidCreateDownload download: AnyObject) {
         guard let download = download as? WKDownload else { return }
-        didStartDownload?(download)
+        didStartDownload?(download, Self.take(&clipboardMenuDownloadAt))
     }
 
     /// Says why a local file didn't open; a tab a link opened just for it closes again.

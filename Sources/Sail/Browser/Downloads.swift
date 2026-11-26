@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import WebKit
 import Observation
 
@@ -7,6 +9,8 @@ import Observation
 /// half-written (and the download sorter leaves it alone); it gets its real name once complete.
 /// A failed or cancelled download's partial file is deleted.
 /// The last 50 are remembered across launches in `downloads.json` (names and places only).
+/// A download can go to the clipboard instead (PLAN.md 64): it's written to Sail's own temporary
+/// folder, never ~/Downloads, and put on the clipboard as a file once complete.
 @MainActor @Observable
 final class Downloads: NSObject, WKDownloadDelegate {
     @MainActor @Observable
@@ -18,6 +22,13 @@ final class Downloads: NSObject, WKDownloadDelegate {
         var progress: Double = 0
         var state: State = .running
         var date: Date
+        /// Goes (or went) to the clipboard instead of staying in Downloads.
+        var toClipboard = false
+        /// Follows the finished file when it's moved (the download sorter files it within seconds),
+        /// so it can still be put on the clipboard.
+        @ObservationIgnored var bookmark: Data?
+        /// The file's number on its disk, so the bookmark only ever finds this very file.
+        @ObservationIgnored var fileID: UInt64?
         @ObservationIgnored var download: WKDownload?
         @ObservationIgnored var observation: NSKeyValueObservation?
 
@@ -34,12 +45,24 @@ final class Downloads: NSObject, WKDownloadDelegate {
             filename = record.filename
             destination = record.destination
             date = record.date
+            toClipboard = record.clipboard ?? false
+            bookmark = record.bookmark
+            fileID = record.fileID
             let state: State = record.state == .running ? .failed : record.state  // interrupted by quitting
             self.state = state
             progress = state == .finished ? 1 : 0
         }
 
-        var record: Record { Record(id: id, filename: filename, destination: destination, state: state, date: date) }
+        var record: Record {
+            Record(id: id, filename: filename, destination: destination, state: state, date: date,
+                   clipboard: toClipboard ? true : nil, bookmark: bookmark, fileID: fileID)
+        }
+
+        /// Keeps a bookmark and the file's number, to find it again after it's moved (PLAN.md 64).
+        func remember(_ file: URL) {
+            bookmark = try? file.bookmarkData()
+            fileID = Downloads.fileNumber(file)
+        }
 
         /// Finished, but the file has since been moved or deleted.
         var isMissing: Bool {
@@ -53,19 +76,33 @@ final class Downloads: NSObject, WKDownloadDelegate {
         var destination: URL?
         var state: Item.State
         var date: Date
+        var clipboard: Bool?
+        var bookmark: Data?
+        var fileID: UInt64?
     }
 
     private(set) var items: [Item] = []
     @ObservationIgnored private let file: URL?
     /// ~/Downloads (the self-test uses a temporary folder).
     @ObservationIgnored let folder: URL
+    /// Where clipboard downloads live, one subfolder each (so each keeps its real name).
+    @ObservationIgnored let clipboardFolder: URL
+    /// The general clipboard (the self-test uses a private one).
+    @ObservationIgnored var pasteboard: NSPasteboard = .general
+    /// Says a clipboard download is done: its name, and whether it's on the clipboard (a toast).
+    @ObservationIgnored var onCopied: ((String, Bool) -> Void)?
 
     static let partialExtension = "crdownload"
+    /// Images and PDFs up to this size also go on the clipboard as themselves, not only as a file.
+    static let clipboardDataLimit = 25_000_000
 
-    init(file: URL? = nil, folder: URL? = nil) {
+    init(file: URL? = nil, folder: URL? = nil, clipboardFolder: URL? = nil) {
         self.file = file
         self.folder = folder ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        self.clipboardFolder = clipboardFolder
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("Sail Clipboard", isDirectory: true)
         super.init()
+        sweepClipboardFolder()
         if let file, let data = try? Data(contentsOf: file),
            let records = try? JSONDecoder().decode([Record].self, from: data) {
             // Ones still running when Sail quit are failed: their partial files go.
@@ -88,16 +125,17 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     var activeCount: Int { items.filter { $0.state == .running }.count }
 
-    func track(_ download: WKDownload) {
+    func track(_ download: WKDownload, toClipboard: Bool = false) {
         download.delegate = self
         let item = Item(filename: "Download")
+        item.toClipboard = toClipboard
         item.download = download
         item.observation = download.progress.observe(\.fractionCompleted) { [weak item] progress, _ in
             let value = progress.fractionCompleted
             Task { @MainActor in item?.progress = value }
         }
         items.insert(item, at: 0)
-        isShowingList = true
+        if toClipboard { sweepClipboardFolder() } else { isShowingList = true }  // the toast says it's done
         save()
     }
 
@@ -116,6 +154,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
         Self.noteWhereFrom(final, urls)
         let item = Item(filename: final.lastPathComponent)
         item.destination = final
+        item.remember(final)
         item.state = .finished
         item.progress = 1
         items.insert(item, at: 0)
@@ -136,7 +175,14 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     func cancel(_ item: Item) {
         let partial = item.destination
-        item.download?.cancel { _ in Task { @MainActor in Self.removePartial(partial) } }
+        let clipboardFile = item.toClipboard ? partial.flatMap(clipboardSubfolder(of:)) : nil
+        item.download?.cancel { _ in
+            Task { @MainActor in
+                Self.removePartial(partial)
+                if let clipboardFile { try? FileManager.default.removeItem(at: clipboardFile) }
+            }
+        }
+        item.download = nil
         item.state = .failed
         item.observation = nil
         save()
@@ -155,6 +201,23 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
+        // One cancelled before it began writing: nowhere.
+        guard let found = item(for: download) else { return nil }
+        if found.toClipboard {
+            let item = found
+            // An error page or an empty file is nothing to paste.
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+            guard (200..<300).contains(status), status != 204, response.expectedContentLength != 0 else {
+                item.filename = Self.fitting(suggestedFilename)
+                fail(item)
+                return nil
+            }
+            let destination = newClipboardSubfolder().appendingPathComponent(Self.fitting(suggestedFilename))
+            item.filename = destination.lastPathComponent
+            item.destination = destination
+            save()
+            return destination
+        }
         let destination = uniqueURL(in: folder, for: Self.fitting(suggestedFilename))
         let partial = destination.appendingPathExtension(Self.partialExtension)
         if let item = item(for: download) {
@@ -167,6 +230,15 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     func downloadDidFinish(_ download: WKDownload) {
         guard let item = item(for: download) else { return }
+        if item.toClipboard {
+            if let destination = item.destination {
+                Self.noteWhereFrom(destination, [download.originalRequest?.url, download.webView?.url])
+            }
+            item.download = nil
+            item.observation = nil
+            finishOnClipboard(item, from: item.destination)
+            return
+        }
         if let partial = item.destination, partial.pathExtension == Self.partialExtension {
             // Its real name (or "name 2.ext" if that was taken meanwhile).
             let final = uniqueURL(in: partial.deletingLastPathComponent(), for: item.filename, skipping: item)
@@ -178,6 +250,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
         if let destination = item.destination {
             Self.noteWhereFrom(destination, [download.originalRequest?.url, download.webView?.url])
         }
+        if let destination = item.destination { item.remember(destination) }
         item.state = .finished
         item.progress = 1
         item.observation = nil
@@ -187,9 +260,173 @@ final class Downloads: NSObject, WKDownloadDelegate {
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         guard let item = item(for: download) else { return }
         Self.removePartial(item.destination)
+        if item.toClipboard {
+            fail(item)
+            return
+        }
         item.state = .failed
         item.observation = nil
         save()
+    }
+
+    // MARK: The clipboard (PLAN.md 64)
+
+    /// The Downloads list's clipboard button. A running download goes to the clipboard when it's
+    /// complete (its partial file leaves ~/Downloads then); a finished one is taken from wherever it
+    /// is now, even if the download sorter has filed it since.
+    func moveToClipboard(_ item: Item) {
+        guard !item.toClipboard || item.state == .finished else { return }
+        switch item.state {
+        case .running:
+            item.toClipboard = true
+            save()
+        case .finished:
+            guard let file = currentFile(of: item) else {
+                onCopied?(item.filename, false)
+                return
+            }
+            if file.path.hasPrefix(clipboardFolder.path + "/") {  // already there: copy it again
+                if Self.put(file, on: pasteboard) { onCopied?(file.lastPathComponent, true) }
+                return
+            }
+            // If it can't be moved, the download stays as it was (it's still a good file).
+            guard let moved = moveIntoClipboardFolder(file, name: file.lastPathComponent) else {
+                onCopied?(item.filename, false)
+                return
+            }
+            item.toClipboard = true
+            finishOnClipboard(item, from: moved)
+        case .failed:
+            break
+        }
+    }
+
+    /// Where a finished download's file is now, found by its bookmark (it follows moves) and only if
+    /// it's the very same file (another download may since have taken its name), not in the Trash
+    /// (that's deleting it), and a file, not a folder. Downloads from before bookmarks: not found.
+    func currentFile(of item: Item) -> URL? {
+        let manager = FileManager.default
+        if let destination = item.destination, clipboardSubfolder(of: destination) != nil {
+            return manager.fileExists(atPath: destination.path) ? destination : nil
+        }
+        var stale = false
+        guard let bookmark = item.bookmark, let fileID = item.fileID,
+              let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              Self.fileNumber(url) == fileID else { return nil }
+        let path = url.resolvingSymlinksInPath().path
+        let trashes = manager.urls(for: .trashDirectory, in: .allDomainsMask).map { $0.resolvingSymlinksInPath().path }
+            + [manager.homeDirectoryForCurrentUser.appendingPathComponent(".Trash").resolvingSymlinksInPath().path]
+        if trashes.contains(where: { path.hasPrefix($0 + "/") }) || path.contains("/.Trashes/") { return nil }
+        return url
+    }
+
+    /// A file's number on its disk (it stays the same when the file is moved or renamed on that disk).
+    nonisolated static func fileNumber(_ file: URL) -> UInt64? {
+        ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.systemFileNumber] as? NSNumber)?.uint64Value
+    }
+
+    /// Moves a file into a new clipboard subfolder, or nil (and nothing left behind) if it can't.
+    private func moveIntoClipboardFolder(_ file: URL, name: String) -> URL? {
+        let target = newClipboardSubfolder().appendingPathComponent(name)
+        guard (try? FileManager.default.moveItem(at: file, to: target)) != nil else {
+            try? FileManager.default.removeItem(at: target.deletingLastPathComponent())
+            return nil
+        }
+        return target
+    }
+
+    /// Moves the finished file into its own clipboard subfolder (unless it's there already) under its
+    /// real name, and puts it on the clipboard.
+    private func finishOnClipboard(_ item: Item, from file: URL?) {
+        let size = file.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
+        guard let file, size > 0 else {
+            // Only ever a file Sail downloaded: its .crdownload, or its own clipboard folder (by fail).
+            if let file, file.pathExtension == Self.partialExtension { Self.removePartial(file) }
+            fail(item)
+            return
+        }
+        var final = file
+        if clipboardSubfolder(of: file) == nil {  // a running download's partial file in Downloads
+            guard let moved = moveIntoClipboardFolder(file, name: item.filename) else {
+                Self.removePartial(file)
+                fail(item)
+                return
+            }
+            final = moved
+        }
+        item.destination = final
+        item.filename = final.lastPathComponent
+        item.bookmark = nil
+        item.fileID = nil
+        item.state = .finished
+        item.progress = 1
+        save()
+        onCopied?(final.lastPathComponent, Self.put(final, on: pasteboard))
+    }
+
+    private func fail(_ item: Item) {
+        if let destination = item.destination, let subfolder = clipboardSubfolder(of: destination) {
+            try? FileManager.default.removeItem(at: subfolder)
+        }
+        item.download = nil
+        item.observation = nil
+        item.state = .failed
+        save()
+        onCopied?(item.filename, false)
+    }
+
+    /// The clipboard subfolder a file is in, or nil if it's somewhere else.
+    private func clipboardSubfolder(of file: URL) -> URL? {
+        let folder = file.deletingLastPathComponent()
+        return folder.deletingLastPathComponent().standardizedFileURL.path == clipboardFolder.standardizedFileURL.path
+            ? folder : nil
+    }
+
+    private func newClipboardSubfolder() -> URL {
+        let folder = clipboardFolder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// Clipboard downloads from earlier days are deleted (by then they've been pasted, or replaced).
+    func sweepClipboardFolder(olderThan age: TimeInterval = 86_400) {
+        let manager = FileManager.default
+        let cutoff = Date().addingTimeInterval(-age)
+        let running = Set(items.filter { $0.state == .running }.compactMap { $0.destination.flatMap(clipboardSubfolder(of:))?.lastPathComponent })
+        for old in (try? manager.contentsOfDirectory(at: clipboardFolder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        where !running.contains(old.lastPathComponent)
+            && ((try? old.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) < cutoff {
+            try? manager.removeItem(at: old)
+        }
+    }
+
+    /// Puts a file on the clipboard as Finder does (so it pastes as a file in Finder, Mail, Messages and
+    /// upload fields), plus, for an image or a PDF that isn't huge, the picture or PDF itself (so Notes,
+    /// Preview and Docs paste the content). Never as text: that would paste a path into text fields.
+    @discardableResult
+    static func put(_ file: URL, on pasteboard: NSPasteboard) -> Bool {
+        let item = NSPasteboardItem()
+        item.setString(file.absoluteString, forType: .fileURL)
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max
+        if size <= clipboardDataLimit, let type = UTType(filenameExtension: file.pathExtension),
+           type.conforms(to: .pdf) || type.conforms(to: .image), let data = try? Data(contentsOf: file) {
+            if type.conforms(to: .pdf) {
+                if data.starts(with: Data("%PDF".utf8)) { item.setData(data, forType: .pdf) }
+            } else if let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 {
+                item.setData(data, forType: NSPasteboard.PasteboardType(type.identifier))
+                // Apps that only read PNG or TIFF (the common pasteboard picture types) still get it,
+                // if it's small enough to convert at once (a TIFF is the picture uncompressed).
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+                let width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
+                let height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
+                if type != .png, type != .tiff, width > 0, height > 0, width * height <= 12_000_000, let tiff = NSImage(data: data)?.tiffRepresentation {
+                    item.setData(tiff, forType: .tiff)
+                }
+            }
+        }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([item])
     }
 
     /// Records where a download came from, as Safari does (Finder's Get Info shows it). Spotlight

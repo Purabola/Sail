@@ -157,8 +157,8 @@ final class Tab: NSObject, Identifiable {
             self.browser?.nameTabIfNeeded(self, webView: webView)
             if isMuted { setMuted(true) }  // a muted tab stays muted on its next page
         }
-        delegate.didStartDownload = { [weak browser] download in
-            browser?.downloads.track(download)
+        delegate.didStartDownload = { [weak browser] download, toClipboard in
+            browser?.downloads.track(download, toClipboard: toClipboard)
         }
     }
 
@@ -442,7 +442,8 @@ extension LoadError {
     }
 }
 
-/// Adds "Open Link in <Space>" to a link's right-click menu, for every other Space (any profile).
+/// Adds "Open Link in <Space>" to a link's right-click menu, for every other Space (any profile),
+/// and "Download to Clipboard" (PLAN.md 64).
 /// Also remembers when you last clicked or typed in the page: only then may it start a download.
 final class SailWebView: WKWebView {
     weak var tab: Tab?
@@ -471,6 +472,14 @@ final class SailWebView: WKWebView {
         guard let tab, let browser = tab.browser, let link = tab.hoveredLink.flatMap(URL.init(string:)),
               let index = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierOpenLinkInNewWindow" })
         else { return }
+        // Right after WebKit's own Download Linked File.
+        if let download = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierDownloadLinkedFile" }) {
+            let item = NSMenuItem(title: "Download to Clipboard", action: #selector(downloadLinkToClipboard(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = (link, menu.items[download])
+            item.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
+            menu.insertItem(item, at: download + 1)
+        }
         let others = browser.spaces.filter { space in !space.allTabs.contains { $0 === tab } }
         for (offset, space) in others.enumerated() {
             let item = NSMenuItem(title: "Open Link in \(space.name)", action: #selector(openLinkInSpace(_:)), keyEquivalent: "")
@@ -478,6 +487,20 @@ final class SailWebView: WKWebView {
             item.representedObject = (link, space.id)
             item.image = NSImage(systemSymbolName: space.icon, accessibilityDescription: nil)
             menu.insertItem(item, at: index + 1 + offset)
+        }
+    }
+
+    /// A web link is fetched with this page's cookies; a blob: or data: link exists only inside the
+    /// page, so WebKit's own Download Linked File fetches it, told to send it to the clipboard.
+    @objc private func downloadLinkToClipboard(_ item: NSMenuItem) {
+        guard let (link, webKitItem) = item.representedObject as? (URL, NSMenuItem), let tab else { return }
+        if ["http", "https"].contains(link.scheme?.lowercased() ?? "") {
+            startDownload(using: URLRequest(url: link)) { [weak tab] download in
+                tab?.browser?.downloads.track(download, toClipboard: true)
+            }
+        } else if let action = webKitItem.action {
+            tab.sendNextDownloadToClipboard()
+            NSApp.sendAction(action, to: webKitItem.target, from: webKitItem)
         }
     }
 
@@ -495,4 +518,10 @@ extension Tab {
 
     /// You pressed Print in Google Docs/Slides: the PDF it fetches next is printed (see TabDelegate).
     func printIntended() { delegate.notePrintIntent() }
+
+    /// WebKit's next context-menu download, in the next few seconds, goes to the clipboard (PLAN.md 64).
+    func sendNextDownloadToClipboard() { delegate.clipboardMenuDownloadAt = .now }
+
+    /// For the self-tests: the page's navigation and download callbacks.
+    var delegateForTesting: TabDelegate { delegate }
 }

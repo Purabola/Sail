@@ -122,11 +122,18 @@ private struct DownloadsList: View {
                             ProgressView(value: item.progress).controlSize(.small)
                         } else {
                             Text(item.isMissing ? "Moved or deleted"
+                                 : item.state == .finished && item.toClipboard ? "On the clipboard"
                                  : item.state == .finished ? item.date.formatted(.relative(presentation: .named)) : "Failed or cancelled")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
+                    // To the clipboard: when it's done, or now, from wherever it's been filed since (PLAN.md 64).
+                    if item.state != .failed && !item.toClipboard {
+                        RowButton(symbol: "doc.on.clipboard", help: "Move to Clipboard") { downloads.moveToClipboard(item) }
+                    } else if item.state == .finished && !item.isMissing {
+                        RowButton(symbol: "doc.on.clipboard", help: "Copy Again") { downloads.moveToClipboard(item) }
+                    }
                     if item.state == .running {
                         RowButton(symbol: "xmark", help: "Cancel") { downloads.cancel(item) }
                     } else if item.state == .finished && !item.isMissing {

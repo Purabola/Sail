@@ -1743,3 +1743,60 @@ full-suite check, the 1 s limit, and counting recent input in the popup. Left as
 cut their own opener (`noopener`, `window.opener = null`, COOP) get no protection, but those can't
 report back through the opener anyway; script-opened tabs that keep `window.opener` (some
 "open in new tab" buttons) stay awake for at most 10 minutes.
+
+## 64. Download to the clipboard
+
+**Status: built (2026-11-25), on branch `clipboard-downloads`.** For files needed only for a moment
+(a PDF to attach, an image to paste): the download goes to the clipboard and never to ~/Downloads,
+without a question on every download.
+
+Triggers (the owner's choices): right-click a link → **Download to Clipboard** (right after WebKit's
+Download Linked File); **⌥-click** a link; and the **clipboard button on a row of the Downloads list**,
+for downloads with no link (a script's button, a form, Google Docs › Download). On a running row it
+sends the download to the clipboard when complete (its .crdownload leaves ~/Downloads then; the download
+sorter ignores .crdownload files); on a finished row it takes the file out of wherever it is now, even
+after the sorter has filed it: each finished download keeps a file bookmark, saved in `downloads.json`,
+that follows it through moves on the same disk.
+
+How: an ordinary download (`Downloads.Item`) with `toClipboard`, so progress, cancel and names
+(Content-Disposition, `fitting`) are shared. It's written to `<temp>/Sail Clipboard/<id>/<name>` (its
+own folder, so it keeps its real name) and put on the clipboard as a file, as Finder does (Finder, Mail,
+Messages and upload fields paste the file; Sail's own upload offer sees it), plus, up to 25 MB, the PDF
+itself or the picture in its own type (and TIFF for non-PNG images) so Notes and Preview paste the
+content. Never as text. A toast says "Copied <name>"; the Downloads list doesn't open, and the row reads
+"On the clipboard". An error response, an empty file, a failure or a cancel copies nothing and leaves
+nothing behind ("Couldn't copy <name>"). Folders older than a day are deleted when Sail starts and with
+each new clipboard download. A test store uses its own `Clipboard` folder.
+
+⌥-click (`TabDelegate.wantsClipboardDownload`: exactly ⌥, a link, not the middle button; http(s),
+blob:, data:) is answered with a download, so a PDF skips the in-tab viewer and a target=_blank link
+opens no tab. Only after a click or key press of yours in that page, and never for a resting site, so
+a page can't fill your clipboard by itself. The right-click item fetches a web link with
+`startDownload` (the page's cookies); a blob: or data: link lives only inside the page, so it runs
+WebKit's own Download Linked File after asking (`Tab.sendNextDownloadToClipboard`) for the next
+download to go to the clipboard (valid 10 s, used by one download).
+
+Self-test `SAIL_CLIPBOARD_DOWNLOAD_TEST` (Dev/ClipboardDownloadProbes.swift; a local server, temp
+folders, a private pasteboard, never ~/Downloads or your clipboard): PDF, PNG and zip contents on the
+pasteboard; 404 and empty files copy nothing; a cancel half-way leaves nothing; the running-row switch;
+a finished file moved and renamed by a stand-in sorter is found by its bookmark (also from a saved
+record) and taken; a deleted one isn't; the ⌥-click truth table; ⌥-click on a PDF and a target=_blank
+link through the navigation policy (a stand-in navigation action: WebKit gives a script's fake click
+no modifier keys, and a real click doesn't reach a page whose window isn't in front); no clipboard
+without your click; the context-menu route; a new file that took a deleted download's name isn't
+taken; a locked file that can't be moved stays a finished download, in place; the one-day sweep.
+Run 2026-11-25 with `open -g`: all 14 passed, ~/Downloads untouched. `SAIL_DOWNLOAD_POLICY_TEST` gave the same 3 window-dependent failures
+on this branch as on main's build (no window in a background launch), the rest passed. Not tested by
+a self-test: the menu item itself, a real ⌥-click, WebKit's item for blob: links (SHAKEDOWN).
+
+Independent review (one subagent, read-only) found, all fixed: a failure on the finished-row path could
+delete the user's own (filed) file, so only Sail's .crdownload or its own clipboard folder is ever
+deleted; a failed move marked a good download as failed for good, so it now stays as it was; the
+bookmark could pull a file back out of the Trash or, through the old path, take another download
+that reused the name, so a file is taken only if its file number matches and it isn't in a Trash
+(downloads from before this have no bookmark and get no button); the "next download" request could
+be used by a download the page started itself, so ⌥-click and the right-click item each have their
+own request, used only by their own route; a huge image was converted to TIFF on the main thread, now
+only up to 12 MP; a download cancelled before it began writing now goes nowhere; the sweep skips a
+running download's folder. The review found the delegate callbacks (no double toast, nothing stuck
+running), downloads.json compatibility, the ⌥-click branch order and the test's isolation fine.

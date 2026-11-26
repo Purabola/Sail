@@ -2,6 +2,17 @@
 
 Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Tick what works; note anything odd next to it (what you did, what you saw). Everything here was fixed or built but **can only be confirmed by hand**.
 
+## Download to the clipboard (PLAN.md §64)
+- [ ] Right-click a Schoology or Drive file link → Download to Clipboard (right under Download Linked File): a "Copied …" toast, nothing new in ~/Downloads, and the Downloads list doesn't pop open.
+- [ ] ⌥-click a file link (a PDF that would open in the tab, a target=_blank one): the same, with no viewer and no new tab. (The self-test can't send a real ⌥-click; this is the check that it works.)
+- [ ] Paste it: in Finder a file appears; in Messages and Mail it attaches; a Schoology upload's clipboard offer shows it.
+- [ ] A PDF copied this way pastes as the PDF in Notes or Preview (File › New from Clipboard); an image link pastes as the picture in Notes.
+- [ ] A download with no link (Google Docs › File › Download › PDF): the Downloads list's clipboard button on its row while it runs puts it on the clipboard, not in Downloads.
+- [ ] Same button on a finished row, after the download sorter has already filed it: the file leaves its filed folder and is on the clipboard ("On the clipboard" under its name).
+- [ ] Right-click a blob: link (a page's "export" link made by a script, e.g. a CSV export) → Download to Clipboard works too (it runs WebKit's own Download Linked File).
+- [ ] A failed one (Wi-Fi off half-way) says "Couldn't copy …" and leaves the clipboard as it was.
+- [ ] ⌥-click on an ordinary page link puts that page on the clipboard as an .html file (like Safari's ⌥-click download). Say if you'd rather it did nothing.
+
 ## Round 6: since November (PLAN.md §42–52)
 - [ ] Focus: Start Focus (sidebar card or ⌘T "focus") with a task and minutes; resting sites show the resting page; a planned break opens them; the summary shows where the time went.
 - [ ] Screen Time (Window › Screen Time): today's time by site and Space looks right.

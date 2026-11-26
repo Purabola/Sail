@@ -18,6 +18,8 @@ import PDFKit
 //   SAIL_LOGIN_TEST=<port> popup sign-in round trip (other site → callback → BroadcastChannel) on a local server
 //   SAIL_DOWNLOAD_POLICY_TEST=1  only the download policy checks (which responses may become downloads;
 //                          Dev/DownloadPolicyProbes.swift; needs SAIL_STATE_DIR), then quit
+//   SAIL_CLIPBOARD_DOWNLOAD_TEST=1  only the download-to-clipboard checks (a local server, temp folders, a private
+//                          pasteboard: never ~/Downloads or your clipboard; Dev/ClipboardDownloadProbes.swift), then quit
 //   SAIL_FULLSCREEN_TEST=1 only the video full-screen checks (enter/exit loops, Esc, tab switch, ⌘W,
 //                          sleep, splits, a full-screen window; Dev/FullscreenProbes.swift), then quit.
 //                          Needs the window in front. SAIL_FULLSCREEN_VERBOSE=1 prints more;
@@ -99,6 +101,18 @@ extension Browser {
             Task { @MainActor in
                 var failures = 0
                 await runDownloadPolicySelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_CLIPBOARD_DOWNLOAD_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runClipboardDownloadSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }

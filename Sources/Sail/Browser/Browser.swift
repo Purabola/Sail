@@ -244,7 +244,8 @@ final class Browser {
         let testDownloads = store.directory.appendingPathComponent("Downloads", isDirectory: true)
         if store.isTestStore { try? FileManager.default.createDirectory(at: testDownloads, withIntermediateDirectories: true) }
         downloads = Downloads(file: isBenchmark ? nil : store.directory.appendingPathComponent("downloads.json"),
-                              folder: store.isTestStore ? testDownloads : nil)
+                              folder: store.isTestStore ? testDownloads : nil,
+                              clipboardFolder: store.isTestStore ? store.directory.appendingPathComponent("Clipboard", isDirectory: true) : nil)
                           file: isBenchmark ? nil : store.directory.appendingPathComponent(
         favicons = FaviconStore(directory: store.directory.appendingPathComponent("Favicons", isDirectory: true))
         blocker = ContentBlocker(directory: store.directory.appendingPathComponent("Blocker", isDirectory: true))
@@ -266,6 +267,9 @@ final class Browser {
         removeOrphanedDataStores()
         commandModel.engine = { [unowned self] in settings.searchEngine }
         commandModel.keywords = { [unowned self] in settings.keywords }
+        downloads.onCopied = { [unowned self] name, ok in  // download to clipboard (PLAN.md 64)
+            showToast(ok ? "Copied \(name)" : "Couldn't copy \(name)", symbol: ok ? "doc.on.clipboard" : "exclamationmark.triangle.fill")
+        }
         DispatchQueue.main.async { [weak self] in
             self?.applyAppearance()  // NSApp exists by then
             self?.screenTime.start()
