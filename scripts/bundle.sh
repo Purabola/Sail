@@ -57,6 +57,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
             <key>CFBundleURLSchemes</key>  <array><string>http</string><string>https</string></array>
             <key>LSHandlerRank</key>       <string>Default</string>
         </dict>
+        <dict>
+            <key>CFBundleURLName</key>     <string>Sail control (PLAN.md 65)</string>
+            <key>CFBundleURLSchemes</key>  <array><string>sail</string></array>
+            <key>LSHandlerRank</key>       <string>Owner</string>
+        </dict>
     </array>
     <!-- Files Sail shows in a tab (Browser.viewableTypes; the self-test checks they match): offered
          in Finder's Open With and accepted on the Dock icon, never made the default app for them. -->

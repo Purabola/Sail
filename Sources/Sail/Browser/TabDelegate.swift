@@ -216,10 +216,19 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                                                   "javascript", "webkit-extension", "safari-web-extension"]
     /// Apps you've said "always open" for, per site and scheme, until Sail quits.
     private static var alwaysOpen: Set<String> = []
+    /// sail:// navigations refused from pages (for the self-test).
+    @MainActor static var refusedControlURLs: [URL] = []
 
     /// Asks before opening another app ("Open this link in Zoom?"), only for the tab on screen,
     /// so a background page can't launch apps by itself.
     @MainActor private func openInApp(_ url: URL, from webView: WKWebView) {
+        // sail:// is Sail's own control scheme (PLAN.md 65): never from a page, and never handed to
+        // NSWorkspace, which would send it straight back to Sail.
+        if url.scheme?.lowercased() == "sail" {
+            navigationLog.log("refused sail:// from a page \(logged(webView.url), privacy: .public)")
+            Self.refusedControlURLs.append(url)
+            return
+        }
         guard let window = webView.window, window.attachedSheet == nil,
               let app = NSWorkspace.shared.urlForApplication(toOpen: url) else {
             navigationLog.log("no app for \(url.scheme ?? "", privacy: .public): link")

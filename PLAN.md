@@ -1807,3 +1807,81 @@ own request, used only by their own route; a huge image was converted to TIFF on
 only up to 12 MP; a download cancelled before it began writing now goes nowhere; the sweep skips a
 running download's folder. The review found the delegate callbacks (no double toast, nothing stuck
 running), downloads.json compatibility, the ⌥-click branch order and the test's isolation fine.
+
+## 65. `sail://` control URLs for the voice assistant
+
+**Status: built (2026-11-29), on a worktree branch, not merged.** The owner's voice assistant
+controls Sail by running `open -g 'sail://…'` (and reads `~/Library/Application Support/Sail/state.json`
+read-only to list Spaces and tabs). Nothing comes back from Sail: a command either happens or doesn't.
+
+Commands (names, keys and the words matched are case- and accent-insensitive; values URL-encoded):
+
+| URL | Does |
+| --- | --- |
+| `sail://open?url=<http(s)>[&space=<name>]` | Opens the page as a new Today tab (in that Space) |
+| `sail://new-tab[?space=<name>]` | The new-tab bar (⌘T), in that Space |
+| `sail://close-tab` | Closes the selected tab, only a Today tab (a Peek over it closes first, as ⌘W) |
+| `sail://reopen-tab` | ⇧⌘T |
+| `sail://space?name=<name>` · `sail://space?number=<1-9>` | Switches Space (number = order in the Space bar) |
+| `sail://tab?title=<words>[&space=<name>]` | Selects the best-matching pinned or Today tab, in any Space |
+| `sail://pinned?name=<words>[&space=<name>]` | The same over pinned tabs only (selecting wakes it) |
+
+Every command but close-tab and reopen-tab takes `background=1`: Sail does it without coming to the
+front. Without it, Sail comes forward (and un-minimizes), but only when the command did something.
+Close-tab and reopen-tab never bring Sail forward. `open` without `-g` brings Sail to the front by
+itself (Launch Services, before Sail sees the URL), so the backend always uses `open -g`.
+
+Matching (`ControlCommand.match`/`best`): words are lowercased, accents dropped, punctuation is a
+space. A name matches, best first: with the same words; when every spoken word is one of its words;
+when every spoken word starts one of its words ("math" → "Mathematics"). Never the middle of a word
+("art" doesn't find "Start"). For tabs, closeness comes first, and at the same closeness the custom
+title (the name you typed), then the page's title (or Sail's own tab name, §59), then the site's
+host. The best rank wins; a tie is **ambiguous and does nothing**, unless exactly one of the tied
+tabs is in the Space you're in. A Space name works the same (no tie-break). Class sites (§49) aren't
+searched.
+
+While a video on screen is full screen, a command (except close-tab, which handles it itself, as ⌘W
+does) first ends full screen and runs once WebKit has put the page back (`afterLeavingVideoFullScreen`),
+as a Space or tab switch already did; otherwise the switch was put off and an open landed in the old
+Space.
+
+Safety (any app, or a page in another browser, can open a `sail://` URL, so assume a hostile caller):
+- Sail's own pages can't send them: a `sail://` navigation from a web view (a link, `location`, an
+  iframe, `window.open`) is refused in `TabDelegate.openInApp` (where `decidePolicyFor` and the popup
+  path send non-web schemes), and never handed to NSWorkspace, which would send it straight back.
+- `open` takes http and https only (no file:, javascript:, data: or sail:).
+- close-tab closes only a Today tab (never a pinned tab or a class site, not even unloading it), at most
+  one every 0.5 s and 10 in any minute (`ControlRate`), and not under the Start Focus sheet or the
+  challenge; new-tab neither. Each tab it closes also goes into the Archive (30 days), so a caller
+  looping close-tab loses nothing for good once it falls off ⇧⌘T's last 20; reopen-tab takes it out
+  of the Archive again.
+- Accepted: open and reopen-tab have no limit (a flood of tabs costs memory, deletes nothing).
+- Every build that runs registers the scheme (rank Owner), so Launch Services could send the assistant's
+  commands to a stale copy (a worktree build, a test copy). Test copies are unregistered after their
+  run (`lsregister -u <app>`); only /Applications/Sail.app should stay registered.
+- No command runs JavaScript, reads a page, history, passwords or settings, or deletes anything.
+- Unknown commands, missing or bad arguments, no match and ambiguous names do nothing; the reason is
+  logged (`log stream --predicate 'subsystem == "com.example.sail" && category == "control"'`).
+
+Where: `Browser/ControlURL.swift` (parser and dispatcher, reusing `open`, `close`, `activate`,
+`switchSpace`, `reopenClosedTab`), routed from `.onOpenURL` in `SailApp.swift`; the scheme is in
+`CFBundleURLTypes` (`scripts/bundle.sh`, rank Owner).
+
+Self-test `SAIL_CONTROL_URL_TEST` (Dev/ControlURLProbes.swift): parsing (encoded URLs, any case,
+`sail:open` form, background, non-http refused, unknown commands and bad numbers refused); the
+dispatcher on Spaces and tabs made for the test (Space by name and number, ambiguous Space, tab by
+custom title across Spaces, ambiguous tab, the current-Space tie-break, custom title beating a page
+title, whole words before word starts and never mid-word, pinned-only, close refusing a pinned tab,
+the 0.5 s limit, closed tabs in the Archive, reopen taking them out, 10 a minute, open into a Space,
+new-tab); and a local page in the window whose link click, iframe and `location` change to `sail://`
+are each refused, with no app prompt and no change. It needs SAIL_STATE_DIR. It never runs `open sail://…` (that reaches the Sail in use). Not tested by
+the self-test: a real `open 'sail://…'` from Terminal, the activation, and a command during video full
+screen (SHAKEDOWN).
+
+Independent review (one subagent, read-only) found no way for a page to reach the dispatcher or
+NSWorkspace (link, location, iframe, redirect, window.open, target=_blank, Peek, ⌘/middle-click,
+context menu, drag and drop, address bar, extensions, link previews). Fixed from it: a looping
+close-tab could empty Today past ⇧⌘T's 20 (now 10 a minute, and into the Archive); commands during
+video full screen were put off or landed in the wrong Space; matching was by substring ("art" found
+"Start"); the self-test could save into real state without SAIL_STATE_DIR, and its page check could
+pass on fewer refusals than it claimed.

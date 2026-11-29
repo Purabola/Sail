@@ -68,6 +68,8 @@ struct SailApp: App {
                 // (Files from Finder come through AppDelegate.openFiles.)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .onOpenURL { url in
+                    // sail://… : the voice assistant's commands (PLAN.md 65, Browser/ControlURL.swift).
+                    if url.scheme?.lowercased() == "sail" { browser.handleControlURL(url); return }
                     guard url.scheme == "http" || url.scheme == "https" else { return }
                     browser.open(url)
                     NSApp.activate()

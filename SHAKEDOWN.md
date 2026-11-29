@@ -2,6 +2,21 @@
 
 Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Tick what works; note anything odd next to it (what you did, what you saw). Everything here was fixed or built but **can only be confirmed by hand**.
 
+## sail:// control URLs (PLAN.md §65)
+Run these in Terminal with Sail open and another app (Terminal) in front.
+- [ ] `open -g 'sail://open?url=https://example.com'`: a new tab with example.com, and Sail comes to the front.
+- [ ] `open -g 'sail://open?url=https://example.com&background=1'`: the tab opens, Terminal stays in front.
+- [ ] `open -g 'sail://close-tab'`: the selected Today tab closes, Terminal stays in front. On a pinned tab: nothing.
+- [ ] `open -g 'sail://close-tab'; open -g 'sail://close-tab'` in one line: only one tab closes.
+- [ ] `open -g 'sail://reopen-tab'`: the tab comes back, Terminal stays in front.
+- [ ] `open -g 'sail://space?number=2'` and `open -g 'sail://space?name=<a Space name in any case>'`: that Space, Sail in front.
+- [ ] `open -g 'sail://tab?title=<words from a tab name>'` and `open -g 'sail://pinned?name=<a pinned tab>'`: that tab (a sleeping pinned tab wakes).
+- [ ] `open -g 'sail://open?url=file:///etc/hosts'` and `open -g 'sail://nonsense'`: nothing happens.
+- [ ] Play a video full screen in Sail, then `open -g 'sail://space?number=2'`: full screen ends, then Space 2 shows (the page isn't lost).
+- [ ] With Sail minimized, `open -g 'sail://space?number=1'` brings the window back.
+- [ ] Type `sail://close-tab` in Sail's own address bar (⌘L): nothing closes, no "Open in…" prompt.
+- [ ] Quit Sail, then `open -g 'sail://open?url=https://example.com'`: Sail launches (behind) and opens it.
+
 ## Download to the clipboard (PLAN.md §64)
 - [ ] Right-click a Schoology or Drive file link → Download to Clipboard (right under Download Linked File): a "Copied …" toast, nothing new in ~/Downloads, and the Downloads list doesn't pop open.
 - [ ] ⌥-click a file link (a PDF that would open in the tab, a target=_blank one): the same, with no viewer; a target=_blank one may flash a tab that closes again. (The self-test can't send a real ⌥-click; this is the check that it works.)
