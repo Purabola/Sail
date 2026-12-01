@@ -2,6 +2,17 @@
 
 Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Tick what works; note anything odd next to it (what you did, what you saw). Everything here was fixed or built but **can only be confirmed by hand**.
 
+## Friends DMG (PLAN.md §67)
+Do this in a **fresh macOS user account** (System Settings › Users & Groups › Add User), never your own: the DMG's Sail uses the same bundle id as yours.
+- [ ] Copy `build/Sail-0.1.0.dmg` to the new account (AirDrop or a shared folder, so it gets quarantined like a download); it mounts and shows Sail, Applications and "First open.txt".
+- [ ] Drag Sail to Applications, double-click: macOS blocks it; System Settings › Privacy & Security › Open Anyway opens it, as the guide says.
+- [ ] No Tasks section in the sidebar; ⌘T "task essay", "plan", "recap" show no task rows; Start Focus has no "From your tasks".
+- [ ] Settings › Passwords has no Gmail section; Settings › Focus has no "Use Claude" row (unless that account has a Claude CLI).
+- [ ] `open 'sail://new-tab'` in Terminal does nothing (macOS may say no app opens it).
+- [ ] Save a password once: one keychain prompt; Always Allow. After installing a later DMG over it (Open Anyway again), no new keychain prompt.
+- [ ] Help › Report a Problem… opens a mail draft to the report address with the version and build, macOS, Mac model and chip, and log lines with no web addresses, site names or your name; the clipboard has the full report. Send it to yourself and read it.
+- [ ] About Sail shows 0.1.0 and the build number.
+
 ## Redesign: "Keys" in Still's colours (PLAN.md §66, branch only)
 Open `~/Applications/Sail Redesign.app` next to the real Sail (it has its own empty state; sign-ins end when it quits). Check dark mode first, then System Settings › Appearance › Light.
 - [ ] Both run at once; the Dock shows two icons; clicking a link in another app, and `open -g 'sail://space?number=1'`, still go to the real Sail.

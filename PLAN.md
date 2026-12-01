@@ -1932,3 +1932,57 @@ feature and shortcut where it was. Motto unchanged.
   (`.focusPalette()`, FocusStyle.schoolColor). With no School Space, Focus keeps its task palette.
 - **Not checked by hand yet**: hover states, system popovers (Downloads list, task editor), the
   real Dock icon, the Arc import window. See SHAKEDOWN.md "Redesign".
+
+
+## 67. A DMG for friends and family
+
+Owner's choices: free signing (the self-made "Sail Local Signing" certificate, no Developer ID or
+notarization; testers use Open Anyway once), manual DMG updates (no Sparkle, nothing hosted), an
+
+- **Friends edition**: `scripts/release.sh` writes `SailEdition` = `friends` into the DMG build's
+  Info.plist; `scripts/bundle.sh` writes nothing and is unchanged. `App/Edition.swift` reads it once
+  (`SAIL_FRIENDS_EDITION_TEST` forces it). Gated at entry points, no code deleted:
+    sync, the Drive "Shared with me" list and the Cloudflare Access token (Keychain) never run; the
+    sidebar's Tasks, the ⌘T task commands ("Add Task…", "Plan Tomorrow", "Show Recap", "task …") and
+    Start Focus's "From your tasks" are hidden. Task pages and task docs are only reachable from tasks.
+  - *Gmail codes*: Settings › Passwords › Gmail hidden; `gmailConnected` is always false, so Gmail is
+    never polled and its Keychain item never read. Codes from Messages and Mail stay (generic; they
+    need Full Disk Access, which the tester grants or not).
+  - *Claude in Focus*: the Challenge section's "Use Claude" row is hidden and Claude never grades
+    unless `ClaudeCLI.locate()` finds a CLI on the tester's Mac (then it's theirs to use).
+  - *`sail://` commands* (the owner's voice assistant, §65): `handleControlURL` does nothing and the
+    scheme is left out of the plist.
+  - Looked at and left alone: Schoology/Drive tab naming and embeds (any student's sites), classes
+    (typed by the user), the local model at 127.0.0.1:8000 (tab names, link previews; the onboarding
+    session owns it, and it falls back when no server answers), downloads to ~/Downloads (the download
+    sorter is the owner's, Sail never calls it), fullscreen diagnostics (generic; feeds the report),
+    in the friends build reaches it (no base URL, so no request is ever built).
+- **`scripts/release.sh`** (universal by default: an Intel slice built with `--triple x86_64-apple-macosx15.4`
+  in `.build-x86`, ~1 m 45 s more with the Command Line Tools, joined with `lipo`; `--apple-silicon` skips it): runs `bundle.sh`, copies the app to `build/release/`, sets version 0.1.0
+  with the commit count as build number (`SAIL_BUILD` overrides), adds `SailEdition`, drops the sail
+  scheme, adds `SailReportAddress` from `SAIL_REPORT_ADDRESS` (environment or the gitignored
+  `scripts/release.local`; never printed), signs with "Sail Local Signing" (refuses to build without
+  it, so testers' Keychain approvals carry over between DMGs), and makes `build/Sail-0.1.0.dmg`
+  (Sail.app, an Applications link, "First open.txt": Open Anyway steps, the right-click › Open note for
+  macOS 14, a note that each new DMG needs Open Anyway again while the Keychain approval carries over, the minimum macOS and chip read from `lipo -archs`), then `hdiutil verify`.
+- **Help › Report a Problem…** (`App/ProblemReport.swift`): a mailto draft to `SailReportAddress` with
+  Sail's version and build, edition, macOS, Mac model (`hw.model`), chip (`machdep.cpu.brand_string`,
+  Rosetta noted), memory, and the last 300 lines of Sail's own log (this run's unified log for
+  `com.example.sail`, then the tail of `fullscreen.log`). Every line is scrubbed: email addresses, URLs
+  with any scheme, query strings, host names, `/Users/<name>`, secret-shaped `key=value` pairs, Bearer
+  tokens and 24+ character key-like runs. No page content, passwords or history. The full report goes
+  on the clipboard too, and the link keeps only as many of the newest lines as fit (~24 KB). No mail
+  app: an alert says the report is on the clipboard. Without an address the item reads "Report a
+  Problem (no address in this build)", greyed out (the owner's normal build).
+- **Self-test** `SAIL_FRIENDS_EDITION_TEST=1` (Dev/FriendsEditionProbes.swift): the edition forced,
+  the command bar, Gmail off with an account saved, Claude row hidden without a CLI and shown with a
+  stub, sail:// does nothing, report details and scrubbing. Hand checks: SHAKEDOWN "Friends DMG".
+- **Checked (2026-11-30, background `open -g`)**: `SAIL_FRIENDS_EDITION_TEST` 15/15 on the release
+  app, arm64 and the x86_64 slice under Rosetta; `SAIL_TAB_NAMING_TEST` 18/18 and
+  `SAIL_DOWNLOAD_POLICY_TEST` the same 3 window-dependent failures as main 16bbba4 (no new ones). DMG:
+  `hdiutil verify` VALID; `codesign --verify --deep --strict` valid, designated requirement
+  `identifier "com.example.sail" and certificate leaf = H"3e0e…7433"` (the same as bundle.sh); `lipo`
+  x86_64 arm64; `spctl` rejects it, as expected without notarization (hence Open Anyway); `strings`
+  A review round (3 lenses + skeptics) found: Bearer tokens kept by the key=value rule, a TLD
+  allowlist missing hosts and IPs, full-screen lines counted twice, and the guide wrongly calling
+  Open Anyway one-time. All fixed before these runs. Not checked: a real clean install, a real email.

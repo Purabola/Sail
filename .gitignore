@@ -6,3 +6,7 @@
 Extensions/
 build/
 .claude/worktrees/
+
+# The owner's local release settings (scripts/release.sh): never committed
+scripts/release.local
+.build-x86/

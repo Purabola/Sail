@@ -125,6 +125,10 @@ struct SailApp: App {
                 Divider()
             }
             CommandGroup(after: .help) {
+                // A mail draft to the owner with Sail's version and scrubbed log (PLAN.md §67).
+                Button(ProblemReport.menuTitle) { ProblemReport.send(browser: browser) }
+                    .disabled(Edition.reportAddress == nil)
+                Divider()
                 // Diagnostics (PLAN.md section 54): press when a full-screen video goes black.
                 Button("Mark Full-Screen Problem") { FullscreenDiagnostics.shared.mark() }
                     .keyboardShortcut("m", modifiers: [.control, .option, .command])

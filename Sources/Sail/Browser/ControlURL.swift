@@ -122,6 +122,7 @@ extension Browser {
     /// A `sail://` link from another app (SailApp's onOpenURL). Brings Sail forward only when the
     /// command did something and may.
     func handleControlURL(_ url: URL) {
+        guard Edition.hasControlURLs else { return }  // the friends build has no voice commands (PLAN.md §67)
         // The command's name in the open; its arguments (a page address, tab names) private.
         let name = url.host() ?? url.path()
         guard let (command, activates) = ControlCommand.parse(url) else {

@@ -202,6 +202,7 @@ final class FocusGauntlet {
 
     private var useClaude: Bool {
         guard browser?.settings.focusUseClaude == true else { return false }
+        if Edition.isFriends, ClaudeCLI.locate(env: claudeEnvironment) == nil { return false }  // PLAN.md §67
         let env = ProcessInfo.processInfo.environment
         let dev = env["SAIL_SELFTEST"] != nil || env["SAIL_FOCUS_TEST"] != nil || env["SAIL_RENDER_FOCUS"] != nil
         return !dev || claudeEnvironment["SAIL_CLAUDE_PATH"] != nil

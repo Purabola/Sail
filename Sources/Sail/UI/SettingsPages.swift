@@ -261,7 +261,7 @@ struct PasswordsSettings: View {
                     .foregroundStyle(Theme.textSecondary)
             }
 
-            GmailCodesSection()
+            if Edition.hasGmailCodes { GmailCodesSection() }
 
             if !browser.settings.neverSavePasswordSites.isEmpty {
                 Section("Never Save") {

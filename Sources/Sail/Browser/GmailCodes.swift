@@ -347,7 +347,7 @@ extension Data {
 }
 
 extension Browser {
-    var gmailConnected: Bool { !settings.gmailAccount.isEmpty }
+    var gmailConnected: Bool { Edition.hasGmailCodes && !settings.gmailAccount.isEmpty }
 
     /// Settings › Passwords › Connect Gmail.
     func connectGmail() {

@@ -138,6 +138,18 @@ extension Browser {
                 exit(failures == 0 ? 0 : 1)
             }
         }
+        if env["SAIL_FRIENDS_EDITION_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runFriendsEditionSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
         if env["SAIL_FULLSCREEN_TEST"] != nil {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(1))

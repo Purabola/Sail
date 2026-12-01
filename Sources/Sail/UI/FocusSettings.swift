@@ -91,7 +91,7 @@ struct FocusSettings: View {
                     .foregroundStyle(Theme.textSecondary)
             }
 
-            Section {
+            if Edition.hasClaude { Section {
                 Toggle("Use Claude to write and grade the written answer", isOn: browser.setting(\.focusUseClaude))
                 if let claude = ClaudeCLI.locate() {
                     Label {
@@ -113,7 +113,7 @@ struct FocusSettings: View {
             } footer: {
                 Text("Only the question and your answer go to Claude. If it's off, missing or slow, Sail uses its own questions and grader.")
                     .foregroundStyle(Theme.textSecondary)
-            }
+            } }
 
             Section {
                 Picker("Corner", selection: browser.setting(\.focusPanelCorner)) {

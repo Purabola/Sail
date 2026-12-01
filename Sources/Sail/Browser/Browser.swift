@@ -247,7 +247,6 @@ final class Browser {
         downloads = Downloads(file: isBenchmark ? nil : store.directory.appendingPathComponent("downloads.json"),
                               folder: store.isTestStore ? testDownloads : nil,
                               clipboardFolder: store.isTestStore ? store.directory.appendingPathComponent("Clipboard", isDirectory: true) : nil)
-                          file: isBenchmark ? nil : store.directory.appendingPathComponent(
         favicons = FaviconStore(directory: store.directory.appendingPathComponent("Favicons", isDirectory: true))
         blocker = ContentBlocker(directory: store.directory.appendingPathComponent("Blocker", isDirectory: true))
         blocker.isEnabled = env["SAIL_NO_BLOCKER"] == nil && state.settings.blockerEnabled
