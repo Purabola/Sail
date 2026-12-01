@@ -13,6 +13,22 @@ Do this in a **fresh macOS user account** (System Settings › Users & Groups �
 - [ ] Help › Report a Problem… opens a mail draft to the report address with the version and build, macOS, Mac model and chip, and log lines with no web addresses, site names or your name; the clipboard has the full report. Send it to yourself and read it.
 - [ ] About Sail shows 0.1.0 and the build number.
 
+## Onboarding (PLAN.md §68)
+On another Mac, or a new macOS user account on this one (System Settings › Users & Groups), with Arc installed there for the first step if you can. Copy the build to /Applications and open it. Don't use the owner's account for the first checks: it must never show setup there.
+- [ ] First launch: the browser window opens, then "Set Up Sail" beside it (not a sheet); the browser can be clicked and used while it's open.
+- [ ] Step 1, Welcome: with Arc there, Import from Arc… opens the import preview and imports; without Arc, the note about File › Import from Arc.
+- [ ] Step 2, Default Browser: the button brings macOS's confirmation; after Use "Sail", it says Sail is the default and a link clicked in Mail or Notes opens in Sail. Refusing says macOS kept the current browser.
+- [ ] Step 3, Permissions: Allow Notifications… and Allow Location… each show macOS's prompt once and then the answer; Sail appears in System Settings › Notifications and › Location Services. A site (Gmail notifications, Google Maps location) still asks in Sail first.
+- [ ] Step 4, Saved Passwords: Unlock the Password Vault… brings the Keychain prompt once; choose Always Allow; it says unlocked. Then save a password on a site and fill it on the next visit: no Keychain prompt either time, and none after quitting and reopening Sail.
+- [ ] Step 5 with no Ollama: it offers Get Ollama… (opens ollama.com/download in a tab) and Check Again; Sail still works.
+- [ ] Install Ollama and open it, then Settings › General › Run Setup Again… › step 5: it offers Download Nemotron 3.5 Bolt (about 7 GB). Start it: the bar and status move; Cancel stops it ("Download cancelled.").
+- [ ] Download Again and let it finish: "Checking that it runs", then Ready: Sail uses Ollama. `ollama list` in Terminal shows nemotron-3.5-bolt:e4b-nvfp4.
+- [ ] Skip on every step, Skip Setup and the close button each end it at once, and the browser carries on.
+- [ ] Quit and reopen Sail (twice): no setup window. Settings › General › Run Setup Again… opens it again at step 1.
+- [ ] Afterwards, through Ollama: open a Schoology or Drive PDF and the tab gets a sensible name; shift-hover a link and the preview shows bullets. Settings › General › Tab Names shows "Ollama: … ready".
+- [ ] Quit Ollama: tab names fall back to the rules and previews show the page's facts, no error; Settings says Ollama isn't running.
+- [ ] On the owner's Mac, with the Rapid-MLX gateway running: the build never shows setup by itself; Tab Names shows "Rapid-MLX: … ready" with Engine on Automatic, and names and previews still come from the gateway.
+
 ## Redesign: "Keys" in Still's colours (PLAN.md §66, branch only)
 Open `~/Applications/Sail Redesign.app` next to the real Sail (it has its own empty state; sign-ins end when it quits). Check dark mode first, then System Settings › Appearance › Light.
 - [ ] Both run at once; the Dock shows two icons; clicking a link in another app, and `open -g 'sail://space?number=1'`, still go to the real Sail.

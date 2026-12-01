@@ -1682,6 +1682,8 @@ passed. The real model named two documents in 1.2 s from unloaded and 0.2 s load
 
 ## 62. Local models move to Rapid-MLX
 
+*Ollama is back as a second engine, for Macs without the gateway: section 68.*
+
 **Status: built 2026-11-18.** The owner replaced Ollama with an always-on local gateway for
 Rapid-MLX on `http://127.0.0.1:8000`, so `LocalModel` now talks to that. Sail still starts nothing:
 the gateway starts a model on the first request and stops it after 15 idle minutes.
@@ -1986,3 +1988,79 @@ notarization; testers use Open Anyway once), manual DMG updates (no Sparkle, not
   A review round (3 lenses + skeptics) found: Bearer tokens kept by the key=value rule, a TLD
   allowlist missing hosts and IPs, full-screen lines counted twice, and the guide wrongly calling
   Open Anyway one-time. All fixed before these runs. Not checked: a real clean install, a real email.
+
+## 68. First-run onboarding and the Ollama engine (friends-and-family)
+
+**Status: built (2026-11-30), on a worktree branch, not merged.** For installs on friends' and
+family's Macs: a fresh copy of Sail had no way to bring over Arc, become the default browser, get
+macOS's prompts out of the way, or run the local model (§62's gateway exists only on the owner's
+Mac). Now a brand-new install gets a short setup once, and Ollama is back as a second engine.
+
+**When it shows.** A brand-new install (no `state.json`) opens a plain "Set Up Sail" window about
+0.6 s after the browser window (`Browser/Onboarding.swift`, `UI/OnboardingView.swift`). It is a
+`Window` beside the browser, never a sheet or a modal: the browser works the whole time.
+- **Never twice:** `Settings.onboardingDone` is set and saved the moment the window appears, so it
+  never comes back by itself, whether it was finished, skipped or closed. A save file from before
+  this existed (no key) decodes as done, and so does a state file that couldn't be read
+  (`Browser.init`), so the owner and existing users never see it.
+- **Never in tests:** not by itself under `SAIL_STATE_DIR` (self-tests, the Redesign copy) or
+  `SAIL_BENCH_URLS`. `SAIL_ONBOARDING=1` forces it, `=0` never.
+- **Again:** Settings › General › Setup › Run Setup Again… opens it, back at step 1.
+
+**The five steps** (each has Skip; Back from step 2; Skip Setup, Done or the close button ends it,
+once; Skip asks macOS nothing):
+1. **Welcome:** Import from Arc… (section 13's preview window) when Arc's data is on this Mac, else a note
+   that File › Import from Arc works later.
+2. **Default Browser:** asks macOS (which confirms) to make Sail the default for http and https,
+   then shows what it is now; a refusal says macOS kept the current browser.
+3. **Permissions:** Allow Notifications… and Allow Location… each ask macOS once for Sail; each site
+   still asks first (§53). With Location Services off for the whole Mac it says Not allowed at once
+   (macOS would never answer). Camera, microphone and screen are left until a site needs them.
+4. **Saved Passwords:** Unlock the Password Vault… reads the vault key now
+   (`PasswordStore.openVault`, off the main thread, so the browser keeps working while macOS asks),
+   so macOS's one "Always Allow" comes here and not in the middle of saving or filling a password. A
+   missing key is created (that asks nothing); a denied or locked one says Sail will ask again when
+   it first fills, and isn't retried.
+5. **Local Model (optional):** looks for an engine with the model (below). Ready says which engine.
+   Ollama missing: Get Ollama… (ollama.com/download in a tab) and Check Again. Installed but not
+   running: open it, Check Again. Running without the model: Download Nemotron 3.5 Bolt (about 7 GB)
+   with a progress bar and Cancel; a finished download (here or in Settings) turns into Ready.
+   Engine set to Gateway: it says the gateway isn't answering and never offers Ollama. Intel Mac:
+   "needs a Mac with Apple silicon", no download.
+
+**Engines** (Settings › General › Tab Names › Engine, `localModelEngine`, both on 127.0.0.1 and
+both started by something other than Sail):
+- **Automatic** (default): the Rapid-MLX gateway on :8000 if `/v1/models` lists a model Sail uses
+  (§62), else Ollama on :11434 if `/api/tags` has the chosen model or `nemotron-3.5-bolt:e4b-nvfp4`.
+  So the owner's Mac keeps using the gateway and never asks Ollama for a model.
+- **Rapid-MLX gateway** only (never asks Ollama), or **Ollama** only (never asks the gateway).
+- Ollama is asked through `/api/chat` (`think:false`, `keep_alive` 5 minutes, NDJSON streaming; a
+  `thinking` piece is ignored), the same prompts as §59–§60. The check is reused for 30 s; a request
+  that got no answer checks again next time; a check cut short (a preview left, a step closed)
+  changes nothing.
+- **Model:** `nemotron-3.5-bolt:e4b-nvfp4`, §61's model under Ollama's name (confirmed in Ollama's
+  registry, 7.2 GB). Apple silicon only: nvfp4 runs on Ollama's MLX engine (`hw.optional.arm64`, so
+  a Rosetta copy on Apple silicon counts).
+- **Download** (setup's step and Settings' Download button): `POST /api/pull` streaming, progress,
+  Cancel closes the connection, 2 minutes without a piece fails. After `success` Sail asks the model
+  for one token (3-minute limit) before calling it ready; one Ollama can't run fails with "A newer
+  Ollama may help." Sail never installs or starts Ollama and never pulls anything unasked.
+- **Off quietly:** with no engine, tab names use the rules (§59) and previews show the page's own
+  facts (§60) with no error and no model request; a preview an engine didn't answer is still a
+  failure. Settings says "Tab names use the rules only; previews show page facts only".
+
+**Self-test** `SAIL_ONBOARDING_TEST=1` (Dev/OnboardingProbes.swift; needs `SAIL_STATE_DIR`): when it
+shows and when not (fresh, done, test folder, benchmark, forced, old save file), the steps on
+stand-ins for every macOS call (default browser, Notification Center, CoreLocation, Keychain: none
+is reached), Skip, Back, Done and Skip Setup finishing once, done saved and not shown on the next
+load, the browser still opening tabs; every Local Model status (missing, not running, download,
+ready by either engine, gateway-only, Intel); engine order and each setting, a cancelled check, a
+gateway with only too-large models, naming and previews off without an engine (no requests, under
+5 s), Ollama's chat path, and the download's progress, Cancel, error line, Ollama down, a model that
+won't run, and the one-token check. Engines are a stand-in on loopback ports, never the real :11434;
+the probe refuses to pull if Ollama isn't the stand-in. `SAIL_ONBOARDING=1` adds the window itself
+(foreground only); `SAIL_TEST_KEYCHAIN` adds the real vault read against a throwaway keychain (not
+run: creating one touches the user's Keychain search list). Run 2026-11-30 with `open -g`: 49
+passed; `SAIL_TAB_NAMING_TEST` 17 and `SAIL_PEEK_TEST` 41, the same as `main`. Not tested by the
+self-test: an unreadable state file, the real macOS prompts, the Keychain, a real 7 GB download, a fresh macOS account
+(SHAKEDOWN.md "Onboarding (§68)").

@@ -487,7 +487,8 @@ extension Browser {
                         let asked = Date.now
                         let reply = await LocalModel.shared.previewBullets(
                             text: f.description.isEmpty ? f.text : f.description + "\n" + f.text, facts: f.promptLines,
-                            title: f.title, site: f.site, product: f.kind == .product && !f.price.isEmpty, modelFile: settings.tabNamingModel) { _ in true }
+                            title: f.title, site: f.site, product: f.kind == .product && !f.price.isEmpty, modelFile: settings.tabNamingModel,
+                            engine: settings.localModelEngine) { _ in true }
                         print("[preview-fetch]   model \(String(format: "%.1f", Date.now.timeIntervalSince(asked))) s:\n" + (reply ?? "(no answer)"))
                     }
                 case .failure(let failure):

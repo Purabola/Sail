@@ -67,6 +67,7 @@ struct SailApp: App {
                 // Links from other apps open as a new tab in this window, not a new window.
                 // (Files from Finder come through AppDelegate.openFiles.)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                .presentsOnboarding(browser)  // first-run setup window (PLAN.md §68)
                 .onOpenURL { url in
                     // sail://… : the voice assistant's commands (PLAN.md 65, Browser/ControlURL.swift).
                     if url.scheme?.lowercased() == "sail" { browser.handleControlURL(url); return }
@@ -217,6 +218,13 @@ struct SailApp: App {
 
         Window("Import from Arc", id: "arc-import") {
             ArcImportView()
+                .environment(browser)
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+
+        Window("Set Up Sail", id: Onboarding.windowID) {
+            OnboardingView()
                 .environment(browser)
         }
         .windowResizability(.contentSize)

@@ -142,6 +142,34 @@ final class PasswordStore {
         }
     }
 
+    /// Reads the vault key now (setup's Saved Passwords step: macOS's one "Always Allow" prompt).
+    /// False when it can't be read, and always in a throwaway store without a test keychain. The
+    /// Keychain read runs off the main thread, so the browser keeps working while macOS asks.
+    func openVault() async -> Bool {
+        if entries != nil { return true }
+        if key == nil, !noKeychain {
+            var read = keychainQuery([kSecClass as String: kSecClassGenericPassword,
+                                      kSecAttrService as String: Self.keyService,
+                                      kSecAttrAccount as String: "key"])
+            read[kSecReturnData as String] = true
+            read[kSecMatchLimit as String] = kSecMatchLimitOne
+            nonisolated(unsafe) let query = read
+            let (status, data) = await Task.detached { () -> (OSStatus, Data?) in
+                var result: CFTypeRef?
+                let status = SecItemCopyMatching(query as CFDictionary, &result)
+                return (status, result as? Data)
+            }.value
+            if status == errSecSuccess, let data, data.count == 32 {
+                if key == nil { key = SymmetricKey(data: data) }
+            } else if status != errSecItemNotFound {
+                print("[passwords] couldn't read the vault key (\(status))")
+                return false  // denied or locked: don't ask again on the main thread
+            }
+            // Not found: load() makes the key (adding an item asks nothing).
+        }
+        return load() != nil
+    }
+
     // MARK: Reading
 
     /// Usernames saved for a site (no passwords), most recently used first.

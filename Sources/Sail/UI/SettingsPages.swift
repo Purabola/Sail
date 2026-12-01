@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings › General: default browser, appearance, tabs.
 struct GeneralSettings: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Form {
@@ -97,55 +98,150 @@ struct GeneralSettings: View {
                 Text("Pick what you copied (⌘V) or one of the last 3 files you downloaded or saved, or choose from Finder as usual.")
                     .foregroundStyle(Theme.textSecondary)
             }
+
+            Section {  // the first-run setup window (PLAN.md §68)
+                HStack {
+                    Text("Arc import, default browser, permissions, passwords, local model")
+                    Spacer()
+                    Button("Run Setup Again…") { openWindow(id: Onboarding.windowID) }
+                }
+            } header: {
+                Text("Setup")
+            }
         }
         .settingsPage()
     }
 }
 
 /// Settings › General › Tab Names: auto-naming tabs opened from links, and the local model it may
-/// use (PLAN.md 59).
+/// use (PLAN.md 59): which engine runs it, what's in use, and Ollama's Download button.
 struct TabNamingSection: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
         let model = LocalModel.shared
-        let models = model.installed
+        let settings = browser.settings
+        let models = model.activeEngine == .ollama ? model.ollamaModels : model.installed
+        let ollama = model.ollamaPresence
         Section {
             Toggle("Name tabs opened from links after what they show", isOn: browser.setting(\.tabAutoNaming))
             Toggle("When the page doesn't say, let a model on this Mac read it", isOn: browser.setting(\.tabNamingUsesModel))
-                .disabled(!browser.settings.tabAutoNaming)
-            if browser.settings.tabAutoNaming && browser.settings.tabNamingUsesModel {
+                .disabled(!settings.tabAutoNaming)
+            if settings.tabAutoNaming && settings.tabNamingUsesModel {
+                Picker("Engine", selection: browser.setting(\.localModelEngine)) {
+                    Text("Automatic").tag("auto")
+                    ForEach(LocalModel.Engine.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
+                .settingsPickerRow("Engine")
                 if models.count > 1 {
                     let chosen = browser.setting(\.tabNamingModel)
+                    let automatic = model.activeEngine == .ollama ? LocalModel.ollamaModel : LocalModel.defaultModel
                     // A saved choice that's no longer offered shows as Automatic, which is what it does.
                     Picker("Model", selection: Binding(get: { models.contains { $0.name == chosen.wrappedValue } ? chosen.wrappedValue : "" },
                                                        set: { chosen.wrappedValue = $0 })) {
-                        Text("Automatic (\(LocalModel.defaultModel))").tag("")
+                        Text("Automatic (\(automatic))").tag("")
                         ForEach(models) { Text($0.label).tag($0.name) }
                     }
                     .settingsPickerRow("Model")
                 }
                 LabeledContent("In use") {
                     VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
-                        Text(model.summary(preferred: browser.settings.tabNamingModel))
-                        Text(statusText(model)).foregroundStyle(Theme.textSecondary).font(Theme.Fonts.caption).monospacedDigit()
+                        Text(headline(model))
+                        Text(detail(model)).foregroundStyle(Theme.textSecondary).font(Theme.Fonts.caption).monospacedDigit()
                     }
                     .multilineTextAlignment(.trailing)
+                }
+                if offersDownload(model) { download(model) }
+                if model.activeEngine == nil, ollama == .installedNotRunning, settings.localModelEngine != "gateway",
+                   let app = LocalModel.ollamaAppURL {
+                    LabeledContent("Ollama") {
+                        Button("Open Ollama") {
+                            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+                            Task { try? await Task.sleep(for: .seconds(4)); await recheck() }
+                        }
+                    }
                 }
             }
         } header: {
             Text("Tab Names")
         } footer: {
-            Text("A PDF or attachment opened from a page (a Schoology file, a Drive file) is named from the PDF's title, the file's name, the link you clicked or the Schoology assignment, instead of “Schoology” or “document.pdf”. Only if none of those says anything does the model read the start of the page, on this Mac: nothing is sent anywhere. Tabs you renamed are never changed; right-click → Use Page Title undoes a name. Link previews use the same model.")
+            Text("A PDF or attachment opened from a page (a Schoology file, a Drive file) is named from the PDF's title, the file's name, the link you clicked or the Schoology assignment, instead of “Schoology” or “document.pdf”. Only if none of those says anything does the model read the start of the page, on this Mac: nothing is sent anywhere. Tabs you renamed are never changed; right-click → Use Page Title undoes a name. Link previews use the same model. The model runs in Ollama (ollama.com) or a Rapid-MLX gateway on this Mac; with neither, tab names use the rules only.")
                 .foregroundStyle(Theme.textSecondary)
         }
-        .task { await model.refresh() }
+        .task(id: settings.localModelEngine + "|" + settings.tabNamingModel) { await recheck() }
     }
 
-    private func statusText(_ model: LocalModel) -> String {
-        switch model.state {
-        case .notRunning, .missing: "Tab names still work from the rules"
-        default: "Starts when needed; stops after 15 minutes unused · \(model.calls) request\(model.calls == 1 ? "" : "s") this session"
+    private func recheck() async {
+        let model = LocalModel.shared
+        await model.refresh(setting: browser.settings.localModelEngine, preferred: browser.settings.tabNamingModel)
+        if model.activeEngine == nil && browser.settings.localModelEngine != "gateway" { _ = await model.detectOllama() }
+    }
+
+    private func headline(_ model: LocalModel) -> String {
+        if model.testEndpoint != nil || model.activeEngine != nil { return model.summary(preferred: browser.settings.tabNamingModel) }
+        if case .unknown = model.state { return "Checking…" }
+        let setting = browser.settings.localModelEngine
+        if setting != "gateway" {
+            switch model.ollamaPresence {
+            case .running: return "Ollama: \(LocalModel.ollamaModel) isn't downloaded"
+            case .installedNotRunning: return "Ollama is installed but not running"
+            default: break
+            }
+        }
+        if setting == "gateway" {
+            return model.gatewayRunning == true ? "The gateway doesn't have \(LocalModel.defaultModel)" : "The Rapid-MLX gateway isn't running"
+        }
+        if setting == "ollama" { return "Ollama isn't installed" }
+        return "No local model found"
+    }
+
+    private func detail(_ model: LocalModel) -> String {
+        let requests = "\(model.calls) request\(model.calls == 1 ? "" : "s") this session"
+        switch model.activeEngine {
+        case .gateway: return "Starts when needed; stops after 15 minutes unused · " + requests
+        case .ollama: return "Ollama loads it when needed; drops it after 5 minutes unused · " + requests
+        case nil: return "Tab names use the rules only; previews show page facts only"
+        }
+    }
+
+    /// Ollama is running without the model (or a download is under way or just ended).
+    private func offersDownload(_ model: LocalModel) -> Bool {
+        if case .idle = model.pull { return model.activeEngine == nil && model.ollamaPresence == .running && browser.settings.localModelEngine != "gateway" }
+        return model.activeEngine != .gateway
+    }
+
+    @ViewBuilder private func download(_ model: LocalModel) -> some View {
+        LabeledContent("Download") {
+            switch model.pull {
+            case .pulling(let fraction, let status):
+                HStack(spacing: Theme.Spacing.s) {
+                    ProgressView(value: fraction).frame(width: 140)
+                    Text("\(status) \(Int(fraction * 100))%").font(Theme.Fonts.caption).monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
+                    Button("Cancel") { model.cancelPull() }
+                }
+            case .done:
+                Text("\(LocalModel.ollamaModel) downloaded").foregroundStyle(Theme.textSecondary)
+            case .failed(let why):
+                HStack(spacing: Theme.Spacing.s) {
+                    Text(why).foregroundStyle(Theme.danger).lineLimit(2)
+                    Button("Try Again") { start(model) }
+                }
+            case .cancelled:
+                HStack(spacing: Theme.Spacing.s) {
+                    Text("Cancelled").foregroundStyle(Theme.textSecondary)
+                    Button("Download \(LocalModel.ollamaModel)") { start(model) }
+                }
+            case .idle:
+                Button("Download \(LocalModel.ollamaModel)") { start(model) }
+            }
+        }
+    }
+
+    private func start(_ model: LocalModel) {
+        Task {
+            await model.pullOllamaModel()
+            if model.pull == .done { await recheck() }
         }
     }
 }

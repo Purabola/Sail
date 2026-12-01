@@ -87,6 +87,12 @@ struct Settings: Codable {
     var peekFromPinnedTabs = false
     var linkPreviews = true
     var linkPreviewUsesModel = true
+    /// Which program runs that local model: "auto" (the Rapid-MLX gateway if it has the model, else
+    /// Ollama), "gateway" or "ollama" (LocalModel.Engine).
+    var localModelEngine = "auto"
+    /// The first-launch welcome has been seen. A save file from before it existed counts as seen
+    /// (decoded as true), so only a brand-new install shows it.
+    var onboardingDone = false
 
     /// Settings offers 3, 5 and 10 minutes; a hand-edited save file can't make one passed
     /// challenge a break of hours.
@@ -154,6 +160,9 @@ struct Settings: Codable {
         peekFromPinnedTabs = (try? c.decodeIfPresent(Bool.self, forKey: .peekFromPinnedTabs)) ?? defaults.peekFromPinnedTabs
         linkPreviews = (try? c.decodeIfPresent(Bool.self, forKey: .linkPreviews)) ?? defaults.linkPreviews
         linkPreviewUsesModel = (try? c.decodeIfPresent(Bool.self, forKey: .linkPreviewUsesModel)) ?? defaults.linkPreviewUsesModel
+        localModelEngine = (try? c.decodeIfPresent(String.self, forKey: .localModelEngine))
+            .flatMap { $0 == "auto" || LocalModel.Engine(rawValue: $0) != nil ? $0 : nil } ?? defaults.localModelEngine
+        onboardingDone = (try? c.decodeIfPresent(Bool.self, forKey: .onboardingDone)) ?? true
     }
 
     /// The keywords in effect: the built-in ones you kept, plus yours (yours win).

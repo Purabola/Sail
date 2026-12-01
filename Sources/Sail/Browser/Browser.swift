@@ -236,7 +236,9 @@ final class Browser {
         let env = ProcessInfo.processInfo.environment
         let isBenchmark = env["SAIL_BENCH_URLS"] != nil
         let saved = isBenchmark ? nil : store.load()
-        let state = saved ?? Self.defaultState()
+        var state = saved ?? Self.defaultState()
+        // A state file that couldn't be read is an existing user's: no first-run setup (PLAN.md §68).
+        if saved == nil, store.unreadableBackup != nil { state.settings.onboardingDone = true }
 
         settings = state.settings
         ThemeStore.shared.palette = state.settings.palette  // your colours (PLAN.md §66)

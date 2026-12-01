@@ -22,6 +22,8 @@ import PDFKit
 //                          pasteboard: never ~/Downloads or your clipboard; Dev/ClipboardDownloadProbes.swift), then quit
 //   SAIL_CONTROL_URL_TEST=1  only the sail:// control URL checks (parsing, the dispatcher on test Spaces, a page's
 //                          sail:// refused; never `open sail://…`; needs SAIL_STATE_DIR; Dev/ControlURLProbes.swift), then quit
+//   SAIL_ONBOARDING_TEST=1  only the first-run setup checks (stand-ins for every macOS step, a stand-in Ollama on a
+//                          loopback port; needs SAIL_STATE_DIR; with SAIL_ONBOARDING=1 also the window; Dev/OnboardingProbes.swift)
 //   SAIL_FULLSCREEN_TEST=1 only the video full-screen checks (enter/exit loops, Esc, tab switch, ⌘W,
 //                          sleep, splits, a full-screen window; Dev/FullscreenProbes.swift), then quit.
 //                          Needs the window in front. SAIL_FULLSCREEN_VERBOSE=1 prints more;
@@ -117,6 +119,19 @@ extension Browser {
             Task { @MainActor in
                 var failures = 0
                 await runClipboardDownloadSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_ONBOARDING_TEST"] != nil {  // first-run setup (Dev/OnboardingProbes.swift)
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                var failures = 0
+                await runOnboardingSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }

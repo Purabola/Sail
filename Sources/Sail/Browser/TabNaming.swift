@@ -318,7 +318,7 @@ extension Browser {
             }
             guard text.filter(\.isLetter).count >= 20 else { return }
             let name = await LocalModel.shared.title(forText: text, site: url.host() ?? "", url: key,
-                                                     modelFile: self.settings.tabNamingModel)
+                                                     modelFile: self.settings.tabNamingModel, engine: self.settings.localModelEngine)
             self.tabNameCache[key] = name.map { ($0, .model) } ?? .some(nil)
             // Still on that page, and still not renamed by you meanwhile.
             guard let name, TabNaming.key(tab.url) == key, tab.customTitle == nil else { return }

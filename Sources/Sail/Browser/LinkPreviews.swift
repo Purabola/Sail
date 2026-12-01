@@ -807,6 +807,12 @@ extension Browser {
         }
     }
 
+    /// A preview the model said nothing for. No engine has the model: the page's own facts are the
+    /// preview, not a failure. An engine that didn't answer: a failure, unless there are facts.
+    static func unansweredPhase(_ facts: LinkFacts, hasEngine: Bool) -> HoverPreview.Phase {
+        facts.hasStructuredFacts || (!hasEngine && !facts.text.isEmpty) ? .done : .failed("The model on this Mac didn't answer in time")
+    }
+
     /// Enough text for the model to say something the facts don't.
     static func worthSummarizing(_ facts: LinkFacts) -> Bool { facts.text.count >= 200 }
 
@@ -831,7 +837,8 @@ extension Browser {
         }
         let reply = await LocalModel.shared.previewBullets(
             text: facts.description.isEmpty ? facts.text : facts.description + "\n" + facts.text, facts: facts.promptLines,
-            title: facts.title, site: facts.site, product: product, modelFile: settings.tabNamingModel) { text in
+            title: facts.title, site: facts.site, product: product, modelFile: settings.tabNamingModel,
+            engine: settings.localModelEngine) { text in
                 apply(text, finished: false) < 5
             }
         guard !Task.isCancelled else { return }
@@ -842,7 +849,7 @@ extension Browser {
         let said = !preview.bullets.isEmpty || !preview.summary.isEmpty
         preview.summarized = said
         if !said {
-            preview.phase = facts.hasStructuredFacts ? .done : .failed("The model on this Mac didn't answer in time")
+            preview.phase = Self.unansweredPhase(facts, hasEngine: LocalModel.shared.hasEngine)
         } else {
             preview.phase = .done
             previewer.store(preview.url, .init(facts: facts, bullets: preview.bullets, failure: nil, summary: preview.summary))
