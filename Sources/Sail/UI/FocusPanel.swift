@@ -69,7 +69,8 @@ final class FocusPanel {
         return NSRect(origin: CGPoint(x: x, y: y), size: size)
     }
 
-    /// After a drag: spring to the closest corner of the screen it was dropped on, and remember it.
+    /// After a drag: ease into the closest corner of the screen it was dropped on (no overshoot),
+    /// and remember it.
     private func settleInNearestCorner() {
         let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
         let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? panel.screen ?? NSScreen.main
@@ -85,7 +86,7 @@ final class FocusPanel {
         let target = frame(for: corner, size: panel.frame.size, on: screen)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.3
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.05)
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.0)
             panel.animator().setFrame(target, display: true)
         }
     }

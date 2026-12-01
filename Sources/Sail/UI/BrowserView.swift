@@ -4,7 +4,8 @@ import WebKit
 enum Layout {
     /// Corner radius of the page area (and split panes), in the same smooth "continuous" curve as
     /// macOS windows and screen corners, so the nested rounded shapes look like they belong together.
-    static let pageCorner: CGFloat = 14
+    /// On the Theme radius scale (Keys: the page is a sheet on the desk).
+    static let pageCorner: CGFloat = Theme.Radius.sheet
 }
 
 struct BrowserView: View {
@@ -17,29 +18,29 @@ struct BrowserView: View {
                 Sidebar()
                     .frame(width: browser.settings.sidebarWidth)
                     .overlay(alignment: .trailing) { SidebarResizeHandle() }
-                    .transition(.move(edge: .leading))
+                    .transition(Theme.Motion.reduce ? .opacity : .move(edge: .leading))
             }
             content
                 .overlay(alignment: .topTrailing) {
-                    if browser.isFinding { FindBar().transition(.opacity.combined(with: .move(edge: .top))) }
+                    if browser.isFinding { FindBar().transition(Theme.Motion.slide(.top)) }
                 }
-                .animation(.easeOut(duration: 0.15), value: browser.isFinding)
+                .animation(Theme.Motion.enter, value: browser.isFinding)
                 .overlay(alignment: .topTrailing) {
-                    if browser.isGoingToPage { PageBar().transition(.opacity.combined(with: .move(edge: .top))) }
+                    if browser.isGoingToPage { PageBar().transition(Theme.Motion.slide(.top)) }
                 }
-                .animation(.easeOut(duration: 0.15), value: browser.isGoingToPage)
+                .animation(Theme.Motion.enter, value: browser.isGoingToPage)
                 .overlay { SplitDropZones() }
                 .overlay(alignment: .top) { SavePasswordBar() }
                 .overlay(alignment: .bottomLeading) { LinkPreview() }
                 .overlay(alignment: .top) { SplitPickBanner() }
                 .overlay(alignment: .top) { CodePill() }
-                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: browser.codeOffer)
-                .animation(.easeOut(duration: 0.2), value: browser.pendingSave)
-                .padding(EdgeInsets(top: 8, leading: browser.sidebarVisible ? 0 : 8, bottom: 8, trailing: 8))
+                .animation(Theme.Motion.enter, value: browser.codeOffer)
+                .animation(Theme.Motion.enter, value: browser.pendingSave)
+                .padding(EdgeInsets(top: Theme.Spacing.m, leading: browser.sidebarVisible ? 0 : Theme.Spacing.m,
+                                    bottom: Theme.Spacing.m, trailing: Theme.Spacing.m))
         }
-        // Flat tint in the Space's color (no blur; cheaper to draw).
-        .background(browser.space.color.opacity(0.22))
-        .background(Color(nsColor: .windowBackgroundColor))
+        // The desk: one neutral flat colour, no Space tint (Keys; no blur, cheap to draw).
+        .background(Theme.desk)
         .overlay(alignment: .leading) { hiddenSidebarReveal }
         .overlay(alignment: .bottom) { Toast() }
         // Peek and the shift-hover preview (PLAN.md 60), under the command bar and Focus.
@@ -52,31 +53,31 @@ struct BrowserView: View {
             openWindow(id: id)
         }
         // The thin strip above the page also acts like a title bar (drag, double-click to fill).
-        .overlay(alignment: .top) { TitleBarArea().frame(height: 8) }
+        .overlay(alignment: .top) { TitleBarArea().frame(height: Theme.Spacing.m) }
         .overlay {
             if browser.commandBar != nil {
                 CommandBar()
-                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                    .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.14), value: browser.commandBar)
+        .animation(Theme.Motion.enter, value: browser.commandBar)
         // Focus: the Start Focus sheet, then the challenge over everything.
         .overlay {
             if browser.focusSetup != nil {
                 FocusSetupOverlay()
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    .transition(.opacity)
             }
         }
-        .animation(FocusStyle.spring, value: browser.focusSetup != nil)
+        .animation(Theme.Motion.enter, value: browser.focusSetup != nil)
         .overlay {
             FocusChallengeOverlay()
                 .transition(.opacity)
         }
-        .animation(.easeOut(duration: 0.2), value: browser.focusChallenge)
+        .animation(Theme.Motion.enter, value: browser.focusChallenge)
         .ignoresSafeArea()
-        .animation(.easeOut(duration: 0.18), value: browser.sidebarVisible)
-        .animation(.easeOut(duration: 0.22), value: browser.currentSpaceID)  // Space color fades across
-        .animation(.easeOut(duration: 0.15), value: browser.sidebarPeek)
+        .animation(Theme.Motion.enter, value: browser.sidebarVisible)
+        .animation(Theme.Motion.space, value: browser.currentSpaceID)  // Space marks fade across
+        .animation(Theme.Motion.enter, value: browser.sidebarPeek)
         // Arc hides the window buttons along with the sidebar, so they don't sit on top of the page.
         .onChange(of: browser.sidebarVisible) { _, _ in browser.updateWindowButtons() }
         .onChange(of: browser.sidebarPeek) { _, _ in browser.updateWindowButtons() }
@@ -116,18 +117,22 @@ struct BrowserView: View {
                 .overlay { if let tab = browser.selectedTab { FocusBlockedPage(tab: tab) } }
                 .background { PageShadow(opacity: 0.15, radius: 3) }
         } else if let tab = browser.selectedTab {
-            RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Theme.page)
                 .overlay { FocusBlockedPage(tab: tab) }
+                .background { PageShadow(opacity: 0.15, radius: 3) }
         } else {
             RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(Theme.page)
                 .overlay {
-                    VStack(spacing: 6) {
-                        Text("No tab open").font(.headline)
+                    VStack(spacing: Theme.Spacing.s) {
+                        Text("No tab open").font(Theme.Fonts.heading).foregroundStyle(Theme.text)
                         Text(browser.binding(.newTab).map { "Press \($0.display) to search or open a site" }
-                             ?? "Choose File › New Tab to search or open a site").foregroundStyle(.secondary)
+                             ?? "Choose File › New Tab to search or open a site")
+                            .font(Theme.Fonts.body)
+                            .foregroundStyle(Theme.textSecondary)
                     }
                 }
+                .background { PageShadow(opacity: 0.15, radius: 3) }
         }
     }
 
@@ -137,13 +142,15 @@ struct BrowserView: View {
             if browser.sidebarPeek {
                 Sidebar()
                     .frame(width: browser.settings.sidebarWidth)
-                    .background(browser.space.color.opacity(0.22))
-                    .background(Color(nsColor: .windowBackgroundColor))
+                    .background(Theme.desk)
                     .clipShape(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous))
-                    .shadow(color: .black.opacity(0.25), radius: 16, x: 4)
-                    .padding(.vertical, 6)
-                    .padding(.leading, 6)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .overlay(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
+                        .strokeBorder(Theme.hairline, lineWidth: 1))
+                    // The float's shadow sits on a plain shape behind it, never on the sidebar's content.
+                    .background { PanelSurface(radius: Layout.pageCorner, elevation: 2) }
+                    .padding(.vertical, Theme.Spacing.s)
+                    .padding(.leading, Theme.Spacing.s)
+                    .transition(Theme.Motion.slide(.leading))
                     .onHover { inside in
                         browser.peekHovering = inside
                         if !inside { browser.endPeekWhenIdle() }
@@ -151,8 +158,8 @@ struct BrowserView: View {
             } else {
                 // Starts below the window's top edge so reaching for the window controls doesn't trigger it.
                 Color.clear
-                    .frame(width: 8)
-                    .padding(.top, 12)
+                    .frame(width: Theme.Spacing.m)
+                    .padding(.top, Theme.Spacing.l)
                     .contentShape(Rectangle())
                     .onHover { if $0 { browser.sidebarPeek = true } }
             }
@@ -337,7 +344,7 @@ final class WebViewContainer: NSView {
         layer?.cornerCurve = .continuous
         // SAIL_NO_MASK: square page corners (performance experiment: does clipping cost frames?)
         layer?.masksToBounds = ProcessInfo.processInfo.environment["SAIL_NO_MASK"] == nil
-        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor  // behind a page that hasn't painted yet
+        layer?.backgroundColor = Theme.Palette.page.cgColor  // behind a page that hasn't painted yet
         NotificationCenter.default.addObserver(self, selector: #selector(otherHolderLeft(_:)),
                                                name: Self.released, object: nil)
     }
@@ -384,7 +391,7 @@ final class WebViewContainer: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            layer?.backgroundColor = Theme.Palette.page.cgColor
         }
     }
 
@@ -445,7 +452,7 @@ enum SpaceSwipe {
                 // Far enough and clearly horizontal over the whole gesture: switch once per gesture.
                 if abs(accumulated) > 70, abs(accumulated) > 2 * abs(accumulatedY) {
                     tracking = false
-                    withAnimation(.easeOut(duration: 0.2)) {
+                    withAnimation(Theme.Motion.space) {
                         browser.switchSpace(offset: accumulated < 0 ? 1 : -1)
                     }
                     return nil
@@ -474,8 +481,9 @@ enum SpaceSwipe {
 /// Drawn in SwiftUI (not NSSplitView, which reserves space for the hidden title bar).
 struct SplitContent: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     let split: SplitGroup
-    private static let gap: CGFloat = 8
+    private static let gap: CGFloat = Theme.Spacing.m
     private static let minPane: CGFloat = 120
 
     var body: some View {
@@ -604,30 +612,31 @@ struct SplitContent: View {
                     .overlay { LoadErrorPage(tab: tab) }
                     .overlay { FocusBlockedPage(tab: tab) }
             } else {
-                RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Theme.page)
                     .overlay { FocusBlockedPage(tab: tab) }
             }
         }
         .overlay {
-            // The focused pane gets an outline in the Space's color.
+            // The focused pane gets an outline: the Space's colour as a mark.
             RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
-                .stroke(isFocused ? browser.space.color : .clear, lineWidth: 2)
+                .stroke(isFocused ? Theme.mark(browser.space.color, scheme) : .clear, lineWidth: 2)
         }
         .overlay(alignment: .topTrailing) {
             if browser.hoveredPaneID == tab.id {
-                HStack(spacing: 2) {
+                HStack(spacing: Theme.Spacing.xxs) {
                     let next = split.layout.next(paneCount: split.tabIDs.count)
                     IconButton(symbol: next.symbol, help: "Switch to \(next.name)") { browser.toggleSplitLayout() }
                     IconButton(symbol: "rectangle.badge.minus", help: "Remove from Split View") {
                         browser.removeFromSplit(tab)
                     }
                 }
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                .padding(8)
+                .padding(Theme.Spacing.xxs)
+                .panelSurface(radius: Theme.Radius.panel, elevation: 1)
+                .padding(Theme.Spacing.m)
                 .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.12), value: browser.hoveredPaneID)
+        .animation(Theme.Motion.hover, value: browser.hoveredPaneID)
         .background { PageShadow(opacity: 0.12, radius: 2) }
         // The pane's buttons (layout, remove from split) stay hidden until the pointer reaches the
         // pane's top-right corner. Tracked from the pointer's position, so nothing covers the page.
@@ -654,6 +663,7 @@ struct SplitContent: View {
 /// times, so they never block clicks.
 struct SplitDropZones: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if let dragging = browser.draggingTabID, let current = browser.selectedTab,
@@ -677,7 +687,7 @@ struct SplitDropZones: View {
                     .padding(.horizontal, layout == .rows ? 0 : 140)
                 }
             }
-            .padding(10)
+            .padding(Theme.Spacing.l)
             .transition(.opacity)
         }
     }
@@ -701,19 +711,21 @@ struct SplitDropZones: View {
         let targeted = browser.dropTargetID == edge.id
         let size: CGFloat = targeted ? 180 : 120
         let vertical = edge.layout == .columns
-        return RoundedRectangle(cornerRadius: 12)
-            .fill(browser.space.color.opacity(targeted ? 0.35 : 0.15))
+        let mark = Theme.mark(browser.space.color, scheme)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.sheet, style: .continuous)
+        return shape
+            .fill(Theme.panel.opacity(targeted ? 0.92 : 0.8))
+            .overlay { shape.fill(mark.opacity(targeted ? 0.22 : 0.1)) }
             .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(browser.space.color.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                shape.strokeBorder(mark, style: StrokeStyle(lineWidth: targeted ? 2 : 1.5, dash: [6, 5]))
             }
             .overlay {
                 Label("Split", systemImage: edge.symbol)
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(.primary.opacity(0.8))
+                    .font(Theme.Fonts.rowEmphasis)
+                    .foregroundStyle(Theme.text)
             }
             .frame(width: vertical ? size : nil, height: vertical ? nil : size * 0.75)
-            .animation(.easeOut(duration: 0.15), value: targeted)
+            .animation(Theme.Motion.hover, value: targeted)
             .dropDestination(for: String.self) { items, _ in
                 guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
                 browser.addToSplit(tab, alongside: base, first: edge.first, layout: edge.layout)
@@ -732,14 +744,15 @@ struct LinkPreview: View {
     var body: some View {
         if let link = browser.selectedTab?.hoveredLink {
             Text(link)
-                .font(.caption)
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .padding(.horizontal, Theme.Spacing.m)
+                .padding(.vertical, Theme.Spacing.xs)
+                .panelSurface(radius: Theme.Radius.key, elevation: 1)
                 .frame(maxWidth: 520, alignment: .leading)
-                .padding(8)
+                .padding(Theme.Spacing.m)
                 .allowsHitTesting(false)
         }
     }
@@ -748,27 +761,27 @@ struct LinkPreview: View {
 /// A brief confirmation at the bottom of the window, e.g. "Link copied".
 struct Toast: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
             if let message = browser.toast {
                 Label {
-                    Text(message)
+                    Text(message).foregroundStyle(Theme.text)
                 } icon: {
                     Image(systemName: browser.toastSymbol)
-                        .foregroundStyle(browser.space.color)
-                        .symbolEffect(.bounce, value: message)
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(Theme.mark(browser.space.color, scheme))
                 }
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.85)))
+                    .font(Theme.Fonts.rowEmphasis)
+                    .padding(.horizontal, Theme.Spacing.l + Theme.Spacing.xxs)
+                    .padding(.vertical, Theme.Spacing.m)
+                    .panelSurface(radius: Theme.Radius.panel, elevation: 1)
+                    .padding(.bottom, Theme.Spacing.xxl)
+                    .transition(Theme.Motion.slide(.bottom))
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: browser.toast)
+        .animation(Theme.Motion.enter, value: browser.toast)
         .allowsHitTesting(false)
     }
 }
@@ -779,7 +792,7 @@ struct SidebarResizeHandle: View {
 
     var body: some View {
         Color.clear
-            .frame(width: 6)
+            .frame(width: Theme.Spacing.s)
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
             .gesture(
@@ -804,29 +817,36 @@ struct LoadErrorPage: View {
 
     var body: some View {
         if let error = tab.loadError {
-            VStack(spacing: 10) {
+            VStack(spacing: Theme.Spacing.l) {
                 Image(systemName: error.symbol)
-                    .font(.system(size: 34, weight: .light))
-                    .foregroundStyle(.secondary)
-                Text(error.title).font(.title3.weight(.semibold))
+                    .font(Theme.Fonts.display(32))
+                    .fontWeight(.light)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+                Text(error.title)
+                    .font(Theme.Fonts.display(20))
+                    .foregroundStyle(Theme.text)
+                    .multilineTextAlignment(.center)
                 Text(error.detail)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 380)
                 if let url = error.url {
-                    Text(url.absoluteString).font(.caption).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    Text(url.absoluteString).font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: 380)
                 }
                 Button("Try Again") {
                     tab.loadError = nil
                     if let url = error.url { tab.load(url) } else { tab.webView?.reload() }
                 }
-                .controlSize(.large)
-                .padding(.top, 6)
+                .buttonStyle(.key)
+                .padding(.top, Theme.Spacing.s)
             }
-            .padding(30)
+            .padding(Theme.Spacing.xxl + Theme.Spacing.m)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Theme.page)
             .clipShape(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous))
         }
     }
@@ -835,26 +855,29 @@ struct LoadErrorPage: View {
 /// While picking a split partner (⇧⌘D) with the command bar closed: what's happening, and Cancel.
 struct SplitPickBanner: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if let base = browser.splitPick, browser.commandBar == nil {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.l) {
                 Image(systemName: "rectangle.split.2x1")
+                    .font(Theme.Icons.font)
+                    .foregroundStyle(Theme.mark(browser.space.color, scheme))
                 Text("Click a tab to show next to “\(base.displayTitle)” — in any Space")
+                    .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Button("Cancel") { browser.cancelSplitPick() }
-                    .controlSize(.small)
+                    .buttonStyle(.key)
             }
-            .font(.callout)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().stroke(browser.space.color.opacity(0.6), lineWidth: 1))
-            .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
-            .padding(.top, 12)
+            .font(Theme.Fonts.body)
+            .padding(.leading, Theme.Spacing.l + Theme.Spacing.xxs)
+            .padding(.trailing, Theme.Spacing.s)
+            .padding(.vertical, Theme.Spacing.s)
+            .panelSurface(radius: Theme.Radius.panel, elevation: 1)
+            .padding(.top, Theme.Spacing.l)
             .frame(maxWidth: 520)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(Theme.Motion.slide(.top))
         }
     }
 }
@@ -863,43 +886,52 @@ struct SplitPickBanner: View {
 /// Access, how to allow it).
 struct CodePill: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
+    /// The code itself: row size, monospaced, semibold (built from Theme.Fonts).
+    private static let codeFont = Theme.Fonts.rowEmphasis.monospaced().weight(.semibold)
 
     var body: some View {
         if let offer = browser.codeOffer, browser.visibleTabs.contains(where: { $0.id == offer.tabID }) {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.l) {
                 if let found = offer.found {
                     Image(systemName: found.source == "Mail" ? "envelope.fill" : "message.fill")
-                        .foregroundStyle(browser.space.color)
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(Theme.mark(browser.space.color, scheme))
                     Text(found.code)
-                        .font(.system(.body, design: .monospaced).weight(.semibold))
-                    Text("from \(found.source)").font(.caption).foregroundStyle(.secondary)
+                        .font(Self.codeFont)
+                        .foregroundStyle(Theme.text)
+                    Text("from \(found.source)").font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                         .help(found.from)
+                    // The deep (light-mode) mark keeps white text readable in both appearances.
                     Button("Fill") { browser.fillCode() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .buttonStyle(.key(prominent: Theme.markFill(browser.space.color)))
                     Button("Copy") { browser.copyCode() }
-                        .controlSize(.small)
+                        .buttonStyle(.key)
                 } else {
-                    Image(systemName: "lock.fill").foregroundStyle(.secondary)
+                    Image(systemName: "lock.fill").font(Theme.Icons.font).foregroundStyle(Theme.textSecondary)
                     Text("Allow Sail to read verification codes from Messages and Mail")
-                        .font(.callout)
+                        .font(Theme.Fonts.body)
+                        .foregroundStyle(Theme.text)
                     Button("Open Settings") { browser.openFullDiskAccessSettings() }
-                        .controlSize(.small)
+                        .buttonStyle(.key)
                 }
                 Button { browser.dismissCode() } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 15))
+                    Image(systemName: "xmark")
+                        .font(Theme.Icons.font)
+                        .frame(width: Theme.Icons.button - Theme.Spacing.s, height: Theme.Icons.button - Theme.Spacing.s)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.hover)
+                .foregroundStyle(Theme.textSecondary)
                 .help("Dismiss (Esc)")
+                .accessibilityLabel("Dismiss")
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().stroke(browser.space.color.opacity(0.5), lineWidth: 1))
-            .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
-            .padding(.top, 12)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .padding(.leading, Theme.Spacing.l + Theme.Spacing.xxs)
+            .padding(.trailing, Theme.Spacing.s)
+            .padding(.vertical, Theme.Spacing.s)
+            .panelSurface(radius: Theme.Radius.panel, elevation: 1)
+            .padding(.top, Theme.Spacing.l)
+            .transition(Theme.Motion.slide(.top))
             .help(offer.needsAccess ? "System Settings → Privacy & Security → Full Disk Access → turn on Sail" : "")
         }
     }
@@ -908,13 +940,31 @@ struct CodePill: View {
 /// The page's drop shadow, drawn by a plain rounded shape behind it. A shadow modifier on the page
 /// itself made macOS redraw the shadow from the page's pixels on every frame the page changed
 /// (costly on busy pages and benchmarks); this one is a fixed shape that never changes.
+///
+/// Keys: the page is a sheet lying on the desk. In dark mode its edge catches the light (a faint
+/// lit rim, brighter along the top) over a crisp contact shadow and a soft drop below; in light
+/// mode a hairline rim and a soft drop. `opacity` and `radius` set the soft drop.
 struct PageShadow: View {
     let opacity: Double
     let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
-            .fill(Color(nsColor: .windowBackgroundColor))
-            .shadow(color: .black.opacity(opacity), radius: radius, y: 1)
+        let dark = scheme == .dark
+        let shape = RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
+        shape
+            .fill(Theme.page)
+            // The rim sits half a point outside the page, so it shows around the page's edge.
+            .overlay {
+                RoundedRectangle(cornerRadius: Layout.pageCorner + 1, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(colors: dark ? [Color.white.opacity(0.13), Color.white.opacity(0.04)]
+                                                    : [Color.black.opacity(0.07), Color.black.opacity(0.11)],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1)
+                    .padding(-1)
+            }
+            .shadow(color: .black.opacity(dark ? 0.5 : 0.08), radius: 0, y: 1)
+            .shadow(color: .black.opacity(dark ? min(opacity * 2.4, 0.45) : opacity * 0.8), radius: radius * 2, y: radius)
     }
 }

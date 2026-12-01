@@ -12,7 +12,7 @@ struct ClassSection: View {
         let paused = space.classSchedule.paused
         // Paused (summer), only a class site you have open keeps a row.
         if !space.classes.isEmpty, !paused || !space.strayClassTabs.isEmpty {
-            VStack(spacing: 2) {
+            VStack(spacing: Theme.Spacing.xxs) {
                 if paused {
                     EmptyView()
                 } else if let item = space.shownClass {
@@ -31,8 +31,8 @@ struct ClassSection: View {
                 // Every other class, any time: packed up small until you open it.
                 if !space.drawerClasses.isEmpty { ClassDrawer() }
             }
-            .padding(.top, 2)
-            .padding(.bottom, 6)
+            .padding(.top, Theme.Spacing.xxs)
+            .padding(.bottom, Theme.Spacing.s)
             .transition(.opacity)
         }
     }
@@ -47,19 +47,17 @@ private struct ClassHeader: View {
 
     var body: some View {
         let space = browser.space
-        HStack(spacing: 6) {
-            Image(systemName: item.icon)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(item.color)
-                .frame(width: 18, height: 18)
-                .background(item.color.opacity(0.18), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        HStack(spacing: Theme.Spacing.s) {
+            ClassMark(symbol: item.icon, color: item.color)
             Text(item.name)
-                .font(.system(size: 12, weight: .semibold))
+                .font(Theme.Fonts.rowEmphasis)
+                .foregroundStyle(Theme.text)
                 .lineLimit(1)
-            Spacer(minLength: 4)
+            Spacer(minLength: Theme.Spacing.xs)
             Text(timeText(space))
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .font(Theme.Fonts.caption)
+                .monospacedDigit()
+                .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .layoutPriority(-1)
             if space.classOverride != nil, !browser.isOffSchedule(in: space) {
@@ -70,9 +68,9 @@ private struct ClassHeader: View {
             }
             ClassMenuButton()
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 2)
-        .frame(height: 26)
+        .padding(.leading, Theme.Spacing.m)
+        .padding(.trailing, Theme.Spacing.xxs)
+        .frame(height: Theme.Spacing.xxl + Theme.Spacing.xxs)
         .contentShape(Rectangle())
         .contextMenu { ClassMenuItems() }
         .modifier(HeaderDrop(item: item, snapshot: snapshot))
@@ -92,7 +90,7 @@ private struct HeaderDrop: ViewModifier {
         } else {
             content
                 .tabDropTarget(id: item.id, browser: browser) { .classSite(item, index: 0) }
-                .overlay(alignment: .bottom) { DropIndicator(visible: browser.dropTargetID == item.id).offset(y: 2) }
+                .overlay(alignment: .bottom) { DropIndicator(visible: browser.dropTargetID == item.id).offset(y: Theme.Spacing.xxs) }
         }
     }
 }
@@ -107,9 +105,9 @@ private struct SnapshotRowButton: View {
     var body: some View {
         if snapshot {
             Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
+                .font(Theme.Icons.small)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: SidebarMetrics.rowButton, height: SidebarMetrics.rowButton)
         } else {
             RowButton(symbol: symbol, help: help, action: action)
         }
@@ -124,19 +122,20 @@ private struct ClassRowPreview: View {
 
     var body: some View {
         let selected = browser.space.selectedTabID == tab.id
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.m) {
             Favicon(url: tab.url, isLoading: false).opacity(tab.isAwake ? 1 : 0.5)
-            Text(tab.displayTitle).lineLimit(1).truncationMode(.tail)
+            Text(tab.displayTitle)
+                .font(Theme.Fonts.row)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
             ClassBadge(tab: tab)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 34)
-        .background {
-            RoundedRectangle(cornerRadius: 9)
-                .fill(selected ? AnyShapeStyle(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white) : AnyShapeStyle(.clear))
-                .shadow(color: .black.opacity(selected ? 0.1 : 0), radius: 1.5, y: 1)
-        }
+        .padding(.horizontal, SidebarMetrics.inset)
+        .frame(height: SidebarMetrics.tabHeight)
+        // Same as TabRow: the selected site stands up as a key.
+        .background { KeySurface(raised: selected) }
     }
 }
 
@@ -165,12 +164,12 @@ private struct ClassDropZone: View {
     var body: some View {
         let id = dropID
         Color.clear
-            .frame(height: item.tabs.isEmpty ? 30 : 8)
+            .frame(height: item.tabs.isEmpty ? Theme.Spacing.rowHeight : Theme.Spacing.m)
             .overlay {
                 if item.tabs.isEmpty {
                     Text(browser.dropTargetID == id ? "Drop to add to \(item.name)" : "Drag tabs here for \(item.name)")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.textTertiary)
                 }
             }
             .overlay(alignment: .top) { DropIndicator(visible: browser.dropTargetID == id && !item.tabs.isEmpty) }
@@ -196,28 +195,30 @@ private struct ClassStatusRow: View {
     var body: some View {
         let space = browser.space
         let schedule = space.classSchedule
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: symbol(space))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18, height: 18)
-                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .font(Theme.Icons.small)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: ClassMark.side, height: ClassMark.side)
+                    .keySurface(radius: Theme.Radius.small)
                 VStack(alignment: .leading, spacing: 1) {
                     // Brunch, Lunch, Tutorial: what's on now, then what's next.
                     if let text = breakText(space) {
                         Text(text)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.primary.opacity(0.75))
+                            .font(Theme.Fonts.rowEmphasis)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.text)
                             .lineLimit(1)
                     }
                     Text(title(space))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Fonts.detail.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                         .truncationMode(.tail)
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: Theme.Spacing.xs)
                 ClassMenuButton()
             }
             if browser.isOffSchedule(in: space) {
@@ -227,11 +228,12 @@ private struct ClassStatusRow: View {
                 rotationChips(space)
             }
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 2)
-        .padding(.vertical, 4)
-        .frame(minHeight: 30)
-        .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(.leading, Theme.Spacing.m)
+        .padding(.trailing, Theme.Spacing.xxs)
+        .padding(.vertical, Theme.Spacing.xs)
+        .frame(minHeight: Theme.Spacing.rowHeight)
+        // The "Next:" row is set into the desk, a tray holding what's coming.
+        .traySurface(radius: Theme.Radius.key)
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -284,10 +286,10 @@ private struct ClassStatusRow: View {
 
     private func rotationChips(_ space: Space) -> some View {
         let day = browser.classTargetDay(in: space)
-        return HStack(spacing: 4) {
+        return HStack(spacing: Theme.Spacing.xs) {
             Text(browser.classDayName(day) == "Today" ? "Today is" : "\(browser.classDayName(day)) is")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.textSecondary)
             ForEach(0..<space.classSchedule.rotationLength, id: \.self) { index in
                 Button(ClassSchedule.rotationName(index)) { browser.setRotation(index, on: day, in: space) }
                     .buttonStyle(ClassChipStyle(color: space.color))
@@ -302,29 +304,35 @@ private struct ClassChips: View {
     let classes: [SchoolClass]
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xs) {
             ForEach(classes) { item in
                 Button { browser.showClass(item) } label: {
                     Image(systemName: item.icon)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(item.color)
-                        .frame(width: 24, height: 22)
-                        .background(item.color.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .font(Theme.Icons.small)
+                        .frame(width: Theme.Spacing.xxl, height: Theme.Spacing.xl + Theme.Spacing.s)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ClassChipStyle(color: item.color))
                 .help("Show \(item.name)")
+                .accessibilityLabel("Show \(item.name)")
             }
         }
     }
 }
 
+/// A small chip that is a key: raised at rest, sinks while pressed; its label in the given
+/// colour as a mark.
 struct ClassChipStyle: ButtonStyle {
     let color: Color
+    @Environment(\.colorScheme) private var colorScheme
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 11, weight: .semibold))
-            .frame(minWidth: 24, minHeight: 20)
-            .background(color.opacity(configuration.isPressed ? 0.35 : 0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .font(Theme.Fonts.caption.weight(.semibold))
+            .foregroundStyle(Theme.mark(color, colorScheme))
+            .frame(minWidth: Theme.Spacing.xxl, minHeight: Theme.Spacing.xl + Theme.Spacing.xs)
+            .background { KeySurface(raised: true, pressed: configuration.isPressed, radius: Theme.Radius.control) }
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            .animation(Theme.Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -335,19 +343,21 @@ private struct ClassMenuButton: View {
     var body: some View {
         if snapshot {
             Image(systemName: "ellipsis")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
+                .font(Theme.Icons.small)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: SidebarMetrics.rowButton, height: SidebarMetrics.rowButton)
         } else {
             Menu { ClassMenuItems() } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(Theme.Icons.small)
+                    .foregroundStyle(Theme.textSecondary)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .frame(width: 20, height: 20)
+            .frame(width: SidebarMetrics.rowButton, height: SidebarMetrics.rowButton)
             .help("Classes")
+            .accessibilityLabel("Classes")
         }
     }
 }
@@ -410,18 +420,34 @@ struct ClassMenuItems: View {
 /// On a class's site shown outside its class (a split, or after the bell): that class's icon.
 struct ClassBadge: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
     let tab: Tab
 
     var body: some View {
         if let item = browser.space.schoolClass(of: tab), item.id != browser.space.shownClassID {
-            Image(systemName: item.icon)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(item.color)
-                .padding(.vertical, 2)
-                .padding(.horizontal, 3)
-                .background(item.color.opacity(0.22), in: RoundedRectangle(cornerRadius: 4))
+            SidebarBadge(symbol: item.icon, color: Theme.mark(item.color, colorScheme))
                 .help("A \(item.name) site")
+                .accessibilityLabel("A \(item.name) site")
         }
+    }
+}
+
+/// A class's icon on a small tile tinted with its colour (the class dot): the header, the drawer.
+private struct ClassMark: View {
+    static let side: CGFloat = Theme.Spacing.xl + Theme.Spacing.xxs
+    @Environment(\.colorScheme) private var colorScheme
+    let symbol: String
+    let color: Color
+    var strong = false
+
+    var body: some View {
+        let mark = Theme.mark(color, colorScheme)
+        Image(systemName: symbol)
+            .font(Theme.Icons.small)
+            .foregroundStyle(mark)
+            .frame(width: Self.side, height: Self.side)
+            .background(mark.opacity(strong ? 0.24 : 0.16),
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
     }
 }
 
@@ -434,26 +460,28 @@ private struct ClassDrawer: View {
 
     var body: some View {
         let space = browser.space
-        VStack(spacing: 2) {
-            HStack(spacing: 5) {
+        VStack(spacing: Theme.Spacing.xxs) {
+            HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(Theme.Icons.small)
+                    .imageScale(.small)
                     .rotationEffect(.degrees(space.classDrawerOpen ? 90 : 0))
                 Text("Classes")
-                    .font(.system(size: 11, weight: .semibold))
+                    .sectionLabel()
                 if !space.classDrawerOpen {
                     Text("\(space.drawerClasses.count)")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                        .font(Theme.Fonts.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .frame(height: 22)
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, SidebarMetrics.inset)
+            .frame(height: Theme.Spacing.xl + Theme.Spacing.s)
             .contentShape(Rectangle())
             .onTapGesture {
-                withAnimation(.easeOut(duration: 0.18)) {
+                withAnimation(Theme.Motion.enter) {
                     space.classDrawerOpen.toggle()
                     if !space.classDrawerOpen { space.openClassFolders = [] }
                 }
@@ -465,21 +493,21 @@ private struct ClassDrawer: View {
                     if space.openClassFolders.contains(item.id) {
                         ForEach(item.tabs) { tab in
                             ClassLinkRow(tab: tab)
-                                .padding(.leading, 14)
+                                .padding(.leading, Theme.Spacing.l + Theme.Spacing.xxs)
                         }
                         if item.tabs.isEmpty {
                             Text("No sites yet: drag a tab onto \(item.name)")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .font(Theme.Fonts.caption)
+                                .foregroundStyle(Theme.textTertiary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 38)
-                                .frame(height: 22)
+                                .padding(.leading, Theme.Spacing.xxl + Theme.Spacing.l + Theme.Spacing.xxs)
+                                .frame(height: Theme.Spacing.xl + Theme.Spacing.s)
                         }
                     }
                 }
             }
         }
-        .padding(.top, 2)
+        .padding(.top, Theme.Spacing.xxs)
     }
 }
 
@@ -493,30 +521,27 @@ private struct ClassFolderRow: View {
     var body: some View {
         let space = browser.space
         let open = space.openClassFolders.contains(item.id)
-        let row = HStack(spacing: 8) {
-            Image(systemName: item.icon)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(item.color)
-                .frame(width: 18, height: 18)
-                .background(item.color.opacity(open ? 0.24 : 0.14), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            Text(item.name).lineLimit(1)
+        let row = HStack(spacing: Theme.Spacing.m) {
+            ClassMark(symbol: item.icon, color: item.color, strong: open)
+            Text(item.name).font(Theme.Fonts.row).foregroundStyle(Theme.text).lineLimit(1)
             Spacer(minLength: 0)
             if !open, !item.tabs.isEmpty {
                 Text("\(item.tabs.count)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .font(Theme.Fonts.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary)
             }
             Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .font(Theme.Icons.small)
+                .foregroundStyle(Theme.textTertiary)
                 .rotationEffect(.degrees(open ? 90 : 0))
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(.primary.opacity(browser.dropTargetID == dropID ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .padding(.horizontal, SidebarMetrics.inset)
+        .frame(height: Theme.Spacing.rowHeight)
+        .background { if browser.dropTargetID == dropID { DropTargetFill(radius: Theme.Radius.key) } }
         .contentShape(Rectangle())
         .onTapGesture {
-            withAnimation(.easeOut(duration: 0.15)) {
+            withAnimation(Theme.Motion.enter) {
                 if open { space.openClassFolders.remove(item.id) } else { space.openClassFolders.insert(item.id) }
             }
         }
@@ -551,17 +576,18 @@ private struct ClassLinkRow: View {
     let tab: Tab
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.m) {
             Favicon(url: tab.url ?? tab.pinnedURL, isLoading: false)
-            Text(tab.displayTitle).lineLimit(1).truncationMode(.tail)
+            Text(tab.displayTitle).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 0)
             Image(systemName: "arrow.up.forward")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .font(Theme.Icons.small)
+                .imageScale(.small)
+                .foregroundStyle(Theme.textTertiary)
         }
-        .font(.system(size: 12.5))
-        .padding(.horizontal, 10)
-        .frame(height: 28)
+        .font(Theme.Fonts.row)
+        .padding(.horizontal, SidebarMetrics.inset)
+        .frame(height: Theme.Icons.button)
         .contentShape(Rectangle())
         .onTapGesture { browser.openFromClassDrawer(tab) }
         .contextMenu {

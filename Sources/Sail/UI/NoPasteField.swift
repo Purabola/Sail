@@ -108,7 +108,7 @@ struct NoPasteField: NSViewRepresentable {
     @Binding var text: String
     var multiline = false
     var monospaced = false
-    var fontSize: CGFloat = 16
+    var fontSize: CGFloat = FocusStyle.FieldSize.answer
     var editable = true
     var caret: Color = .accentColor
     var focusToken = 0
@@ -158,9 +158,10 @@ struct NoPasteField: NSViewRepresentable {
     private func apply(to textView: NSTextView) {
         let base = monospaced ? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium)
                               : NSFont.systemFont(ofSize: fontSize, weight: .medium)
-        let font = base.fontDescriptor.withDesign(monospaced ? .monospaced : .rounded).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? base
+        // SF Pro (or SF Mono), like the rest of Sail; the colour is Theme's text token.
+        let font = monospaced ? (base.fontDescriptor.withDesign(.monospaced).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? base) : base
         if textView.font != font { textView.font = font }
-        textView.textColor = .labelColor
+        textView.textColor = Theme.Palette.text
         textView.insertionPointColor = NSColor(caret)
         if textView.isEditable != editable {
             textView.isEditable = editable
@@ -220,7 +221,7 @@ struct NoPasteField: NSViewRepresentable {
 }
 
 /// A challenge answer box: the no-paste field with a placeholder, or (in design renders, where
-/// AppKit can't be drawn) plain text in the same font.
+/// AppKit can't be drawn) plain text in the same font. It sits in a well (ChallengeWell).
 struct ChallengeInput: View {
     @Environment(\.focusSnapshot) private var snapshot
     @Environment(Browser.self) private var browser: Browser?
@@ -228,19 +229,19 @@ struct ChallengeInput: View {
     var placeholder: String
     var multiline = false
     var monospaced = false
-    var fontSize: CGFloat = 16
+    var fontSize: CGFloat = FocusStyle.FieldSize.answer
     var editable = true
     var caret: Color = .accentColor
     var focusToken = 0
     var onSubmit: () -> Void = {}
 
     var body: some View {
-        let font = Font.system(size: fontSize, weight: .medium, design: monospaced ? .monospaced : .rounded)
+        let font = Font.system(size: fontSize, weight: .medium, design: monospaced ? .monospaced : .default)
         ZStack(alignment: .topLeading) {
             if snapshot {
                 Text(text.isEmpty ? placeholder : text)
                     .font(font)
-                    .foregroundStyle(text.isEmpty ? .tertiary : .primary)
+                    .foregroundStyle(text.isEmpty ? Theme.textTertiary : Theme.text)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 NoPasteField(text: $text, multiline: multiline, monospaced: monospaced, fontSize: fontSize,
@@ -248,12 +249,12 @@ struct ChallengeInput: View {
                              onCancel: { browser?.cancelFocusChallenge() })
                 if text.isEmpty {
                     Text(placeholder)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.textTertiary)
                         .allowsHitTesting(false)
                 }
             }
         }
         .font(font)
-        .fontDesign(monospaced ? .monospaced : .rounded)
+        .fontDesign(monospaced ? .monospaced : .default)
     }
 }

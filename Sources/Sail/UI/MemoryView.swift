@@ -158,9 +158,9 @@ struct MemoryView: View {
                     content(snapshot, monitor)  // design renders can't draw a scroll view
                 } else {
                     VStack(spacing: 0) {
-                        header(snapshot, monitor).padding([.horizontal, .top], 16).padding(.bottom, 12)
-                        Divider()
-                        ScrollView { list(snapshot, monitor).padding(.horizontal, 10).padding(.vertical, 8) }
+                        header(snapshot, monitor).padding([.horizontal, .top], Theme.Spacing.xl).padding(.bottom, Theme.Spacing.l)
+                        MemoryHairline()
+                        ScrollView { list(snapshot, monitor).padding(.horizontal, Theme.Spacing.l).padding(.vertical, Theme.Spacing.m) }
                     }
                 }
             } else {
@@ -168,7 +168,8 @@ struct MemoryView: View {
             }
         }
         .frame(minWidth: 440, minHeight: isRender ? nil : 420)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .foregroundStyle(Theme.text)
+        .background(Theme.desk)
         .onAppear {
             monitor.refresh(browser)
             monitor.start(browser)
@@ -178,38 +179,40 @@ struct MemoryView: View {
 
     private func content(_ snapshot: MemorySnapshot, _ monitor: MemoryMonitor) -> some View {
         VStack(spacing: 0) {
-            header(snapshot, monitor).padding([.horizontal, .top], 16).padding(.bottom, 12)
-            Divider()
-            list(snapshot, monitor).padding(.horizontal, 10).padding(.vertical, 8)
+            header(snapshot, monitor).padding([.horizontal, .top], Theme.Spacing.xl).padding(.bottom, Theme.Spacing.l)
+            MemoryHairline()
+            list(snapshot, monitor).padding(.horizontal, Theme.Spacing.l).padding(.vertical, Theme.Spacing.m)
         }
     }
 
     // MARK: Total and buttons
 
     private func header(_ snapshot: MemorySnapshot, _ monitor: MemoryMonitor) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
                 Text(ProcessMemory.format(snapshot.total))
-                    .font(.system(size: 30, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                Text("in use by Sail").font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
+                    .font(Theme.Fonts.display(30))
+                    .foregroundStyle(Theme.text)
+                Text("in use by Sail").font(Theme.Fonts.rowEmphasis).foregroundStyle(Theme.textSecondary)
                 Spacer()
-                Text(summary(snapshot)).font(.caption).foregroundStyle(.secondary)
+                Text(summary(snapshot)).font(Theme.Fonts.caption).monospacedDigit().foregroundStyle(Theme.textSecondary)
             }
             UsageBar(snapshot: snapshot, scheme: scheme)
             actions(snapshot, monitor)
             if let working = monitor.working {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Spacing.s) {
                     ProgressView().controlSize(.small)
-                    Text(working).font(.callout)
+                    Text(working).font(Theme.Fonts.body).foregroundStyle(Theme.text)
                 }
             } else if let status = monitor.status {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: status.symbol).foregroundStyle(status.symbol == "moon.zzz" ? Color.secondary : Color.green)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(status.text).font(.callout.weight(.medium))
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                    Image(systemName: status.symbol)
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(status.symbol == "moon.zzz" ? Theme.textSecondary : Theme.success)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        Text(status.text).font(Theme.Fonts.rowEmphasis).foregroundStyle(Theme.text)
                         if let detail = status.detail {
-                            Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(detail).font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -225,14 +228,15 @@ struct MemoryView: View {
     private func actions(_ snapshot: MemorySnapshot, _ monitor: MemoryMonitor) -> some View {
         let candidates = isRender ? renderCandidates(snapshot) : browser.sleepCandidates()
         let busy = monitor.working != nil
-        return HStack(spacing: 6) {
-            Text("Sleep oldest").font(.callout).foregroundStyle(.secondary)
+        return HStack(spacing: Theme.Spacing.s) {
+            Text("Sleep oldest").sectionLabel().padding(.trailing, Theme.Spacing.xxs)
             ForEach([3, 5, 10], id: \.self) { count in
                 Button("\(count)") { monitor.sleepOldest(count, browser) }
+                    .monospacedDigit()
                     .help(help(Array(candidates.prefix(count)), snapshot, count: count))
                     .disabled(busy || candidates.isEmpty)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Spacing.m)
             Button("Sleep All Background") { monitor.sleepOldest(nil, browser) }
                 .help(help(candidates, snapshot, count: nil))
                 .disabled(busy || candidates.isEmpty)
@@ -262,59 +266,86 @@ struct MemoryView: View {
 
     private func list(_ snapshot: MemorySnapshot, _ monitor: MemoryMonitor) -> some View {
         let largest = max(snapshot.pages.map(\.process.footprint).max() ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 2) {
+        let hasSailRows = snapshot.app != nil || !snapshot.gpu.isEmpty || !snapshot.networking.isEmpty || !snapshot.helpers.isEmpty
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             sectionTitle("Pages", ProcessMemory.format(snapshot.pagesTotal))
             if !ProcessMemory.canMapTabs {
                 Text("This version of WebKit doesn't say which tab is in which process, so pages are listed by process.")
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.bottom, 4)
+                    .font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, Theme.Spacing.m).padding(.bottom, Theme.Spacing.xs)
             }
-            ForEach(snapshot.pages) { page in
-                PageRow(page: page, large: snapshot.isLarge(page), share: Double(page.process.footprint) / Double(largest),
-                        now: snapshot.taken, monitor: monitor)
-            }
-            ForEach(snapshot.unmapped) { tab in
-                ProcessRow(symbol: nil, tab: tab, title: tab.displayTitle, detail: place(tab) + " · memory not known", bytes: nil)
-            }
-            if !snapshot.otherPages.isEmpty {
-                ProcessRow(symbol: "square.stack", title: snapshot.otherPages.count == 1 ? "1 page process without a tab" : "\(snapshot.otherPages.count) page processes without a tab",
-                           detail: "Closing, prewarmed, or an extension's page",
-                           bytes: snapshot.otherPages.reduce(0) { $0 + $1.footprint })
+            if !snapshot.pages.isEmpty || !snapshot.unmapped.isEmpty || !snapshot.otherPages.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(snapshot.pages.enumerated()), id: \.element.id) { index, page in
+                        if index > 0 { MemoryHairline(inset: true) }
+                        PageRow(page: page, large: snapshot.isLarge(page), share: Double(page.process.footprint) / Double(largest),
+                                now: snapshot.taken, monitor: monitor)
+                    }
+                    ForEach(Array(snapshot.unmapped.enumerated()), id: \.element.id) { index, tab in
+                        if index > 0 || !snapshot.pages.isEmpty { MemoryHairline(inset: true) }
+                        ProcessRow(symbol: nil, tab: tab, title: tab.displayTitle, detail: place(tab) + " · memory not known", bytes: nil)
+                    }
+                    if !snapshot.otherPages.isEmpty {
+                        if !snapshot.pages.isEmpty || !snapshot.unmapped.isEmpty { MemoryHairline(inset: true) }
+                        ProcessRow(symbol: "square.stack", title: snapshot.otherPages.count == 1 ? "1 page process without a tab" : "\(snapshot.otherPages.count) page processes without a tab",
+                                   detail: "Closing, prewarmed, or an extension's page",
+                                   bytes: snapshot.otherPages.reduce(0) { $0 + $1.footprint })
+                    }
+                }
+                .padding(Theme.Spacing.xs)
+                .traySurface()
             }
 
-            sectionTitle("Sail and WebKit", nil).padding(.top, 10)
-            if let app = snapshot.app {
-                ProcessRow(symbol: "sailboat", title: "Sail", detail: "The app: windows, sidebar, tab list", bytes: app.footprint)
-            }
-            ForEach(snapshot.gpu) { process in
-                ProcessRow(symbol: "display", title: "Graphics", detail: "WebKit's GPU process: video, canvas, drawing", bytes: process.footprint)
-            }
-            ForEach(snapshot.networking) { process in
-                ProcessRow(symbol: "network", title: "Networking", detail: "WebKit's network process: downloads, cache, cookies", bytes: process.footprint)
-            }
-            if !snapshot.helpers.isEmpty {
-                ProcessRow(symbol: "gearshape.2", title: "Other helpers",
-                           detail: snapshot.helpers.prefix(2).map { Self.helperName($0.name) }.joined(separator: ", ") + (snapshot.helpers.count > 2 ? ", …" : ""),
-                           bytes: snapshot.helpers.reduce(0) { $0 + $1.footprint })
+            sectionTitle("Sail and WebKit", nil).padding(.top, Theme.Spacing.m)
+            if hasSailRows {
+                VStack(spacing: 0) {
+                    if let app = snapshot.app {
+                        ProcessRow(symbol: "sailboat", title: "Sail", detail: "The app: windows, sidebar, tab list", bytes: app.footprint)
+                    }
+                    ForEach(Array(snapshot.gpu.enumerated()), id: \.offset) { index, process in
+                        if index > 0 || snapshot.app != nil { MemoryHairline(inset: true) }
+                        ProcessRow(symbol: "display", title: "Graphics", detail: "WebKit's GPU process: video, canvas, drawing", bytes: process.footprint)
+                    }
+                    ForEach(Array(snapshot.networking.enumerated()), id: \.offset) { index, process in
+                        if index > 0 || snapshot.app != nil || !snapshot.gpu.isEmpty { MemoryHairline(inset: true) }
+                        ProcessRow(symbol: "network", title: "Networking", detail: "WebKit's network process: downloads, cache, cookies", bytes: process.footprint)
+                    }
+                    if !snapshot.helpers.isEmpty {
+                        if snapshot.app != nil || !snapshot.gpu.isEmpty || !snapshot.networking.isEmpty { MemoryHairline(inset: true) }
+                        ProcessRow(symbol: "gearshape.2", title: "Other helpers",
+                                   detail: snapshot.helpers.prefix(2).map { Self.helperName($0.name) }.joined(separator: ", ") + (snapshot.helpers.count > 2 ? ", …" : ""),
+                                   bytes: snapshot.helpers.reduce(0) { $0 + $1.footprint })
+                    }
+                }
+                .padding(Theme.Spacing.xs)
+                .traySurface()
             }
 
             if !snapshot.asleep.isEmpty {
                 Button {
                     monitor.showsAsleep.toggle()
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Image(systemName: "chevron.right").font(Theme.Icons.small)
+                            .foregroundStyle(Theme.textSecondary)
                             .rotationEffect(.degrees(monitor.showsAsleep ? 90 : 0))
                         sectionTitle("Asleep", "\(snapshot.asleep.count) tabs, 0 MB")
                     }
+                    .padding(.leading, Theme.Spacing.xs)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 10)
+                .padding(.top, Theme.Spacing.m)
                 if monitor.showsAsleep {
-                    ForEach(snapshot.asleep) { tab in
-                        ProcessRow(symbol: nil, tab: tab, title: tab.displayTitle, detail: place(tab) + " · " + Self.lastUsed(tab, browser: browser, now: snapshot.taken),
-                                   bytes: nil, asleep: true)
+                    VStack(spacing: 0) {
+                        ForEach(Array(snapshot.asleep.enumerated()), id: \.element.id) { index, tab in
+                            if index > 0 { MemoryHairline(inset: true) }
+                            ProcessRow(symbol: nil, tab: tab, title: tab.displayTitle, detail: place(tab) + " · " + Self.lastUsed(tab, browser: browser, now: snapshot.taken),
+                                       bytes: nil, asleep: true)
+                        }
                     }
+                    .padding(Theme.Spacing.xs)
+                    .traySurface()
                 }
             }
         }
@@ -322,12 +353,12 @@ struct MemoryView: View {
 
     private func sectionTitle(_ title: String, _ trailing: String?) -> some View {
         HStack {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            Text(title).sectionLabel()
             Spacer()
-            if let trailing { Text(trailing).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).monospacedDigit() }
+            if let trailing { Text(trailing).font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary).monospacedDigit() }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.xs)
     }
 
     private func place(_ tab: Tab) -> String { browser.homeSpace(of: tab)?.name ?? "No Space" }
@@ -351,11 +382,23 @@ struct MemoryView: View {
     }
 }
 
+/// A hairline rule: between the header and the list, and between rows in a tray (inset past the icon).
+private struct MemoryHairline: View {
+    var inset = false
+
+    var body: some View {
+        Rectangle().fill(Theme.hairline).frame(height: 1)
+            .padding(.leading, inset ? Theme.Spacing.m + 16 + Theme.Spacing.m : 0)
+            .padding(.trailing, inset ? Theme.Spacing.m : 0)
+    }
+}
+
 /// One page process: its tab (or tabs), Space, when it was last used and its memory, with
 /// a Sleep button. A process far bigger than the rest is orange and offers Reload.
 private struct PageRow: View {
     @Environment(Browser.self) private var browser
     @Environment(\.focusSnapshot) private var isRender
+    @Environment(\.colorScheme) private var scheme
     let page: MemorySnapshot.Page
     let large: Bool
     let share: Double
@@ -367,38 +410,40 @@ private struct PageRow: View {
         let onScreen = page.tabs.contains { tab in browser.visibleTabs.contains { $0 === tab } }
         let busy = monitor.working != nil
         let title = tab.displayTitle + (page.tabs.count > 1 ? " and \(page.tabs.count - 1) more" : "")
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.m) {
             Favicon(url: tab.url, isLoading: false)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).lineLimit(1).truncationMode(.tail)
+                Text(title).font(Theme.Fonts.row).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.tail)
                 Text((browser.homeSpace(of: tab)?.name ?? "No Space") + " · " + MemoryView.lastUsed(tab, browser: browser, now: now)
                      + (large ? " · unusually large" : ""))
-                    .font(.caption).foregroundStyle(large ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary)).lineLimit(1)
+                    .font(Theme.Fonts.detail).foregroundStyle(large ? Theme.warning : Theme.textSecondary).lineLimit(1)
             }
-            Spacer(minLength: 6)
+            Spacer(minLength: Theme.Spacing.s)
             if large {
                 Button("Reload") { monitor.reload(tab, browser) }
-                    .buttonStyle(PillButtonStyle(tint: .orange))
+                    .buttonStyle(PillButtonStyle(tint: Theme.warning))
                     .help("Reload \(tab.displayTitle) in a fresh page process (keeps its history and place).")
                     .disabled(busy)
             }
             iconButton("moon.zzz", help: onScreen ? "On screen: it stays awake" : "Put to sleep (frees its memory; it reloads when you go back)") {
                 if !busy, !onScreen { monitor.sleep(page.tabs, browser) }
             }
+            .accessibilityLabel(onScreen ? "On screen: it stays awake" : "Put to sleep")
             .opacity(onScreen ? 0.35 : 1)
             Text(ProcessMemory.format(page.process.footprint))
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .font(Theme.Fonts.rowEmphasis)
                 .monospacedDigit()
-                .foregroundStyle(large ? Color.orange : Color.primary)
+                .foregroundStyle(large ? Theme.warning : Theme.text)
                 .frame(minWidth: 58, alignment: .trailing)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
         .background(alignment: .leading) {
-            // How it compares with the biggest page: a bar behind the row.
+            // How it compares with the biggest page: a bar behind the row (the Space's colour as a mark).
             GeometryReader { proxy in
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill((large ? Color.orange : browser.homeSpace(of: tab)?.color ?? .accentColor).opacity(large ? 0.16 : 0.10))
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                    .fill(large ? Theme.warning.opacity(0.16)
+                                : Theme.mark(browser.homeSpace(of: tab)?.color ?? Theme.textSecondary, scheme).opacity(0.12))
                     .frame(width: max(6, proxy.size.width * share))
             }
         }
@@ -416,7 +461,7 @@ private struct PageRow: View {
     /// the AppKit view that gives it its hover).
     @ViewBuilder private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         if isRender {
-            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).frame(width: 20, height: 20)
+            Image(systemName: symbol).font(Theme.Icons.small).foregroundStyle(Theme.textSecondary).frame(width: 20, height: 20)
         } else {
             RowButton(symbol: symbol, help: help, action: action)
         }
@@ -439,44 +484,52 @@ private struct ProcessRow: View {
     var asleep = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.m) {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).frame(width: 16, height: 16)
+                Image(systemName: symbol).font(Theme.Icons.font).foregroundStyle(Theme.textSecondary).frame(width: 16, height: 16)
             } else {
                 Favicon(url: tab?.url, isLoading: false).opacity(asleep ? 0.5 : 1)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).lineLimit(1).foregroundStyle(asleep ? .secondary : .primary)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(title).font(Theme.Fonts.row).lineLimit(1).foregroundStyle(asleep ? Theme.textSecondary : Theme.text)
+                Text(detail).font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
-            Spacer(minLength: 6)
+            Spacer(minLength: Theme.Spacing.s)
             Text(asleep ? "asleep, 0 MB" : bytes.map(ProcessMemory.format) ?? "–")
-                .font(.system(size: 12, weight: asleep ? .regular : .semibold, design: .rounded))
+                .font(asleep ? Theme.Fonts.row : Theme.Fonts.rowEmphasis)
                 .monospacedDigit()
-                .foregroundStyle(asleep ? .secondary : .primary)
+                .foregroundStyle(asleep ? Theme.textSecondary : Theme.text)
                 .frame(minWidth: 58, alignment: .trailing)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
     }
 }
 
 /// The total split by where it goes: pages (each one a segment, the large ones orange), Sail,
-/// graphics, networking and the rest.
+/// graphics, networking and the rest. A well with the segments set into it.
 private struct UsageBar: View {
     let snapshot: MemorySnapshot
     let scheme: ColorScheme
 
+    /// The bar's data series: distinct hues, lifted for the dark desk and deepened for the light one
+    /// (each ≥3:1 against the well). Large pages use the warning colour, helpers a neutral.
+    private enum Series {
+        static let page = Color(nsColor: Theme.dynamic(dark: "#5E93F0", light: "#2F6AD0"))
+        static let app = Color(nsColor: Theme.dynamic(dark: "#AE8BEB", light: "#7448C8"))
+        static let gpu = Color(nsColor: Theme.dynamic(dark: "#4FBDB4", light: "#17807A"))
+    }
+
     private var parts: [(bytes: UInt64, color: Color)] {
         var parts: [(bytes: UInt64, color: Color)] = snapshot.pages.map { page in
-            (page.process.footprint, snapshot.isLarge(page) ? Color.orange : Color.accentColor)
+            (page.process.footprint, snapshot.isLarge(page) ? Theme.warning : Series.page)
         }
         let sum = { (list: [ProcessMemory.Process]) -> UInt64 in list.reduce(0) { $0 + $1.footprint } }
-        parts.append((sum(snapshot.otherPages), Color.accentColor.opacity(0.5)))
-        parts.append((snapshot.app?.footprint ?? 0, Color.purple))
-        parts.append((sum(snapshot.gpu), Color.teal))
-        parts.append((sum(snapshot.networking), Color.green))
-        parts.append((sum(snapshot.helpers), Color.gray))
+        parts.append((sum(snapshot.otherPages), Series.page.opacity(0.5)))
+        parts.append((snapshot.app?.footprint ?? 0, Series.app))
+        parts.append((sum(snapshot.gpu), Series.gpu))
+        parts.append((sum(snapshot.networking), Theme.success))
+        parts.append((sum(snapshot.helpers), Theme.textTertiary))
         return parts
     }
 
@@ -494,12 +547,14 @@ private struct UsageBar: View {
             }
         }
         .frame(height: 8)
-        .clipShape(Capsule())
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small / 2, style: .continuous))
+        .padding(Theme.Spacing.xxs)
+        .wellSurface(radius: Theme.Radius.small)
     }
 }
 
-/// A small capsule button drawn in SwiftUI (so design renders show it too), tinted for Reload.
+/// A small key drawn in SwiftUI (so design renders show it too): raised at rest, sinks while
+/// pressed; tinted text for Reload.
 private struct PillButtonStyle: ButtonStyle {
     var tint: Color?
 
@@ -514,13 +569,16 @@ private struct PillButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .foregroundStyle(tint ?? .primary)
-                .background((tint ?? .primary).opacity(configuration.isPressed ? 0.22 : 0.10), in: Capsule())
-                .contentShape(Capsule())
-                .opacity(isEnabled ? 1 : 0.4)
+                .font(Theme.Fonts.rowEmphasis)
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.vertical, Theme.Spacing.xs)
+                .foregroundStyle(tint ?? Theme.text)
+                .background {
+                    KeySurface(raised: true, pressed: configuration.isPressed, radius: Theme.Radius.control)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                .opacity(isEnabled ? 1 : 0.45)
+                .animation(Theme.Motion.press, value: configuration.isPressed)
         }
     }
 }

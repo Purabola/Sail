@@ -1885,3 +1885,34 @@ close-tab could empty Today past ⇧⌘T's 20 (now 10 a minute, and into the Arc
 video full screen were put off or landed in the wrong Space; matching was by substring ("art" found
 "Start"); the self-test could save into real state without SAIL_STATE_DIR, and its page check could
 pass on fewer refusals than it claimed.
+
+
+## 66. Visual redesign: "Keys" in Still's colours (draft, branch only)
+
+Made for fun on a worktree branch; nothing changes until the owner decides to keep or merge it. A
+visual redesign only: same sidebar (Spaces, Pinned, classes, Today, tasks), same command bar, every
+feature and shortcut where it was. Motto unchanged.
+
+- **Direction** (owner's pick from three mockups): "Keys", the page is a sheet lying on a desk and
+  the chrome is the desk; the selected tab stands up as a key (lit top edge, small shadow), a pressed
+  button sinks, fields are set into the surface. Colours from "Still": neutral desk (#19191A dark,
+  #F2F2F1 light), no Space tint on any ground; a Space's colour is only a mark (Space-bar icon,
+  toggles, class dot, toast icons, focus rings, drop targets).
+- **Token layer**: `UI/Theme.swift` holds every colour (dynamic NSColors, so AppKit layers follow
+  light/dark), type (SF Pro; SF Pro Expanded semibold for titles and big numbers; small wide capitals
+  for section labels; SF Mono keycaps), icon sizes, radii (4/6/7/10/12), spacing (4 pt grid), motion
+  (90–220 ms ease-out, no springs, nothing slides under Reduce Motion) and the surfaces (KeySurface,
+  WellSurface, PanelSurface, TraySurface, Keycap, KeyButtonStyle). `UI/MarkContrast.swift` turns a
+  Space colour into a text colour (4.5:1) or a prominent key fill under white text.
+- **Cost**: still flat fills, no blur materials anywhere (the toasts' and pills' `.regularMaterial`
+  became panels); shadows sit on background shapes only, never on content.
+- **Contrast**: text 14.6:1 (dark) / 15.5:1 (light) on the desk; secondary 6.4:1 / 6.1:1, ≥5:1 on a key.
+- **Icon**: `scripts/make-icon.swift` draws two raised off-white sails on a charcoal plate.
+- **Side-by-side copy**: `scripts/bundle-redesign.sh --install` makes `~/Applications/Sail Redesign.app`
+  (bundle id com.example.sail.redesign, no http/https/sail schemes or document types, ad-hoc signed,
+  `SAIL_STATE_DIR` set through LSEnvironment to its own folder in ~/Library/Caches, so no Keychain,
+  an in-memory Gmail sign-in and keeps the code reader off Messages and Mail).
+- **Design renders**: `SAIL_RENDER_REDESIGN=<dir>` (Dev/RedesignRenders.swift) draws ~50 surfaces in
+  light and dark from fake data in a throwaway state dir, through offscreen windows, then quits.
+- **Not checked by hand yet**: hover states, system popovers (Downloads list, task editor), the
+  real Dock icon, the Arc import window. See SHAKEDOWN.md "Redesign".

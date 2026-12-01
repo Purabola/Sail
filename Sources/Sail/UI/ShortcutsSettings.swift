@@ -5,19 +5,26 @@ import AppKit
 /// new one; Esc cancels, Delete removes it.
 struct ShortcutsSettings: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     private var recorder: ShortcutRecorder { browser.shortcutRecorder }
+    private var mark: Color { Theme.mark(browser.space.color, scheme) }
 
     var body: some View {
         let _ = browser.shortcutOverrides
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search shortcuts", text: Bindable(recorder).query).textFieldStyle(.plain)
+            HStack(spacing: Theme.Spacing.s) {
+                Image(systemName: "magnifyingglass")
+                    .font(Theme.Icons.font)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+                TextField("Search shortcuts", text: Bindable(recorder).query)
+                    .textFieldStyle(.plain)
+                    .font(Theme.Fonts.body)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-            .padding([.horizontal, .top], 20)
+            .padding(.horizontal, Theme.Spacing.m)
+            .frame(height: Theme.Icons.button)
+            .wellSurface()
+            .padding([.horizontal, .top], SettingsLayout.margin)
 
             Form {
                 ForEach(ShortcutID.groups, id: \.self) { group in
@@ -35,13 +42,13 @@ struct ShortcutsSettings: View {
                             HStack {
                                 Text(row.title)
                                 Spacer()
-                                Text(row.keys).foregroundStyle(.secondary)
+                                Keycap(text: row.keys)
                             }
                         }
                     } header: {
                         Text("Fixed")
                     } footer: {
-                        Text("These keys can't be changed.").foregroundStyle(.secondary)
+                        Text("These keys can't be changed.").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 Section {
@@ -55,9 +62,8 @@ struct ShortcutsSettings: View {
                     }
                 }
             }
-            .formStyle(.grouped)
         }
-        .frame(width: SettingsPage.width, height: 560)
+        .settingsPage(height: ShortcutsLayout.pageHeight)
         .onDisappear { recorder.stop() }
     }
 
@@ -71,7 +77,7 @@ struct ShortcutsSettings: View {
     }
 
     private func row(_ id: ShortcutID) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack {
                 Text(id.title)
                 Spacer()
@@ -84,21 +90,26 @@ struct ShortcutsSettings: View {
                         }
                     } label: {
                         Image(systemName: "arrow.uturn.backward")
+                            .font(Theme.Icons.font)
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: ShortcutsLayout.iconButton, height: ShortcutsLayout.iconButton)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.hover)
                     .help(id.defaultBinding.map { "Back to \($0.display)" } ?? "Back to no shortcut")
+                    .accessibilityLabel(id.defaultBinding.map { "Back to \($0.display)" } ?? "Back to no shortcut")
                 }
                 recorderButton(id)
             }
             if recorder.recording == id, let hint = recorder.hint {
-                Text(hint).font(.caption).foregroundStyle(.secondary)
+                Text(hint).font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
             }
             if let pending = recorder.pending, pending.id == id {
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Spacing.m) {
                     switch pending.conflict {
                     case .command(let other):
                         Text("\(pending.binding.display) is used by \(pending.conflict.name).")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                         Spacer()
                         Button("Replace") {
                             browser.setShortcut(other, to: nil)
@@ -110,7 +121,7 @@ struct ShortcutsSettings: View {
                             .controlSize(.small)
                     case .fixed:
                         Text("\(pending.binding.display) is used by \(pending.conflict.name) and can't be changed.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                         Spacer()
                         Button("OK") { recorder.pending = nil }
                             .controlSize(.small)
@@ -125,16 +136,35 @@ struct ShortcutsSettings: View {
         return Button {
             if isRecording { recorder.stop() } else { recorder.start(id, browser: browser) }
         } label: {
-            Text(isRecording ? "Type shortcut…" : browser.binding(id)?.display ?? "None")
-                .foregroundStyle(isRecording ? Color.accentColor : browser.binding(id) == nil ? .secondary : .primary)
-                .frame(minWidth: 96)
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-                .background(.primary.opacity(isRecording ? 0.1 : 0.05), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(isRecording ? Color.accentColor : .primary.opacity(0.12)))
-                .contentShape(Rectangle())
+            // Every slot is a well, so it reads as a field at rest: set keys show as a keycap in it,
+            // no shortcut as secondary text; while recording, the well is ringed in the Space's mark.
+            Group {
+                if isRecording {
+                    Text("Type shortcut…")
+                        .font(Theme.Fonts.detail)
+                        .foregroundStyle(Theme.markText(browser.space.color, scheme))
+                } else if let binding = browser.binding(id) {
+                    Keycap(text: binding.display)
+                } else {
+                    Text("None")
+                        .font(Theme.Fonts.detail)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .frame(minWidth: ShortcutsLayout.slotWidth)
+            .padding(.horizontal, Theme.Spacing.m)
+            .frame(height: ShortcutsLayout.slotHeight)
+            .background {
+                WellSurface(radius: Theme.Radius.control)
+                    .overlay {
+                        if isRecording {
+                            RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(mark, lineWidth: 1.5)
+                        }
+                    }
+            }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(cornerRadius: Theme.Radius.control))
         .help(isRecording ? "Esc cancels, Delete removes the shortcut" : "Click to change")
     }
 }
@@ -210,4 +240,15 @@ final class ShortcutRecorder {
         }
         return nil
     }
+}
+
+/// Sizes on the Shortcuts page.
+private enum ShortcutsLayout {
+    /// Taller than the other pages: the search field sits above the trays.
+    static let pageHeight: CGFloat = 560
+    /// A shortcut's slot (keycap, "None" or "Type shortcut…").
+    static let slotWidth: CGFloat = 136
+    static let slotHeight: CGFloat = 24
+    /// A small icon button's frame in a tray row.
+    static let iconButton: CGFloat = 24
 }

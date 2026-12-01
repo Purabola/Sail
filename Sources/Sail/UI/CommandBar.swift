@@ -282,7 +282,13 @@ extension Browser {
 /// The floating bar. ⌘T: centered over the page. ⌘L: anchored where the sidebar's URL bar is.
 struct CommandBar: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var focused: Bool
+    /// The dim over the window while the bar is open: the dark desk colour, thinly, in both modes.
+    private static let scrim = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return NSColor(hex: "#19191A").withAlphaComponent(isDark ? 0.30 : 0.12)
+    })
 
     var body: some View {
         let model = browser.commandModel
@@ -291,7 +297,7 @@ struct CommandBar: View {
 
         GeometryReader { geometry in
             ZStack(alignment: .topLeading) {
-                Color.black.opacity(0.08)
+                Self.scrim
                     .contentShape(Rectangle())
                     .onTapGesture { browser.commandBar = nil }
 
@@ -308,19 +314,23 @@ struct CommandBar: View {
     private func panel(results: [CommandResult], selection: Int) -> some View {
         let model = browser.commandModel
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.l) {
                 Image(systemName: browser.commandBar == .editCurrent ? "globe"
                       : browser.commandBar == .split ? "rectangle.split.2x1" : "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.input)
+                    .fontWeight(Theme.Icons.weight)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
                 let site = model.keyword.flatMap { SearchEngine.site(forKeyword: $0, in: browser.settings.keywords) }
                 if let site {
-                    HStack(spacing: 5) {
+                    // The site chip: a small raised key.
+                    HStack(spacing: Theme.Spacing.s) {
                         Favicon(url: site.home, isLoading: false)
-                        Text(site.name).font(.system(size: 13, weight: .medium))
+                        Text(site.name).font(Theme.Fonts.rowEmphasis).foregroundStyle(Theme.text)
                     }
-                    .padding(.horizontal, 7)
-                    .frame(height: 26)
-                    .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .frame(height: Theme.Spacing.rowHeight - Theme.Spacing.xxs)
+                    .keySurface(radius: Theme.Radius.control)
                     .onTapGesture { model.keyword = nil }
                     .help("Searching \(site.name). Delete to search everywhere.")
                 }
@@ -328,7 +338,8 @@ struct CommandBar: View {
                           ?? (browser.commandBar == .split ? "Open in new pane…" : "Search or Enter URL…"),
                           text: Binding(get: { model.text }, set: { model.type($0) }))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 18))
+                    .font(Theme.Fonts.input)
+                    .foregroundStyle(Theme.text)
                     .focused($focused)
                     .onSubmit {
                         // Read the list and highlight as they are now; this closure can be from an older render.
@@ -368,12 +379,12 @@ struct CommandBar: View {
                     }
                     .onExitCommand { browser.cancelSplitPick(); browser.commandBar = nil }
             }
-            .padding(.horizontal, 16)
-            .frame(height: 54)
+            .padding(.horizontal, Theme.Spacing.xl)
+            .frame(height: 52)
 
             if !results.isEmpty {
-                Divider()
-                VStack(spacing: 2) {
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                VStack(spacing: Theme.Spacing.xxs) {
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, result in
                         row(result, isSelected: index == selection)
                             .onTapGesture { result.perform() }
@@ -382,35 +393,52 @@ struct CommandBar: View {
                             }
                     }
                 }
-                .padding(6)
+                .padding(Theme.Spacing.s)
+                // The results sit in a well inside the panel so the highlighted key stands out from it.
+                .background {
+                    UnevenRoundedRectangle(bottomLeadingRadius: Theme.Radius.sheet,
+                                           bottomTrailingRadius: Theme.Radius.sheet, style: .continuous)
+                        .fill(Theme.well)
+                }
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.08)))
-        .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+        // A high panel: its shadow belongs to the background shape, not the rows.
+        .panelSurface(radius: Theme.Radius.sheet, elevation: 2)
     }
 
     private func row(_ result: CommandResult, isSelected: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.l) {
             switch result.icon {
             case .symbol(let name):
-                Image(systemName: name).frame(width: 16).foregroundStyle(isSelected ? .white : .secondary)
+                Image(systemName: name)
+                    .font(Theme.Icons.font)
+                    .frame(width: Theme.Spacing.xl)
+                    .foregroundStyle(isSelected ? Theme.mark(browser.space.color, scheme) : Theme.textSecondary)
             case .site(let url):
                 Favicon(url: url, isLoading: false)
             }
-            Text(result.title).lineLimit(1)
+            Text(result.title)
+                .font(isSelected ? Theme.Fonts.rowEmphasis : Theme.Fonts.row)
+                .lineLimit(1)
             Spacer()
             if !result.detail.isEmpty {
-                Text(result.detail).font(.caption).foregroundStyle(isSelected ? .white.opacity(0.85) : .secondary)
+                Text(result.detail).font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
             }
             if isSelected {
-                Image(systemName: "return").font(.caption).foregroundStyle(.white.opacity(0.85))
+                Keycap(text: "↩")
+                    .accessibilityLabel("Return")
             }
         }
-        .foregroundStyle(isSelected ? .white : .primary)
-        .padding(.horizontal, 10)
-        .frame(height: 34)
-        .background(isSelected ? browser.space.color : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, Theme.Spacing.m + Theme.Spacing.xxs)
+        .frame(height: 36)
+        // The highlighted row stands up as a key (neutral; only its icon takes the Space's mark).
+        .background {
+            // On the results well, a raised key is clearly lighter (dark) or white over grey (light).
+            KeySurface(raised: isSelected, radius: Theme.Radius.key)
+        }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
     }
 }

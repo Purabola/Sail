@@ -9,8 +9,11 @@ struct GeneralSettings: View {
             Section {
                 let _ = browser.defaultBrowserRevision
                 if browser.isDefaultBrowser {
-                    Label("Sail is your default browser", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                    Label {
+                        Text("Sail is your default browser").foregroundStyle(Theme.textSecondary)
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                    }
                 } else {
                     HStack {
                         Text("Sail isn't your default browser")
@@ -21,7 +24,7 @@ struct GeneralSettings: View {
             } footer: {
                 if !browser.isDefaultBrowser {
                     Text("macOS will ask you to confirm. Links from other apps then open in Sail.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
 
@@ -29,9 +32,11 @@ struct GeneralSettings: View {
                 Picker("Sail", selection: browser.appearanceSetting(\.appearance)) {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
+                .settingsPickerRow("Sail")
                 Picker("Websites", selection: browser.appearanceSetting(\.siteAppearance)) {
                     ForEach(SiteAppearance.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
+                .settingsPickerRow("Websites")
             }
 
             Section {
@@ -42,6 +47,7 @@ struct GeneralSettings: View {
                     Text("1 hour").tag(60)
                     Text("2 hours").tag(120)
                 }
+                .settingsPickerRow("Put background tabs to sleep after")
                 Picker("Archive Today tabs in new Spaces after", selection: browser.setting(\.defaultArchive)) {
                     Text("12 hours").tag(ArchiveInterval.hours12)
                     Text("24 hours").tag(ArchiveInterval.hours24)
@@ -49,13 +55,14 @@ struct GeneralSettings: View {
                     Text("30 days").tag(ArchiveInterval.days30)
                     Text("Never").tag(ArchiveInterval.never)
                 }
+                .settingsPickerRow("Archive Today tabs in new Spaces after")
                 Toggle("Float playing videos in picture-in-picture when you switch tabs, Spaces or apps",
                        isOn: browser.setting(\.autoPictureInPicture))
             } header: {
                 Text("Tabs")
             } footer: {
                 Text("A sleeping tab keeps its place and history but uses almost no memory. Each Space can set its own archive time in its editor.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             TabNamingSection()
@@ -71,7 +78,7 @@ struct GeneralSettings: View {
                 Text("Links")
             } footer: {
                 Text("A Peek floats over the page with your sign-ins; Esc, ⌘W or a click outside closes it, ⌘↩ or Open as Tab keeps it. A preview reads the page in the background (with this Space's cookies, keeping none it sends back) and shows its price, discount and stock first, then a few bullets from the same local model as Tab Names. Nothing is sent anywhere but the site itself.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             Section {
@@ -81,11 +88,10 @@ struct GeneralSettings: View {
                 Text("Uploads")
             } footer: {
                 Text("Pick what you copied (⌘V) or one of the last 3 files you downloaded or saved, or choose from Finder as usual.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: SettingsPage.width, height: SettingsPage.height)
+        .settingsPage()
     }
 }
 
@@ -110,11 +116,12 @@ struct TabNamingSection: View {
                         Text("Automatic (\(LocalModel.defaultModel))").tag("")
                         ForEach(models) { Text($0.label).tag($0.name) }
                     }
+                    .settingsPickerRow("Model")
                 }
                 LabeledContent("In use") {
-                    VStack(alignment: .trailing, spacing: 2) {
+                    VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                         Text(model.summary(preferred: browser.settings.tabNamingModel))
-                        Text(statusText(model)).foregroundStyle(.secondary).font(.caption)
+                        Text(statusText(model)).foregroundStyle(Theme.textSecondary).font(Theme.Fonts.caption).monospacedDigit()
                     }
                     .multilineTextAlignment(.trailing)
                 }
@@ -123,7 +130,7 @@ struct TabNamingSection: View {
             Text("Tab Names")
         } footer: {
             Text("A PDF or attachment opened from a page (a Schoology file, a Drive file) is named from the PDF's title, the file's name, the link you clicked or the Schoology assignment, instead of “Schoology” or “document.pdf”. Only if none of those says anything does the model read the start of the page, on this Mac: nothing is sent anywhere. Tabs you renamed are never changed; right-click → Use Page Title undoes a name. Link previews use the same model.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
         }
         .task { await model.refresh() }
     }
@@ -172,13 +179,13 @@ struct PrivacySettings: View {
                 Text("Ad Blocking")
             } footer: {
                 Text("Prevent cross-site tracking also stops embedded sites from using their cookies, which breaks embeds that need you signed in, like Google Assignments in Schoology.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             Section {
                 let _ = browser.blockerRevision
                 if browser.blocker.allowedSites.isEmpty {
-                    Text("No sites have blocking turned off.").foregroundStyle(.secondary)
+                    Text("No sites have blocking turned off.").foregroundStyle(Theme.textSecondary)
                 } else {
                     ForEach(browser.blocker.allowedSites, id: \.self) { site in
                         HStack {
@@ -193,7 +200,7 @@ struct PrivacySettings: View {
                 Text("Sites With Blocking Off")
             } footer: {
                 Text("Turn blocking off for a site from the shield in the address bar.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             NotificationSitesSection()
@@ -209,6 +216,7 @@ struct PrivacySettings: View {
                 Picker("Stop counting after", selection: browser.setting(\.screenTimeIdleMinutes)) {
                     ForEach([2, 5, 10, 15], id: \.self) { Text("\($0) minutes idle").tag($0) }
                 }
+                .settingsPickerRow("Stop counting after")
                 .disabled(!browser.settings.screenTimeEnabled)
                 HStack {
                     Button("Show Screen Time…") { openWindow(id: "screen-time") }
@@ -219,11 +227,10 @@ struct PrivacySettings: View {
                 Text("Screen Time")
             } footer: {
                 Text("Sail counts the time you're using it, per website and Space, and a total for other apps. Idle that long with no sound playing in Sail, and the time since your last input is left out. It stays on this Mac.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: SettingsPage.width, height: SettingsPage.height)
+        .settingsPage()
     }
 }
 
@@ -244,7 +251,7 @@ struct PasswordsSettings: View {
                     .help("Needs Full Disk Access for Sail. Only messages from the last 3 minutes are read; nothing is stored.")
             } footer: {
                 Text("Saved in your Mac's Keychain. On a login page, use the key in the address bar to fill one in.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             GmailCodesSection()
@@ -265,8 +272,7 @@ struct PasswordsSettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: SettingsPage.width, height: SettingsPage.height)
+        .settingsPage()
     }
 }
 
@@ -278,10 +284,16 @@ struct ProfilesSettings: View {
         Form {
             Section {
                 ForEach(browser.profiles) { profile in
-                    HStack {
+                    HStack(spacing: Theme.Spacing.m) {
+                        // The field's title as the row's label, as the grouped Form showed it.
+                        Text("Name")
+                        Spacer(minLength: Theme.Spacing.l)
                         TextField("Name", text: Bindable(profile).name)
+                            .labelsHidden()
+                            .settingsField()
+                            .frame(width: ProfileRow.fieldWidth)
                             .onSubmit { browser.markDirty() }
-                        Text(spaceNames(for: profile)).font(.caption).foregroundStyle(.secondary)
+                        Text(spaceNames(for: profile)).font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                         Button("Clear History") { browser.history(for: profile).clear() }
                             .controlSize(.small)
                         Button("Delete…") { confirmDelete(profile) }
@@ -292,11 +304,14 @@ struct ProfilesSettings: View {
                 Button("New Profile") { browser.newProfile(named: "") }
             } footer: {
                 Text("A profile keeps its own cookies, logins and history. Choose a Space's profile in its editor. A profile can be deleted once no Space uses it.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: SettingsPage.width, height: SettingsPage.height)
+        .settingsPage()
+    }
+
+    private enum ProfileRow {
+        static let fieldWidth: CGFloat = 140
     }
 
     private func spaceNames(for profile: Profile) -> String {
@@ -324,32 +339,49 @@ struct GmailCodesSection: View {
         Section {
             if browser.gmailConnected {
                 HStack {
-                    Label("Connected as \(browser.settings.gmailAccount)", systemImage: "envelope.badge.shield.half.filled")
+                    Label {
+                        Text("Connected as \(browser.settings.gmailAccount)")
+                    } icon: {
+                        Image(systemName: "envelope.badge.shield.half.filled").foregroundStyle(Theme.success)
+                    }
                     Spacer()
                     Button("Disconnect") { browser.disconnectGmail() }
                 }
             } else {
-                TextField("OAuth client ID", text: browser.setting(\.gmailClientID), prompt: Text("…apps.googleusercontent.com"))
-                SecureField("Client secret", text: $gmail.secretDraft, prompt: Text("GOCSPX-…"))
-                HStack {
+                LabeledContent("OAuth client ID") {
+                    TextField("OAuth client ID", text: browser.setting(\.gmailClientID), prompt: Text("…apps.googleusercontent.com"))
+                        .labelsHidden()
+                        .settingsField()
+                        .frame(maxWidth: GmailCodesSection.fieldWidth)
+                }
+                LabeledContent("Client secret") {
+                    SecureField("Client secret", text: $gmail.secretDraft, prompt: Text("GOCSPX-…"))
+                        .labelsHidden()
+                        .settingsField()
+                        .frame(maxWidth: GmailCodesSection.fieldWidth)
+                }
+                HStack(spacing: Theme.Spacing.m) {
                     Button("Connect Gmail…") { browser.connectGmail() }
                         .disabled(gmail.isConnecting)
                     if gmail.isConnecting { ProgressView().controlSize(.small) }
                 }
                 DisclosureGroup("How to make your OAuth client") {
-                    Text(GmailCodesSection.steps).font(.callout).textSelection(.enabled)
+                    Text(GmailCodesSection.steps).font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                 }
             }
             if let status = gmail.status {
-                Text(status).font(.callout).foregroundStyle(.secondary)
+                Text(status).font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
             }
         } header: {
             Text("Email codes from Gmail")
         } footer: {
             Text("Faster than Apple Mail, and Mail doesn't have to run. Read-only: while a code field is focused, Sail reads only messages from the last few minutes. The sign-in is kept in your Keychain.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
         }
     }
+
+    /// The two credential fields' width (the label keeps the rest of the row).
+    static let fieldWidth: CGFloat = 280
 
     static let steps = """
         1. Open console.cloud.google.com and sign in. Create a project (e.g. "Sail codes").

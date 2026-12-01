@@ -1,44 +1,58 @@
 import SwiftUI
 
+/// Theme tokens. Rows keep their old heights so nothing moves.
+enum SidebarMetrics {
+    /// A row's leading and trailing inset (10 pt).
+    static let inset: CGFloat = Theme.Spacing.m + Theme.Spacing.xxs
+    /// A tab row, the URL bar and media rows (34 pt).
+    static let tabHeight: CGFloat = Theme.Spacing.rowHeight + Theme.Spacing.xs
+    /// Folder, New Tab rows (32 pt).
+    static let shortRow: CGFloat = Theme.Spacing.rowHeight + Theme.Spacing.xxs
+    /// The favicon's square.
+    static let favicon: CGFloat = Theme.Spacing.xl
+    /// A small row button (−, ✕, mute).
+    static let rowButton: CGFloat = Theme.Spacing.xl + Theme.Spacing.xs
+}
+
 /// Arc's sidebar, top to bottom: window buttons + navigation, URL bar, Pinned, Today, Space bar.
 struct Sidebar: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             TopBar()
             URLBar()
             ScrollView {
-                VStack(spacing: 2) {
+                VStack(spacing: Theme.Spacing.xxs) {
                     PinnedSection()
                     ClassSection()
                     TodayDivider()
                     NewTabRow()
                     TodaySection()
                 }
-                .padding(.bottom, 8)
-                .animation(.easeOut(duration: 0.18), value: browser.space.today.map(\.id))
-                .animation(.easeOut(duration: 0.18), value: browser.space.pinnedTabs.map(\.id))
-                .animation(.easeOut(duration: 0.22), value: browser.space.classRows.map(\.id))
-                .animation(.easeOut(duration: 0.22), value: browser.space.shownClassID)
+                .padding(.bottom, Theme.Spacing.m)
+                .animation(Theme.Motion.enter, value: browser.space.today.map(\.id))
+                .animation(Theme.Motion.enter, value: browser.space.pinnedTabs.map(\.id))
+                .animation(Theme.Motion.space, value: browser.space.classRows.map(\.id))
+                .animation(Theme.Motion.space, value: browser.space.shownClassID)
             }
             .scrollIndicators(.never)
             // Switching Spaces slides the list in from the direction of the new Space.
             .id(browser.space.id)
             .transition(.asymmetric(
-                insertion: .move(edge: browser.spaceSwitchForward ? .trailing : .leading).combined(with: .opacity),
+                insertion: Theme.Motion.slide(browser.spaceSwitchForward ? .trailing : .leading),
                 removal: .opacity))
-            .animation(.easeOut(duration: 0.22), value: browser.space.id)
+            .animation(Theme.Motion.space, value: browser.space.id)
             // Outside the list, so it stays put when Spaces slide; it pushes the list up.
             FocusSidebarCard()
             MediaControls()
             SpaceBar()
         }
-        .animation(FocusStyle.spring, value: browser.focus?.id)
-        .animation(FocusStyle.spring, value: browser.focusSummary?.id)
-        .animation(FocusStyle.spring, value: browser.space.showsFocusStart)
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .animation(Theme.Motion.enter, value: browser.focus?.id)
+        .animation(Theme.Motion.enter, value: browser.focusSummary?.id)
+        .animation(Theme.Motion.enter, value: browser.space.showsFocusStart)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.bottom, Theme.Spacing.m)
         // Files dropped anywhere else in the sidebar open at the end of Today (rows and folders
         // take them where they're dropped). Tabs dropped between rows stay where they were.
         .contentShape(Rectangle())
@@ -68,7 +82,7 @@ private struct TopBar: View {
 
     var body: some View {
         let tab = browser.selectedTab
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Spacing.xxs) {
             // Space for the window's close/minimize/zoom buttons (acts like a title bar).
             TitleBarArea().frame(width: 70)
             IconButton(symbol: "sidebar.left", help: browser.help("Hide Sidebar", .toggleSidebar)) {
@@ -84,8 +98,8 @@ private struct TopBar: View {
                 if tab?.isLoading == true { tab?.webView?.stopLoading() } else { tab?.webView?.reload() }
             }
         }
-        .frame(height: 30)
-        .padding(.top, 8)
+        .frame(height: Theme.Spacing.rowHeight)
+        .padding(.top, Theme.Spacing.m)
     }
 }
 
@@ -95,23 +109,28 @@ private struct URLBar: View {
 
     var body: some View {
         let tab = browser.selectedTab
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.s) {
             if tab?.url?.scheme == "https" {
-                Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.tertiary)
+                Image(systemName: "lock.fill")
+                    .font(Theme.Icons.small)
+                    .imageScale(.small)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityLabel("Secure connection")
             }
             Text(displayHost(tab?.url) ?? "Search or Enter URL…")
+                .font(Theme.Fonts.row)
                 .lineLimit(1)
-                .foregroundStyle(tab == nil ? .secondary : .primary)
-            Spacer(minLength: 4)
+                .foregroundStyle(tab == nil ? Theme.textSecondary : Theme.text)
+            Spacer(minLength: Theme.Spacing.xs)
             if let tab, tab.url != nil {
                 LoginMenu(tab: tab)
                 BlockingMenu(tab: tab)
                 RowButton(symbol: "link", help: browser.help("Copy Link", .copyURL)) { browser.copyCurrentURL() }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 34)
-        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+        .padding(.horizontal, SidebarMetrics.inset)
+        .frame(height: SidebarMetrics.tabHeight)
+        .wellSurface(radius: Theme.Radius.key)
         .contentShape(Rectangle())
         .onTapGesture { browser.commandBar = .editCurrent }
     }
@@ -137,7 +156,7 @@ private struct PinnedSection: View {
                     ForEach(Array(folder.items.enumerated()), id: \.element.id) { childIndex, child in
                         if case .tab(let tab) = child {
                             SidebarTab(tab: tab) { .pinned(folder: folder, index: childIndex) }
-                                .padding(.leading, 14)
+                                .padding(.leading, Theme.Spacing.l + Theme.Spacing.xxs)
                         }
                     }
                 }
@@ -145,12 +164,12 @@ private struct PinnedSection: View {
         }
         // Drop zone after the last pinned item; also where you right-click to add a folder.
         Color.clear
-            .frame(height: space.pinned.isEmpty ? 28 : 14)
+            .frame(height: space.pinned.isEmpty ? Theme.Spacing.xxl + Theme.Spacing.xs : Theme.Spacing.l + Theme.Spacing.xxs)
             .overlay {
                 if space.pinned.isEmpty {
                     Text(browser.dropTargetID == pinnedEndID ? "Drop to pin" : "Drag tabs here to pin")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.textTertiary)
                 }
             }
             .overlay(alignment: .top) { DropIndicator(visible: browser.dropTargetID == pinnedEndID && !space.pinned.isEmpty) }
@@ -174,25 +193,25 @@ private struct TodayDivider: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        HStack(spacing: 8) {
-            Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
+        HStack(spacing: Theme.Spacing.m) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             if !browser.space.today.isEmpty {
                 Button {
-                    withAnimation(.easeOut(duration: 0.2)) { browser.clearToday() }
+                    withAnimation(Theme.Motion.enter) { browser.clearToday() }
                 } label: {
                     Label("Clear", systemImage: "arrow.down")
                         .labelStyle(.titleAndIcon)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, Theme.Spacing.s)
+                        .padding(.vertical, Theme.Spacing.xxs + 1)
                 }
-                .buttonStyle(.hover)
+                .buttonStyle(HoverButtonStyle(cornerRadius: Theme.Radius.control))
                 .help("Close all Today tabs")
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 22)
+        .padding(.horizontal, SidebarMetrics.inset)
+        .frame(height: Theme.Spacing.xl + Theme.Spacing.s)
     }
 }
 
@@ -200,16 +219,20 @@ private struct NewTabRow: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "plus").frame(width: 16)
-            Text("New Tab")
+        let hovering = browser.hoveredTabID == todayStartID
+        HStack(spacing: Theme.Spacing.m) {
+            Image(systemName: "plus")
+                .font(Theme.Icons.font)
+                .frame(width: SidebarMetrics.favicon)
+            Text("New Tab").font(Theme.Fonts.row)
             Spacer()
         }
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .background(.primary.opacity(browser.hoveredTabID == todayStartID ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(alignment: .bottom) { DropIndicator(visible: browser.dropTargetID == todayStartID).offset(y: 2) }
+        .foregroundStyle(Theme.textSecondary)
+        .padding(.horizontal, SidebarMetrics.inset)
+        .frame(height: SidebarMetrics.shortRow)
+        .background(hovering ? Theme.hover : Color.clear, in: RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous))
+        .animation(Theme.Motion.hover, value: hovering)
+        .overlay(alignment: .bottom) { DropIndicator(visible: browser.dropTargetID == todayStartID).offset(y: Theme.Spacing.xxs) }
         .contentShape(Rectangle())
         .onTapGesture { browser.commandBar = .newTab }
         .onHover { inside in
@@ -228,7 +251,7 @@ private struct TodaySection: View {
             SidebarTab(tab: tab) { .today(index: index) }
         }
         Color.clear
-            .frame(height: 40)
+            .frame(height: Theme.Spacing.xxl + Theme.Spacing.xl)
             .overlay(alignment: .top) { DropIndicator(visible: browser.dropTargetID == todayEndID) }
             .contentShape(Rectangle())
             .tabDropTarget(id: todayEndID, browser: browser) { .today(index: browser.space.today.count) }
@@ -246,20 +269,20 @@ private struct MediaControls: View {
             // Not a resting site's (its Play button would get around the block).
             (tab.isAudible || tab.isMediaPaused) && !visible.contains { $0 === tab } && tab.focusBlockedURL == nil
         }
-        VStack(spacing: 4) {
+        VStack(spacing: Theme.Spacing.xs) {
             ForEach(playing.prefix(2)) { tab in
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Spacing.m) {
                     Favicon(url: tab.url, isLoading: false)
-                    Text(tab.displayTitle).lineLimit(1).font(.callout)
+                    Text(tab.displayTitle).lineLimit(1).font(Theme.Fonts.row).foregroundStyle(Theme.text)
                     Spacer(minLength: 0)
                     RowButton(symbol: tab.isMediaPaused ? "play.fill" : "pause.fill",
                               help: tab.isMediaPaused ? "Play" : "Pause") { tab.setPaused(!tab.isMediaPaused) }
                     RowButton(symbol: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                               help: tab.isMuted ? "Unmute" : "Mute") { tab.setMuted(!tab.isMuted) }
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 34)
-                .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+                .padding(.horizontal, SidebarMetrics.inset)
+                .frame(height: SidebarMetrics.tabHeight)
+                .panelSurface(radius: Theme.Radius.key, elevation: 0)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     if let space = browser.spaces.first(where: { $0.allTabs.contains { $0 === tab } }), space !== browser.space {
@@ -267,10 +290,10 @@ private struct MediaControls: View {
                     }
                     browser.select(tab)
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(Theme.Motion.slide(.bottom))
             }
         }
-        .animation(.easeOut(duration: 0.2), value: playing.map(\.id))
+        .animation(Theme.Motion.enter, value: playing.map(\.id))
     }
 }
 
@@ -278,9 +301,10 @@ private struct MediaControls: View {
 private struct SpaceBar: View {
     @Environment(Browser.self) private var browser
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xs) {
             IconButton(symbol: "archivebox", help: browser.help("Archive", .archive)) { openWindow(id: "archive") }
             DownloadsButton()
             Spacer(minLength: 0)
@@ -292,23 +316,26 @@ private struct SpaceBar: View {
             Spacer(minLength: 0)
             IconButton(symbol: "plus", help: "New Space") { browser.newSpace() }
         }
-        .frame(height: 32)
+        .frame(height: SidebarMetrics.shortRow)
     }
 
     private var spaceButtons: some View {
-            HStack(spacing: 4) {
+            HStack(spacing: Theme.Spacing.xs) {
             ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
                 let isCurrent = space === browser.space
                 Button { browser.switchSpace(to: space) } label: {
                     Image(systemName: space.icon)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(isCurrent ? space.color : .secondary)
-                        .frame(width: 28, height: 28)
-                        .background(isCurrent ? space.color.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(isCurrent ? Theme.mark(space.color, colorScheme) : Theme.textSecondary)
+                        .frame(width: Theme.Icons.button, height: Theme.Icons.button)
+                        // The current Space stands up as a raised key; the others lie flat.
+                        .background { KeySurface(raised: isCurrent) }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.hover)
                 .help("\(space.name) (⌃\(index + 1))")
+                .accessibilityLabel(space.name)
+                .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 .contextMenu {
                     Button("Edit Space…") { browser.editingSpaceID = space.id }
                     Button("Move Left") { browser.moveSpace(space, by: -1) }.disabled(index == 0)
@@ -330,15 +357,22 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 28, height: 28)
+                .font(Theme.Icons.font)
+                .frame(width: Theme.Icons.button, height: Theme.Icons.button)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.hover)
-        .foregroundStyle(disabled ? .tertiary : .secondary)
+        .foregroundStyle(disabled ? Theme.textTertiary : Theme.textSecondary)
         .disabled(disabled)
         .help(help)
+        .accessibilityLabel(sidebarAccessibilityName(help, symbol))
     }
+}
+
+/// The help text without its shortcut ("Back (⌘[)" → "Back"), as an icon button's spoken name.
+func sidebarAccessibilityName(_ help: String, _ fallback: String) -> String {
+    let name = help.components(separatedBy: " (").first ?? help
+    return name.isEmpty ? fallback : name
 }
 
 /// A tab in the sidebar. Tabs in a split view are drawn once, together, where the first one sits.
@@ -373,7 +407,8 @@ private struct SplitGroupRow: View {
     var body: some View {
         let isShown = browser.currentSplit === split
         let layout = split.layout.effective(paneCount: members.count)
-        VStack(spacing: 2) {
+        let mark = Theme.mark(browser.space.color, colorScheme)
+        VStack(spacing: Theme.Spacing.xxs) {
             switch layout {
             case .rows:
                 ForEach(members) { tab in
@@ -388,12 +423,15 @@ private struct SplitGroupRow: View {
             }
             if let dragging = browser.draggingTabID, members.count < Browser.maxPanes,
                !members.contains(where: { $0.id == dragging }), let first = members.first {
+                let targeted = browser.dropTargetID == split.id
                 Label("Add to split", systemImage: "plus.rectangle.on.rectangle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 28)
-                    .background(.primary.opacity(browser.dropTargetID == split.id ? 0.12 : 0.05),
-                                in: RoundedRectangle(cornerRadius: 8))
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(targeted ? mark : Theme.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Icons.button)
+                    .background {
+                        if targeted { DropTargetFill(radius: Theme.Radius.key) } else { WellSurface(radius: Theme.Radius.key) }
+                    }
+                    .animation(Theme.Motion.hover, value: targeted)
                     .dropDestination(for: String.self) { items, _ in
                         guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
                         browser.addToSplit(tab, alongside: first)
@@ -403,14 +441,15 @@ private struct SplitGroupRow: View {
                     }
             }
         }
-        .padding(layout == .rows ? 3 : 0)
+        .padding(layout == .rows ? Theme.Spacing.xxs + 1 : 0)
         .background {
             if layout == .rows {
-                RoundedRectangle(cornerRadius: 11)
-                    .stroke(isShown ? browser.space.color.opacity(0.7) : .primary.opacity(0.12), lineWidth: 1.5)
+                // A stacked split: its rows inside one outline, marked with the Space's colour while on screen.
+                RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+                    .strokeBorder(isShown ? mark : Theme.hairline, lineWidth: 1.5)
             }
         }
-        .padding(.vertical, layout == .rows ? 2 : 0)
+        .padding(.vertical, layout == .rows ? Theme.Spacing.xxs : 0)
     }
 
     /// Tabs next to each other, separated by thin lines, sharing one row like a single tab.
@@ -418,18 +457,21 @@ private struct SplitGroupRow: View {
         HStack(spacing: 0) {
             ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                 if index > 0 {
-                    Rectangle().fill(.primary.opacity(0.15)).frame(width: 1, height: 16)
+                    Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.Spacing.xl)
                 }
                 SplitChip(tab: tab, isFocused: isShown && tab === browser.selectedTab)
             }
         }
-        .padding(2)
-        .frame(height: 36)
+        .padding(Theme.Spacing.xxs)
+        .frame(height: SidebarMetrics.tabHeight + Theme.Spacing.xxs)
         .background {
-            RoundedRectangle(cornerRadius: 9)
-                .fill(isShown ? AnyShapeStyle(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white)
-                              : AnyShapeStyle(.primary.opacity(0.04)))
-                .shadow(color: .black.opacity(isShown ? 0.1 : 0), radius: 1.5, y: 1)
+            // On screen: the split stands up as one key, like a selected tab. Otherwise an outline.
+            if isShown {
+                KeySurface(raised: true)
+            } else {
+                RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous)
+                    .strokeBorder(Theme.hairline, lineWidth: 1)
+            }
         }
     }
 }
@@ -442,22 +484,25 @@ private struct SplitChip: View {
     let isFocused: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.s) {
             Favicon(url: tab.url, isLoading: tab.isLoading)
                 .opacity(tab.isAwake ? 1 : 0.5)
             if browser.renamingID == tab.id {
                 RenameField(id: tab.id) { browser.rename(tab, to: browser.renameText) }
             } else {
                 Text(tab.displayTitle)
-                    .font(.callout)
+                    .font(Theme.Fonts.row)
+                    .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             HomeSpaceBadge(tab: tab)
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, Theme.Spacing.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(.primary.opacity(isFocused ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        // The focused pane's half of the key sits a little lower (pressed in).
+        .background(isFocused ? Theme.keyPressed : Color.clear,
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { browser.select(tab) }
         .help(tab.displayTitle)
@@ -492,6 +537,7 @@ private struct BlockingMenu: View {
         let _ = browser.blockerRevision
         let allowed = browser.blocker.isAllowed(tab.url)
         let site = ContentBlocker.siteKey(tab.url) ?? "this site"
+        let help = allowed ? "Ad and tracker blocking is off for \(site)" : "Ads and trackers are blocked"
         Menu {
             Button(allowed ? "Turn Blocking Back On for \(site)" : "Turn Off Blocking for \(site)") {
                 browser.blocker.setAllowed(!allowed, for: tab.url)
@@ -499,12 +545,13 @@ private struct BlockingMenu: View {
             }
         } label: {
             Image(systemName: allowed ? "shield.slash" : "checkmark.shield")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(allowed ? Color.orange : Color.secondary)
+                .font(Theme.Icons.small)
+                .foregroundStyle(allowed ? Theme.warning : Theme.textSecondary)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(allowed ? "Ad and tracker blocking is off for \(site)" : "Ads and trackers are blocked")
+        .help(help)
+        .accessibilityLabel(help)
     }
 }

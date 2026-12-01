@@ -12,6 +12,7 @@ struct SearchSettings: View {
                 Picker("Search engine", selection: browser.setting(\.searchEngineID)) {
                     ForEach(SearchEngine.all, id: \.id) { engine in Text(engine.name).tag(engine.id) }
                 }
+                .settingsPickerRow("Search engine")
             }
 
             Section {
@@ -31,43 +32,52 @@ struct SearchSettings: View {
                 Text("Site Search")
             } footer: {
                 Text("In the command bar, type a keyword and a space to search that site: “yt lofi” searches YouTube.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: SettingsPage.width, height: SettingsPage.height)
+        .settingsPage()
         .sheet(isPresented: Bindable(editing).isOpen) {
             KeywordEditor(editing: editing)
         }
     }
 
     private func row(_ key: String, _ site: KeywordSite) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
             Favicon(url: site.home, isLoading: false)
-            Text(key)
-                .font(.body.monospaced())
-                .frame(width: 70, alignment: .leading)
+            // The keyword is what you type: shown as a key.
+            Keycap(text: key)
+                .frame(width: SearchSettingsLayout.keywordWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
-                Text(site.name)
+                Text(site.name).font(Theme.Fonts.row)
                 Text(site.template)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            Spacer(minLength: 8)
-            Button { edit(key, site) } label: { Image(systemName: "pencil") }
-                .buttonStyle(.borderless)
+            Spacer(minLength: Theme.Spacing.m)
+            Button { edit(key, site) } label: { rowIcon("pencil") }
+                .buttonStyle(.hover)
                 .help("Edit")
-            Button { remove(key) } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.borderless)
+                .accessibilityLabel("Edit")
+            Button { remove(key) } label: { rowIcon("minus.circle") }
+                .buttonStyle(.hover)
                 .help("Remove")
+                .accessibilityLabel("Remove")
         }
         .contentShape(Rectangle())
         .contextMenu {
             Button("Edit…") { edit(key, site) }
             Button("Remove") { remove(key) }
         }
+    }
+
+    private func rowIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(Theme.Icons.font)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(width: SearchSettingsLayout.iconButton, height: SearchSettingsLayout.iconButton)
+            .contentShape(Rectangle())
     }
 
     private func edit(_ key: String, _ site: KeywordSite) {
@@ -78,6 +88,14 @@ struct SearchSettings: View {
         browser.settings.setKeyword(key, to: nil)
         browser.markDirty()
     }
+}
+
+/// Sizes on the Search page and its sheet.
+private enum SearchSettingsLayout {
+    static let keywordWidth: CGFloat = 70
+    /// A small icon button's frame in a tray row.
+    static let iconButton: CGFloat = 24
+    static let sheetWidth: CGFloat = 460
 }
 
 /// The add/edit keyword sheet's fields. Owned by Browser: this toolchain has no `@State`.
@@ -106,30 +124,59 @@ final class KeywordEditing {
 private struct KeywordEditor: View {
     @Environment(Browser.self) private var browser
     @Bindable var editing: KeywordEditing
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let problem = problem
-        VStack(alignment: .leading, spacing: 14) {
-            Text(editing.original == nil ? "Add Keyword" : "Edit Keyword").font(.headline)
+        VStack(alignment: .leading, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
+            Text(editing.original == nil ? "Add Keyword" : "Edit Keyword")
+                .font(Theme.Fonts.heading)
+                .foregroundStyle(Theme.text)
             Form {
-                TextField("Keyword", text: $editing.keyword, prompt: Text("yt"))
-                TextField("Site name", text: $editing.name, prompt: Text("YouTube"))
-                TextField("URL", text: $editing.template, prompt: Text("https://www.youtube.com/results?search_query=%s"))
+                LabeledContent("Keyword") {
+                    TextField("Keyword", text: $editing.keyword, prompt: Text("yt"))
+                        .labelsHidden()
+                        .settingsField()
+                }
+                LabeledContent("Site name") {
+                    TextField("Site name", text: $editing.name, prompt: Text("YouTube"))
+                        .labelsHidden()
+                        .settingsField()
+                }
+                LabeledContent("URL") {
+                    TextField("URL", text: $editing.template, prompt: Text("https://www.youtube.com/results?search_query=%s"))
+                        .labelsHidden()
+                        .settingsField()
+                }
             }
-            Text(editing.showsProblem ? (problem ?? " ") : "Use %s in the URL where the search goes.")
-                .font(.caption)
-                .foregroundStyle(editing.showsProblem && problem != nil ? .red : .secondary)
-            HStack {
+            .foregroundStyle(Theme.text)
+            HStack(spacing: Theme.Spacing.xs) {
+                // Not by colour alone: a problem gets a warning sign.
+                if editing.showsProblem && problem != nil {
+                    Image(systemName: "exclamationmark.triangle.fill").font(Theme.Icons.small)
+                }
+                Text(editing.showsProblem ? (problem ?? " ") : "Use %s in the URL where the search goes.")
+            }
+            .font(Theme.Fonts.caption)
+            .foregroundStyle(editing.showsProblem && problem != nil ? Theme.danger : Theme.textSecondary)
+            HStack(spacing: Theme.Spacing.m) {
                 Spacer()
                 Button("Cancel", role: .cancel) { editing.isOpen = false }
                     .keyboardShortcut(.cancelAction)
-                Button(editing.original == nil ? "Add" : "Save", action: save)
+                // The default action: its title in the Space's mark colour.
+                Button(action: save) {
+                    Text(editing.original == nil ? "Add" : "Save")
+                        .foregroundStyle(Theme.markText(browser.space.color, scheme))
+                }
                     .keyboardShortcut(.defaultAction)
                     .disabled(editing.showsProblem && problem != nil)
             }
+            .buttonStyle(.key)
         }
-        .padding(20)
-        .frame(width: 460)
+        .padding(SettingsLayout.margin)
+        .frame(width: SearchSettingsLayout.sheetWidth)
+        .background(Theme.desk)
+        .tint(Theme.mark(browser.space.color, scheme))
     }
 
     private var problem: String? {

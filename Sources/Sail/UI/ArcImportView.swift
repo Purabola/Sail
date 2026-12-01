@@ -4,52 +4,79 @@ import SwiftUI
 struct ArcImportView: View {
     @Environment(Browser.self) private var browser
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.colorScheme) private var scheme
+
+    /// The current Space's mark: the default button's title and the progress indicator.
+    private var mark: Color { Theme.mark(browser.space.color, scheme) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Import from Arc").font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+            Text("Import from Arc")
+                .font(Theme.Fonts.display())
+                .foregroundStyle(Theme.text)
 
             if let done = browser.arcImportResult {
-                Label(done, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label(done, systemImage: "checkmark.circle.fill")
+                    .font(Theme.Fonts.rowEmphasis)
+                    .foregroundStyle(Theme.success)
                 Text("Sign in to your sites again: logins and cookies stay in Arc.")
-                    .foregroundStyle(.secondary)
-                HStack { Spacer(); Button("Done") { dismissWindow(id: "arc-import") }.keyboardShortcut(.defaultAction) }
+                    .foregroundStyle(Theme.textSecondary)
+                HStack {
+                    Spacer()
+                    Button { dismissWindow(id: "arc-import") } label: { Text("Done").foregroundStyle(Theme.markText(browser.space.color, scheme)) }
+                        .keyboardShortcut(.defaultAction)
+                }
             } else if let error = browser.arcImportError {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(Theme.Fonts.rowEmphasis)
+                    .foregroundStyle(Theme.warning)
                 HStack { Spacer(); Button("Close") { dismissWindow(id: "arc-import") } }
             } else if let plan = browser.arcImportPlan {
                 preview(plan)
             } else {
-                ProgressView().frame(maxWidth: .infinity)
+                ProgressView().tint(mark).frame(maxWidth: .infinity)
             }
         }
-        .padding(22)
-        .frame(width: 460)
+        .font(Theme.Fonts.body)
+        .buttonStyle(.key)
+        .padding(ArcImportLayout.margin)
+        .frame(width: ArcImportLayout.width)
+        .background(Theme.desk)
         .onAppear { browser.loadArcImportPlan() }
     }
 
     @ViewBuilder private func preview(_ plan: ArcImport) -> some View {
         Text("These Spaces will be added to Sail with their pinned tabs, folders, Today tabs, split views and tab names:")
-            .foregroundStyle(.secondary)
-        VStack(spacing: 6) {
-            ForEach(Array(plan.spaces.enumerated()), id: \.offset) { _, space in
-                HStack(spacing: 10) {
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        // The Spaces as rows in a tray; each Space's colour only marks its icon.
+        VStack(spacing: 0) {
+            ForEach(Array(plan.spaces.enumerated()), id: \.offset) { index, space in
+                let color = Theme.mark(Color(hex: space.colorHex), scheme)
+                if index > 0 {
+                    Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, ArcImportLayout.rowInset)
+                }
+                HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                     Image(systemName: SpaceSymbol.from(space.icon))
-                        .foregroundStyle(Color(hex: space.colorHex))
-                        .frame(width: 28, height: 28)
-                        .background(Color(hex: space.colorHex).opacity(0.3), in: RoundedRectangle(cornerRadius: 7))
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(color)
+                        .frame(width: Theme.Icons.button, height: Theme.Icons.button)
+                        .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(space.name).font(.headline)
-                        Text(summary(space, plan: plan)).font(.caption).foregroundStyle(.secondary)
+                        Text(space.name).font(Theme.Fonts.rowEmphasis).foregroundStyle(Theme.text)
+                        Text(summary(space, plan: plan)).font(Theme.Fonts.caption).monospacedDigit().foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
                     if space.profileKey != "default" {
-                        Text("Profile: Arc \(space.profileKey)").font(.caption).foregroundStyle(.secondary)
+                        Text("Profile: Arc \(space.profileKey)").font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
+                .padding(.horizontal, Theme.Spacing.m)
+                .padding(.vertical, Theme.Spacing.s)
             }
         }
-        VStack(alignment: .leading, spacing: 4) {
+        .traySurface()
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(browser.arcImportReplacesSpaces
                  ? "Sail's current Spaces are empty, so they'll be replaced."
                  : "Your current Sail Spaces stay; these are added after them.")
@@ -57,12 +84,14 @@ struct ArcImportView: View {
                  + (plan.skippedEasels > 0 ? ", and \(plan.skippedEasels) easel\(plan.skippedEasels == 1 ? "" : "s")." : "."))
             Text("Arc's own files aren't changed.")
         }
-        .font(.callout)
-        .foregroundStyle(.secondary)
+        .font(Theme.Fonts.detail)
+        .foregroundStyle(Theme.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
         HStack {
             Button("Cancel") { dismissWindow(id: "arc-import") }
             Spacer()
-            Button("Import") { browser.runArcImport() }.keyboardShortcut(.defaultAction)
+            Button { browser.runArcImport() } label: { Text("Import").foregroundStyle(Theme.markText(browser.space.color, scheme)) }
+                .keyboardShortcut(.defaultAction)
         }
     }
 
@@ -79,6 +108,15 @@ struct ArcImportView: View {
         if !space.splits.isEmpty { parts.append("\(space.splits.count) split view\(space.splits.count == 1 ? "" : "s")") }
         return parts.joined(separator: " · ")
     }
+}
+
+/// Sizes in the Import from Arc window.
+private enum ArcImportLayout {
+    static let width: CGFloat = 460
+    /// Window margin (22 before; on the 4 pt grid now).
+    static let margin = Theme.Spacing.xxl
+    /// Hairlines start under the row's text, past the icon.
+    static let rowInset = Theme.Spacing.m + Theme.Icons.button + Theme.Spacing.m + Theme.Spacing.xxs
 }
 
 extension Browser {

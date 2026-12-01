@@ -310,6 +310,12 @@ final class Browser {
             }
             runDevHooks(env)
         }
+        // The "Sail Redesign" side-by-side copy (PLAN.md §66, scripts/bundle-redesign.sh) never reads
+        // the real Keychain's Gmail sign-in or the Messages and Mail databases.
+        if Bundle.main.bundleIdentifier == "com.example.sail.redesign" {
+            gmail.store = .memory()
+            OneTimeCodes.home = store.directory.path
+        }
     }
 
     var space: Space { spaces.first { $0.id == currentSpaceID } ?? spaces[0] }

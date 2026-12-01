@@ -10,34 +10,44 @@ struct HistoryView: View {
         let profile = browser.space.profile
         let entries = browser.history(for: profile).recent(matching: browser.historyQuery)
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search history", text: Bindable(browser).historyQuery)
-                    .textFieldStyle(.plain)
-                Spacer()
-                Text(profile.name).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: Theme.Spacing.m) {
+                HStack(spacing: Theme.Spacing.m) {
+                    Image(systemName: "magnifyingglass").font(Theme.Icons.font).foregroundStyle(Theme.textSecondary)
+                    TextField("Search history", text: Bindable(browser).historyQuery)
+                        .textFieldStyle(.plain)
+                        .font(Theme.Fonts.body)
+                }
+                .padding(.horizontal, Theme.Spacing.m + Theme.Spacing.xxs)
+                .frame(height: 28)
+                .wellSurface()
+                Spacer(minLength: Theme.Spacing.m)
+                Text(profile.name).font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                 Button("Clear History…") { confirmClear(profile) }
+                    .buttonStyle(.key)
             }
-            .padding(12)
-            Divider()
+            .padding(Theme.Spacing.l)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             if entries.isEmpty {
                 Text(browser.historyQuery.isEmpty ? "No history yet" : "No matches")
-                    .font(.headline)
+                    .font(Theme.Fonts.heading)
+                    .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(groups(entries), id: \.title) { group in
-                        Section(group.title) {
+                        Section {
                             ForEach(group.entries, id: \.url) { entry in
-                                HStack(spacing: 10) {
+                                HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                                     Favicon(url: entry.url, isLoading: false)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(entry.title.isEmpty ? entry.url.absoluteString : entry.title).lineLimit(1)
-                                        Text(entry.url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        Text(entry.title.isEmpty ? entry.url.absoluteString : entry.title)
+                                            .font(Theme.Fonts.row).foregroundStyle(Theme.text).lineLimit(1)
+                                        Text(entry.url.host() ?? "").font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary).lineLimit(1)
                                     }
                                     Spacer()
-                                    Text(entry.lastVisit, style: .time).font(.caption).foregroundStyle(.tertiary)
+                                    Text(entry.lastVisit, style: .time).font(Theme.Fonts.caption).monospacedDigit().foregroundStyle(Theme.textSecondary)
                                 }
+                                .padding(.vertical, Theme.Spacing.xxs)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     browser.open(entry.url)
@@ -51,14 +61,20 @@ struct HistoryView: View {
                                         browser.historyRevision += 1
                                     }
                                 }
+                                .listRowBackground(HoverBackground(cornerRadius: Theme.Radius.key).padding(.horizontal, Theme.Spacing.s))
+                                .listRowSeparatorTint(Theme.hairline)
                             }
+                        } header: {
+                            Text(group.title).sectionLabel()
                         }
                     }
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
             }
         }
         .frame(minWidth: 520, minHeight: 380)
+        .background(Theme.desk)
     }
 
     private struct DayGroup {

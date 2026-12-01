@@ -1,10 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 🔑 in the URL bar when this page has a login form and you have a saved login for it.
+/// A key icon in the URL bar when this page has a login form and you have a saved login for it.
 struct LoginMenu: View {
     @Environment(Browser.self) private var browser
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var scheme
     let tab: Tab
 
     var body: some View {
@@ -23,13 +24,14 @@ struct LoginMenu: View {
                 Button("Show Passwords…") { openWindow(id: "passwords") }
             } label: {
                 Image(systemName: "key.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .font(Theme.Icons.small)
+                    .foregroundStyle(Theme.mark(browser.space.color, scheme))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Fill in a saved password")
+            .accessibilityLabel("Fill in a saved password")
         }
     }
 }
@@ -39,33 +41,49 @@ struct LoginMenu: View {
 /// challenge's own Next/Continue.
 struct SavePasswordBar: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if let pending = browser.pendingSave, !browser.focusOverlayOpen,
            browser.visibleTabs.contains(where: { $0.id == pending.tabID }) {
-            HStack(spacing: 10) {
-                Image(systemName: "key.fill").foregroundStyle(.secondary)
+            HStack(spacing: Theme.Spacing.l) {
+                Image(systemName: "key.fill")
+                    .font(Theme.Icons.font)
+                    .foregroundStyle(Theme.mark(browser.space.color, scheme))
+                    .accessibilityHidden(true)
                 Text(pending.isUpdate ? "Update password for \(pending.site)?" : "Save password for \(pending.site)?")
-                    .font(.callout.weight(.medium))
+                    .font(Theme.Fonts.rowEmphasis)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                // The username field, set into the panel.
                 TextField("Username", text: Binding(
                     get: { browser.pendingSave?.username ?? "" },
                     set: { browser.pendingSave?.username = $0 }))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 180)
+                    .textFieldStyle(.plain)
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .frame(width: 180, height: Theme.Icons.button - Theme.Spacing.xxs)
+                    .wellSurface(radius: Theme.Radius.control)
                     .help("Check the username; some sites ask for it on a different page")
                 Spacer(minLength: 0)
                 Button("Never for This Site") { browser.neverSaveForPendingSite() }
+                    .buttonStyle(.key)
                 Button("Not Now") { browser.pendingSave = nil }
+                    .buttonStyle(.key)
+                // The deep (light-mode) mark keeps the white label readable in both appearances.
                 Button(pending.isUpdate ? "Update" : "Save") { browser.savePending() }
+                    .buttonStyle(.key(prominent: Theme.markFill(browser.space.color)))
                     .keyboardShortcut(.defaultAction)
             }
             .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
-            .padding(10)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.vertical, Theme.Spacing.m)
+            .panelSurface(radius: Theme.Radius.sheet, elevation: 1)
+            .padding(Theme.Spacing.l)
+            .transition(Theme.Motion.slide(.top))
         }
     }
 }
@@ -82,23 +100,40 @@ struct PasswordsView: View {
             query.isEmpty || $0.site.contains(query) || $0.username.lowercased().contains(query)
         }
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search passwords", text: Bindable(browser).passwordsQuery)
-                    .textFieldStyle(.plain)
-                Spacer()
+            HStack(spacing: Theme.Spacing.m) {
+                // The search field, set into the desk.
+                HStack(spacing: Theme.Spacing.s) {
+                    Image(systemName: "magnifyingglass")
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityHidden(true)
+                    TextField("Search passwords", text: Bindable(browser).passwordsQuery)
+                        .textFieldStyle(.plain)
+                        .font(Theme.Fonts.body)
+                        .foregroundStyle(Theme.text)
+                }
+                .padding(.horizontal, Theme.Spacing.m)
+                .frame(height: Theme.Icons.button)
+                .wellSurface()
                 Button("Import…") { browser.importPasswordsFromFile() }
+                    .buttonStyle(.key)
             }
-            .padding(12)
-            Divider()
+            .padding(Theme.Spacing.l)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             let legacy = browser.passwords.legacyCount()
             if legacy > 0 {
-                HStack(spacing: 10) {
-                    Image(systemName: "key.horizontal").foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(legacy) password\(legacy == 1 ? "" : "s") still in the old format").font(.callout.weight(.medium))
+                HStack(spacing: Theme.Spacing.l) {
+                    Image(systemName: "key.horizontal")
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(Theme.warning)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        Text("\(legacy) password\(legacy == 1 ? "" : "s") still in the old format")
+                            .font(Theme.Fonts.rowEmphasis)
+                            .foregroundStyle(Theme.text)
+                            .monospacedDigit()
                         Text("Move them into Sail's vault and macOS stops asking for each site. It may ask once per password while moving — choose Allow.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
                     Button("Move") {
@@ -106,49 +141,67 @@ struct PasswordsView: View {
                         browser.passwordsChanged()
                         browser.showToast(result.left == 0 ? "Moved \(result.moved) passwords" : "Moved \(result.moved), \(result.left) left")
                     }
+                    .buttonStyle(.key)
                 }
-                .padding(12)
-                .background(.yellow.opacity(0.12))
-                Divider()
+                .padding(Theme.Spacing.l)
+                .background(Theme.warning.opacity(0.1))
+                Rectangle().fill(Theme.hairline).frame(height: 1)
             }
             if logins.isEmpty {
-                VStack(spacing: 6) {
-                    Text(query.isEmpty ? "No saved passwords" : "No matches").font(.headline)
+                VStack(spacing: Theme.Spacing.s) {
+                    Text(query.isEmpty ? "No saved passwords" : "No matches")
+                        .font(Theme.Fonts.heading)
+                        .foregroundStyle(Theme.text)
                     Text("Import the passwords you exported from Arc, or sign in to a site and choose Save.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(Theme.Fonts.body).foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                // The logins as a List on the tray colour, a hairline between rows (as History does).
                 List(logins) { login in
-                    HStack(spacing: 10) {
-                        Favicon(url: URL(string: "https://\(login.site)"), isLoading: false)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(login.site)
-                            Text(login.username).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Copy Username") { copy(login.username) }
-                        Button("Copy Password") {
-                            Task {
-                                if await browser.authenticateForPasswords(), let password = browser.passwords.password(for: login) {
-                                    copy(password)
-                                }
-                            }
-                        }
-                        Button(role: .destructive) { delete(login) } label: { Image(systemName: "trash") }
-                            .help("Delete this saved password")
-                    }
-                    .controlSize(.small)
-                    .padding(.vertical, 2)
+                    row(login)
+                        .listRowBackground(Theme.tray)
+                        .listRowSeparatorTint(Theme.hairline)
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
             }
-            Divider()
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             Text("Saved in your Mac's Keychain. Copying a password asks for Touch ID or your Mac password.")
-                .font(.caption).foregroundStyle(.secondary)
-                .padding(8)
+                .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
+                .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 560, minHeight: 380)
+        .background(Theme.desk)
+    }
+
+    private func row(_ login: PasswordStore.Login) -> some View {
+        HStack(spacing: Theme.Spacing.l) {
+            Favicon(url: URL(string: "https://\(login.site)"), isLoading: false)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                Text(login.site).font(Theme.Fonts.row).foregroundStyle(Theme.text)
+                Text(login.username).font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer()
+            Button("Copy Username") { copy(login.username) }
+                .buttonStyle(KeyButtonStyle(radius: Theme.Radius.control))
+            Button("Copy Password") {
+                Task {
+                    if await browser.authenticateForPasswords(), let password = browser.passwords.password(for: login) {
+                        copy(password)
+                    }
+                }
+            }
+            .buttonStyle(KeyButtonStyle(radius: Theme.Radius.control))
+            Button(role: .destructive) { delete(login) } label: {
+                Image(systemName: "trash").font(Theme.Icons.font).foregroundStyle(Theme.danger)
+            }
+            .buttonStyle(KeyButtonStyle(radius: Theme.Radius.control))
+            .help("Delete this saved password")
+            .accessibilityLabel("Delete this saved password")
+        }
+        .controlSize(.small)
+        .padding(.vertical, Theme.Spacing.xs)
     }
 
     private func copy(_ text: String) {

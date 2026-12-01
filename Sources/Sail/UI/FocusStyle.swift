@@ -1,30 +1,36 @@
 import SwiftUI
+import AppKit
 
-/// Focus mode's look, in one place: soft pastels (a colour per task), rounded type, chunky rounded
-/// shapes, gentle springs. Calm on purpose: no harsh red anywhere.
+/// Focus mode's look, in Sail's "Keys" language (Theme.swift): neutral desk and panels, a colour per
+/// task used only as a mark (icon, ring, bar, the selected chip's text) or a very quiet fill, keys that
+/// stand up when selected and sink when pressed, no springs. Calm on purpose: no harsh red anywhere.
 enum FocusStyle {
-    /// A pastel hue: `soft` for fills, `deep` for text, bars and buttons on a light background.
+    /// A task colour. `soft` is its mark in dark mode, `deep` its mark in light mode; both are tuned
+    /// against the neutral tokens: ≥5.5:1 on a key face and ≥4.5:1 on the quiet fill (dark), ≥4.9:1
+    /// on a well and ≥6:1 on a panel (light), so they can carry text as well as marks.
     struct Hue: Equatable {
         let soft: Color
         let deep: Color
 
-        /// Card and chip backgrounds: a pastel wash in light mode; in dark mode the same hue,
-        /// quieter, so it glows rather than shouts.
-        func fill(_ scheme: ColorScheme) -> Color { scheme == .dark ? deep.opacity(0.3) : soft.opacity(0.62) }
-        /// Bars, rings, the big button.
+        /// Icons, rings, bars, the selected chip's text: the mark on the desk.
         func accent(_ scheme: ColorScheme) -> Color { scheme == .dark ? soft : deep }
-        /// Text or icons on an `accent` background.
-        func onAccent(_ scheme: ColorScheme) -> Color { scheme == .dark ? Color.black.opacity(0.82) : .white }
-        /// The not-yet part of a bar.
-        func track(_ scheme: ColorScheme) -> Color { scheme == .dark ? soft.opacity(0.22) : deep.opacity(0.16) }
+        /// A very quiet wash of the hue over a panel or the desk (a picked row, a note, a tile).
+        func fill(_ scheme: ColorScheme) -> Color { scheme == .dark ? soft.opacity(0.16) : deep.opacity(0.09) }
+        /// Text or icons on an `accent` background (the desk's ink in dark mode, a key's white in light).
+        func onAccent(_ scheme: ColorScheme) -> Color { scheme == .dark ? Theme.desk : Theme.key }
+        /// The not-yet part of a bar or ring.
+        func track(_ scheme: ColorScheme) -> Color { scheme == .dark ? soft.opacity(0.28) : deep.opacity(0.18) }
+        /// An `accent` key while pressed: it sinks (a little darker).
+        func pressed(_ scheme: ColorScheme) -> Color { FocusStyle.darker(accent(scheme), by: scheme == .dark ? 0.86 : 0.8) }
     }
 
-    static let lavender = Hue(soft: Color(hex: "#D2C8FB"), deep: Color(hex: "#7158DB"))
-    static let mint = Hue(soft: Color(hex: "#BCEBD5"), deep: Color(hex: "#2A9268"))
-    static let peach = Hue(soft: Color(hex: "#FFD5BC"), deep: Color(hex: "#CF6A30"))
-    static let sky = Hue(soft: Color(hex: "#C5DFFC"), deep: Color(hex: "#2F78C8"))
-    static let butter = Hue(soft: Color(hex: "#FBE6A9"), deep: Color(hex: "#A87D0C"))
-    static let rose = Hue(soft: Color(hex: "#F9CBD6"), deep: Color(hex: "#C25A79"))
+    // The task palette is data (like a Space's colour), defined once here.
+    static let lavender = Hue(soft: Color(hex: "#A894FF"), deep: Color(hex: "#644EC2"))
+    static let mint = Hue(soft: Color(hex: "#7FDBB6"), deep: Color(hex: "#206E4E"))
+    static let peach = Hue(soft: Color(hex: "#DBA17F"), deep: Color(hex: "#914F29"))
+    static let sky = Hue(soft: Color(hex: "#7FABDB"), deep: Color(hex: "#2C639E"))
+    static let butter = Hue(soft: Color(hex: "#DBC27F"), deep: Color(hex: "#755E21"))
+    static let rose = Hue(soft: Color(hex: "#EB88A5"), deep: Color(hex: "#99475F"))
 
     /// Breaks are always mint; unplanned breaks butter. Tasks get one of the others.
     static let breakHue = mint
@@ -57,19 +63,35 @@ enum FocusStyle {
     static let breakChoices = [0, 25, 45, 60]
     static let breakLengths = [5, 10, 15]
 
-    static let spring = Animation.spring(response: 0.4, dampingFraction: 0.8)
+    /// Sections opening and closing, phases changing: Sail's ease-out, nothing under Reduce Motion.
+    static var spring: Animation? { Theme.Motion.enter }
 
     /// Raised card surfaces (the setup sheet, the floating timer).
-    static func surface(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(hex: "#26262B") : Color(hex: "#FFFFFF")
+    static func surface(_ scheme: ColorScheme) -> Color { Theme.panel }
+    /// Small buttons and badges sitting on a card: a key face.
+    static func onTint(_ scheme: ColorScheme) -> Color { Theme.key }
+    /// Fields, tracks and unselected chips: set into the surface.
+    static func well(_ scheme: ColorScheme) -> Color { Theme.well }
+
+    /// Type sizes for the AppKit answer fields (NSFont needs a number): the command bar's input
+    /// size (Theme.Fonts.input) for answers, a step up for codes to copy.
+    enum FieldSize {
+        static let answer: CGFloat = 16
+        static let code: CGFloat = 18
     }
-    /// Small round buttons and badges sitting on a tinted card.
-    static func onTint(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.1) : Color.white.opacity(0.78)
-    }
-    /// Quiet background for fields and unselected chips.
-    static func well(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)
+
+    /// Reading passages (the challenge's Reading & Writing, the letter count): a serif text style,
+    /// so they read like a page rather than chrome.
+    static let passage = Font.system(.title3, design: .serif)
+    /// A code to copy, letter for letter (the "retype the code" chore).
+    static let code = Font.system(.title, design: .monospaced).weight(.semibold)
+
+    /// The same hue, darker (a key sinking).
+    static func darker(_ color: Color, by factor: CGFloat) -> Color {
+        let ns = NSColor(color).usingColorSpace(.sRGB) ?? .gray
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ns.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return Color(hue: h, saturation: s, brightness: b * factor, opacity: a)
     }
 
     /// "24:59", or "1:04:59" from an hour up. Never negative.
@@ -85,18 +107,66 @@ enum FocusStyle {
     }
 }
 
-/// Focus buttons: pure SwiftUI (so they render anywhere), a soft press.
+/// Plain focus buttons (rows, links, labels): pure SwiftUI so they render anywhere; they dim a
+/// little while pressed. No scaling.
 struct FocusPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(Theme.Motion.press, value: configuration.isPressed)
     }
 }
 
-/// A rounded choice chip ("25 min", "Every 45").
+/// Focus buttons that are keys (Theme.swift's KeySurface), pure SwiftUI so they render anywhere.
+/// `.key` stands up from the surface, `.prominent` is a key filled with the task colour, `.well`
+/// is set into the surface (an unselected chip), `.flat` shows nothing at rest. Every face sinks
+/// while pressed; well and flat faces show the hover fill.
+struct FocusKeyStyle: ButtonStyle {
+    enum Face { case key, prominent(FocusStyle.Hue), well, flat }
+
+    var face: Face = .key
+    var radius: CGFloat = Theme.Radius.key
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.focusSnapshot) private var snapshot
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return configuration.label
+            .background { background(pressed: configuration.isPressed, shape: shape) }
+            .contentShape(shape)
+            .animation(Theme.Motion.press, value: configuration.isPressed)
+    }
+
+    @ViewBuilder
+    private func background(pressed: Bool, shape: RoundedRectangle) -> some View {
+        switch face {
+        case .key:
+            KeySurface(raised: true, pressed: pressed, radius: radius)
+        case .prominent(let hue):
+            if pressed {
+                shape.fill(hue.pressed(scheme))
+            } else {
+                KeySurface(raised: true, radius: radius, fill: hue.accent(scheme))
+            }
+        case .well:
+            ZStack {
+                WellSurface(radius: radius)
+                if !snapshot && isEnabled { HoverBackground(cornerRadius: radius) }
+                if pressed { shape.fill(Theme.keyPressed) }
+            }
+        case .flat:
+            ZStack {
+                if !snapshot && isEnabled { HoverBackground(cornerRadius: radius) }
+                shape.fill(pressed ? Theme.keyPressed : Color.clear)
+            }
+        }
+    }
+}
+
+/// A choice chip ("25 min", "Every 45"): set into the surface, and the chosen one stands up as a
+/// key with its text in the task colour.
 struct FocusChip: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
@@ -107,18 +177,19 @@ struct FocusChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: selected ? .semibold : .medium, design: .rounded))
-                .foregroundStyle(selected ? hue.onAccent(scheme) : Color.primary.opacity(0.8))
-                .padding(.horizontal, 13)
-                .frame(height: 30)
-                .background(selected ? hue.accent(scheme) : FocusStyle.well(scheme), in: Capsule())
+                .font(selected ? Theme.Fonts.rowEmphasis.weight(.semibold) : Theme.Fonts.rowEmphasis)
+                .monospacedDigit()
+                .foregroundStyle(selected ? hue.accent(scheme) : Theme.textSecondary)
+                .padding(.horizontal, Theme.Spacing.l)
+                .frame(height: Theme.Spacing.rowHeight)
         }
-        .buttonStyle(FocusPressStyle())
+        .buttonStyle(FocusKeyStyle(face: selected ? .key : .well))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// The session as a row of rounded segments: focus blocks in the task's colour, planned breaks in
-/// mint, unplanned ones in butter. Done time is solid, what's left is a soft track, and a dot marks now.
+/// The session as a row of segments: focus blocks in the task's colour, planned breaks in mint,
+/// unplanned ones in butter. Done time is solid, what's left a quiet track, and a knob marks now.
 struct FocusTimelineBar: View {
     @Environment(\.colorScheme) private var scheme
     let segments: [FocusSegment]
@@ -136,13 +207,14 @@ struct FocusTimelineBar: View {
             let widths = segments.map { total > 0 ? max(height * 0.6, usable * $0.end.timeIntervalSince($0.start) / total) : 0 }
             // Squeezing tiny segments to a visible size can overflow a little: scale back to fit.
             let scale = min(1, usable / max(widths.reduce(0, +), 1))
+            let shape = RoundedRectangle(cornerRadius: min(Theme.Radius.small, height / 2), style: .continuous)
             HStack(spacing: gap) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                     let color = segmentHue(segment)
                     let done = progress(segment)
                     ZStack(alignment: .leading) {
-                        Capsule().fill(planned ? color.accent(scheme).opacity(segment.kind == .focus ? 0.8 : 0.65) : color.track(scheme))
-                        Capsule().fill(color.accent(scheme))
+                        shape.fill(planned ? color.accent(scheme).opacity(segment.kind == .focus ? 0.85 : 0.7) : color.track(scheme))
+                        shape.fill(color.accent(scheme))
                             .frame(width: widths[index] * scale * done)
                             .opacity(done > 0 ? 1 : 0)
                     }
@@ -151,11 +223,11 @@ struct FocusTimelineBar: View {
             }
             .overlay(alignment: .leading) {
                 if let x = nowOffset(widths: widths.map { $0 * scale }, gap: gap) {
+                    // A knob in the text colour, ringed in the panel's colour so it reads on any segment.
                     Circle()
-                        .fill(Color.white)
-                        .overlay(Circle().stroke(Color.black.opacity(0.18), lineWidth: 0.5))
+                        .fill(Theme.text)
+                        .overlay(Circle().strokeBorder(Theme.panel, lineWidth: 2))
                         .frame(width: height + 4, height: height + 4)
-                        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
                         .offset(x: x - (height + 4) / 2)
                 }
             }
@@ -193,7 +265,7 @@ struct FocusTimelineBar: View {
 
 /// Lays chips out in rows, wrapping to the next row when one is full.
 struct FlowLayout: SwiftUI.Layout {  // qualified: Sail has its own `Layout`
-    var spacing: CGFloat = 6
+    var spacing: CGFloat = Theme.Spacing.s
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)

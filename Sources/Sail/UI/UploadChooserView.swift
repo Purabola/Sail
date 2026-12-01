@@ -8,12 +8,12 @@ struct UploadChooserView: View {
     @Environment(\.focusSnapshot) private var snapshot
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Upload a file").font(.headline)
+        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("Upload a file").font(Theme.Fonts.heading).foregroundStyle(Theme.text)
                 Text(chooser.site.isEmpty ? "Pick one, or choose from Finder." : "to \(chooser.site)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -37,16 +37,20 @@ struct UploadChooserView: View {
                 }
             }
 
-            HStack {
+            HStack(spacing: Theme.Spacing.m) {
                 Spacer()
                 Button("Cancel") { chooser.finish(.cancel) }
+                    .buttonStyle(.key)
                     .keyboardShortcut(.cancelAction)
+                // The default button: the one prominent key (the system accent, deepened so white text reads).
                 Button(chooser.multiple ? "Choose Files…" : "Choose File…") { chooser.finish(.finder) }
+                    .buttonStyle(.key(prominent: Theme.markFill(Color.accentColor)))
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(Theme.Spacing.xl + Theme.Spacing.xs)
         .frame(width: 400)
+        .background(Theme.desk)
         .onPasteCommand(of: [.fileURL, .image, .pdf]) { _ in
             chooser.refreshClipboard()
             if chooser.clipboard != nil { chooser.finish(.clipboard) }
@@ -54,40 +58,40 @@ struct UploadChooserView: View {
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                .padding(.leading, 4)
-            VStack(spacing: 2) { content() }
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text(title).sectionLabel()
+                .padding(.leading, Theme.Spacing.xs)
+            // Rows sit on the desk (not in a tray: the hover key face must read in light mode too).
+            VStack(spacing: Theme.Spacing.xxs) { content() }
         }
     }
 
     private func row(icon: NSImage?, symbol: String, title: String, subtitle: String, key: String,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.l) {
                 Group {
                     if let icon {
                         Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit)
                     } else {
-                        Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(.secondary)
+                        Image(systemName: symbol).font(Theme.Icons.font).imageScale(.large)
+                            .foregroundStyle(Theme.textSecondary)
                     }
                 }
-                .frame(width: 34, height: 34)
-                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).lineLimit(1).truncationMode(.middle)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                .frame(width: 32, height: 32)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                    Text(title).font(Theme.Fonts.row).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                    Text(subtitle).font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1).truncationMode(.middle)
                 }
-                Spacer(minLength: 8)
-                Text(key)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                Spacer(minLength: Theme.Spacing.m)
+                Keycap(text: key)
+                    .accessibilityLabel("Shortcut \(key)")
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Theme.Spacing.m)
+            .padding(.vertical, Theme.Spacing.s)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle(snapshot: snapshot))
@@ -101,7 +105,7 @@ struct UploadChooserView: View {
             if snapshot {
                 configuration.label
             } else {
-                HoverButtonStyle(cornerRadius: 8).makeBody(configuration: configuration)
+                HoverButtonStyle(cornerRadius: Theme.Radius.key).makeBody(configuration: configuration)
             }
         }
     }

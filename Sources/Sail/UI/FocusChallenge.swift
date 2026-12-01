@@ -28,7 +28,7 @@ struct FocusChallengeOverlay: View {
                 }
             }
             .ignoresSafeArea()
-            .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            .transition(.opacity)
         }
     }
 }
@@ -109,7 +109,7 @@ struct FocusChallengeCard: View {
 
     var body: some View {
         let hue = FocusStyle.hue(for: browser.focus?.icon ?? FocusStyle.icons[0])
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
             header(hue)
             stage(hue)
                 .modifier(FocusShake(shakes: CGFloat(gauntlet.mistakes)))
@@ -119,15 +119,11 @@ struct FocusChallengeCard: View {
             // The cooldown has its own way back (and, at the end, a big one).
             if gauntlet.stage != .cooldown { footer }
         }
-        .padding(26)
+        .padding(Theme.Spacing.xxl + Theme.Spacing.xxs)
         .frame(width: Self.width)
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(FocusStyle.surface(scheme))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.22), radius: 30, y: 14)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.primary.opacity(scheme == .dark ? 0.1 : 0.05)))
-        .fontDesign(.rounded)
+        // A floating sheet: the shadow sits on the panel's shape, never on the content.
+        .panelSurface(radius: Theme.Radius.sheet, elevation: 2)
+        .foregroundStyle(Theme.text)
         .animation(FocusStyle.spring, value: gauntlet.stage)
         .tint(hue.accent(scheme))
     }
@@ -135,30 +131,31 @@ struct FocusChallengeCard: View {
     private func header(_ hue: FocusStyle.Hue) -> some View {
         let stages = FocusGauntlet.Stage.allCases
         let current = gauntlet.stage.rawValue
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
+            HStack(spacing: Theme.Spacing.l) {
                 Image(systemName: browser.focus?.icon ?? FocusStyle.icons[0])
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(Theme.Fonts.input)
                     .foregroundStyle(hue.accent(scheme))
                     .frame(width: 44, height: 44)
-                    .background(hue.fill(scheme), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
+                    .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(gauntlet.kind == .endEarly ? "Before you end this focus" : "Before your break")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .font(Theme.Fonts.display(20))
                     Text("Step \(current + 1) of \(stages.count) · \(gauntlet.stage.title)")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Fonts.body)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
             }
-            // The stages as dots; the one you're on stretches into a pill. Not buttons: no skipping.
-            HStack(spacing: 6) {
+            // The stages as small keys; the one you're on stretches wide. Not buttons: no skipping.
+            HStack(spacing: Theme.Spacing.s) {
                 ForEach(stages, id: \.self) { stage in
                     let index = stage.rawValue
-                    Capsule()
+                    RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
                         .fill(index <= current ? hue.accent(scheme) : hue.track(scheme))
                         .opacity(index < current ? 0.55 : 1)
-                        .frame(width: index == current ? 34 : 10, height: 10)
+                        .frame(width: index == current ? 34 : 10, height: 8)
                 }
                 Spacer(minLength: 0)
             }
@@ -181,29 +178,25 @@ struct FocusChallengeCard: View {
 
     static func neverMind(_ browser: Browser, scheme: ColorScheme) -> some View {
         Button { browser.cancelFocusChallenge() } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: Theme.Spacing.s) {
                 Text("Never mind, back to focus")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                Text("esc")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .padding(.horizontal, 5)
-                    .frame(height: 16)
-                    .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .font(Theme.Fonts.rowEmphasis.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                Keycap(text: "esc")
             }
-            .foregroundStyle(.secondary)
         }
         .buttonStyle(FocusPressStyle())
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.m) {
             Spacer()
             Self.neverMind(browser, scheme: scheme)
             if browser.store.isTestStore, ProcessInfo.processInfo.environment["SAIL_FOCUS_SKIP_CHALLENGE"] != nil {
                 Button("Skip (dev)") { browser.passFocusChallenge() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(.tertiary)
+                    .font(Theme.Fonts.detail)
+                    .foregroundStyle(Theme.textTertiary)
             }
             Spacer()
         }
@@ -247,18 +240,19 @@ struct ChallengeTitle: View {
     let detail: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(title)
-                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .font(Theme.Fonts.heading)
+                .foregroundStyle(Theme.text)
             Text(detail)
-                .font(.system(size: 13, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
+                .font(Theme.Fonts.body)
+                .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-/// The big rounded button (`prominent`) or its quiet sibling.
+/// The big key filled with the task colour (`prominent`) or its plain key sibling. Both sink while pressed.
 struct ChallengeButton: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
@@ -273,25 +267,22 @@ struct ChallengeButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 13, weight: .bold)) }
-                Text(title).font(.system(size: 15, weight: .semibold, design: .rounded))
+            HStack(spacing: Theme.Spacing.s) {
+                if let symbol { Image(systemName: symbol).font(Theme.Icons.font) }
+                Text(title).font(Theme.Fonts.rowEmphasis.weight(.semibold))
             }
-            .foregroundStyle(prominent ? hue.onAccent(scheme) : Color.primary.opacity(0.85))
-            .padding(.horizontal, 20)
+            .foregroundStyle(prominent ? hue.onAccent(scheme) : Theme.text)
+            .padding(.horizontal, Theme.Spacing.xl + Theme.Spacing.xs)
             .frame(height: height)
-            .background(prominent ? hue.accent(scheme) : FocusStyle.well(scheme),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: hue.deep.opacity(prominent && enabled && scheme == .light ? 0.25 : 0), radius: 6, y: 3)
         }
-        .buttonStyle(FocusPressStyle())
+        .buttonStyle(FocusKeyStyle(face: prominent ? .prominent(hue) : .key, radius: Theme.Radius.panel))
         .keyboardShortcut(returnKey ? .defaultAction : nil)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
     }
 }
 
-/// Progress as chunky pips: done ones solid, the rest a soft track. Grows when a miss adds one.
+/// Progress as pips: done ones solid in the task colour, the rest a quiet track. Grows when a miss adds one.
 struct ChallengePips: View {
     @Environment(\.colorScheme) private var scheme
     let done: Int
@@ -299,20 +290,23 @@ struct ChallengePips: View {
     let hue: FocusStyle.Hue
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Theme.Spacing.xs) {
             ForEach(0..<max(total, 1), id: \.self) { index in
-                Capsule()
+                RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
                     .fill(index < done ? hue.accent(scheme) : hue.track(scheme))
                     .frame(height: 8)
             }
         }
         .frame(maxWidth: 220)
+        .accessibilityElement()
+        .accessibilityLabel("\(done) of \(max(total, 1))")
         .animation(FocusStyle.spring, value: total)
         .animation(FocusStyle.spring, value: done)
     }
 }
 
-/// A soft note: mint for good news, rose for a miss, a quiet well otherwise.
+/// A note set into the card: a mint mark for good news, a rose one for a miss (on a quiet wash of
+/// that colour), a plain well otherwise. The icon and the words say which, not the colour alone.
 struct ChallengeNote: View {
     @Environment(\.colorScheme) private var scheme
     enum Tone { case good, miss, plain }
@@ -323,33 +317,40 @@ struct ChallengeNote: View {
 
     var body: some View {
         let hue = tone == .good ? FocusStyle.mint : FocusStyle.rose
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
             if let symbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(tone == .plain ? Color.secondary : hue.accent(scheme))
+                    .font(Theme.Icons.font)
+                    .foregroundStyle(tone == .plain ? Theme.textSecondary : hue.accent(scheme))
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(text)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(Theme.Fonts.rowEmphasis.weight(.semibold))
+                    .foregroundStyle(Theme.text)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 13, weight: .regular, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .lineSpacing(2)
+                        .font(Theme.Fonts.body)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineSpacing(Theme.Spacing.xxs)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(tone == .plain ? FocusStyle.well(scheme) : hue.fill(scheme).opacity(scheme == .dark ? 0.9 : 0.75),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.l + Theme.Spacing.xxs)
+        .padding(.vertical, Theme.Spacing.l)
+        .background {
+            ZStack {
+                WellSurface(radius: Theme.Radius.panel)
+                if tone != .plain {
+                    RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous).fill(hue.fill(scheme))
+                }
+            }
+        }
     }
 }
 
-/// A rounded well around an answer field; outlined in the task colour once the answer is right.
+/// A well around an answer field, set into the card; outlined in a colour once the answer is right.
 struct ChallengeWell<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     var height: CGFloat?
@@ -358,11 +359,11 @@ struct ChallengeWell<Content: View>: View {
 
     var body: some View {
         content
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Spacing.l + Theme.Spacing.xxs)
+            .padding(.vertical, Theme.Spacing.l)
             .frame(height: height)
-            .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(outline ?? .clear, lineWidth: 1.5))
+            .wellSurface(radius: Theme.Radius.panel)
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous).strokeBorder(outline ?? .clear, lineWidth: 1.5))
     }
 }
 
@@ -378,7 +379,7 @@ func typedProgress(_ target: String, correct: Int, typed: Int, hue: FocusStyle.H
             piece.foregroundColor = FocusStyle.rose.accent(scheme)
             piece.backgroundColor = FocusStyle.rose.fill(scheme)
         } else {
-            piece.foregroundColor = Color.primary.opacity(0.55)
+            piece.foregroundColor = Theme.textSecondary
         }
         result += piece
     }
@@ -395,17 +396,17 @@ struct IntentionStage: View {
     var body: some View {
         let typed = gauntlet.intentionText.count
         let correct = gauntlet.intentionCorrectPrefix
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
             ChallengeTitle(title: "Say it first", detail: "Type this sentence exactly, letter for letter. Pasting is off.")
             Text(typedProgress(gauntlet.sentence, correct: correct, typed: typed, hue: hue, scheme: scheme))
-                .font(.system(size: 17, weight: .semibold, design: .rounded))
-                .lineSpacing(4)
+                .font(Theme.Fonts.heading)
+                .lineSpacing(Theme.Spacing.xs)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(16)
+                .padding(Theme.Spacing.xl)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
             ChallengeWell(height: 76, outline: gauntlet.intentionMatches ? hue.accent(scheme) : nil) {
-                ChallengeInput(text: $gauntlet.intentionText, placeholder: "Start typing…", fontSize: 16,
+                ChallengeInput(text: $gauntlet.intentionText, placeholder: "Start typing…", fontSize: FocusStyle.FieldSize.answer,
                                caret: hue.accent(scheme)) { gauntlet.submitIntention() }
             }
             HStack {
@@ -417,16 +418,16 @@ struct IntentionStage: View {
                           systemImage: "exclamationmark.circle")
                         .foregroundStyle(FocusStyle.rose.accent(scheme))
                 } else if gauntlet.intentionNudge {
-                    Text("Not finished yet").foregroundStyle(.secondary)
+                    Text("Not finished yet").foregroundStyle(Theme.textSecondary)
                 } else {
-                    Text("\(correct) of \(gauntlet.sentence.count) characters").foregroundStyle(.secondary).monospacedDigit()
+                    Text("\(correct) of \(gauntlet.sentence.count) characters").foregroundStyle(Theme.textSecondary).monospacedDigit()
                 }
                 Spacer()
                 ChallengeButton(title: "Continue", symbol: "arrow.right", hue: hue, enabled: gauntlet.intentionMatches) {
                     gauntlet.submitIntention()
                 }
             }
-            .font(.system(size: 13, weight: .medium, design: .rounded))
+            .font(Theme.Fonts.rowEmphasis)
         }
     }
 }
@@ -439,33 +440,32 @@ struct MathStage: View {
     let hue: FocusStyle.Hue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
             HStack(alignment: .top) {
                 ChallengeTitle(title: "Math", detail: "Get \(gauntlet.mathRequired) right. Type the number"
                                + (gauntlet.mathRequired < FocusGauntlet.mathCap ? "; a miss adds one more." : "."))
                 Spacer()
-                VStack(alignment: .trailing, spacing: 6) {
+                VStack(alignment: .trailing, spacing: Theme.Spacing.s) {
                     Text("\(gauntlet.mathCorrect) of \(gauntlet.mathRequired)")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                         .monospacedDigit()
                     ChallengePips(done: gauntlet.mathCorrect, total: gauntlet.mathRequired, hue: hue)
                         .frame(width: 120)
                 }
             }
             let problem = gauntlet.mathMissed ?? gauntlet.mathProblem
-            VStack(alignment: .leading, spacing: 10) {
-                Text(problem.topic.uppercased())
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .kerning(0.5)
+            VStack(alignment: .leading, spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
+                Text(problem.topic)
+                    .sectionLabel()
                     .foregroundStyle(hue.accent(scheme))
                 Text(problem.prompt)
-                    .font(.system(size: 17, weight: .medium, design: .rounded))
-                    .lineSpacing(5)
+                    .font(Theme.Fonts.input)
+                    .lineSpacing(Theme.Spacing.xs)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16)
+            .padding(Theme.Spacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .traySurface(radius: Theme.Radius.panel)
 
             if let missed = gauntlet.mathMissed {
                 ChallengeNote(tone: .miss, symbol: "arrow.uturn.left.circle.fill",
@@ -475,8 +475,8 @@ struct MathStage: View {
                         if gauntlet.mathLocked, let until = gauntlet.mathLockedUntil {
                             Label("Two misses in a row. Take a breath: \(FocusStyle.countdown(until.timeIntervalSince(gauntlet.clock())))",
                                   systemImage: "wind")
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
-                                .foregroundStyle(.secondary)
+                                .font(Theme.Fonts.rowEmphasis)
+                                .foregroundStyle(Theme.textSecondary)
                                 .monospacedDigit()
                         }
                         Spacer()
@@ -487,9 +487,9 @@ struct MathStage: View {
                     }
                 }
             } else {
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                     ChallengeWell(height: 46) {
-                        ChallengeInput(text: $gauntlet.mathInput, placeholder: "Your answer", monospaced: true, fontSize: 17,
+                        ChallengeInput(text: $gauntlet.mathInput, placeholder: "Your answer", monospaced: true, fontSize: FocusStyle.FieldSize.answer,
                                        caret: hue.accent(scheme), focusToken: gauntlet.mathCorrect * 100 + gauntlet.mathRequired) {
                             gauntlet.submitMath()
                         }
@@ -502,10 +502,10 @@ struct MathStage: View {
                     if let cheer = gauntlet.mathCheer {
                         Label(cheer, systemImage: "sparkles").foregroundStyle(FocusStyle.mint.accent(scheme))
                     } else {
-                        Text("Fractions (3/4) and decimals (0.75) both work.").foregroundStyle(.secondary)
+                        Text("Fractions (3/4) and decimals (0.75) both work.").foregroundStyle(Theme.textSecondary)
                     }
                 }
-                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .font(Theme.Fonts.rowEmphasis)
             }
         }
     }
@@ -521,36 +521,35 @@ struct ReadingStage: View {
     var body: some View {
         let question = gauntlet.reading
         let pick = gauntlet.readingPick
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
             HStack(alignment: .top) {
                 ChallengeTitle(title: "Reading & Writing", detail: "Answer \(gauntlet.readingRequired) right."
                                + (gauntlet.readingRequired < FocusGauntlet.readingCap ? " A miss adds one more." : ""))
                 Spacer()
-                VStack(alignment: .trailing, spacing: 6) {
+                VStack(alignment: .trailing, spacing: Theme.Spacing.s) {
                     Text("\(gauntlet.readingCorrect) of \(gauntlet.readingRequired)")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                         .monospacedDigit()
                     ChallengePips(done: gauntlet.readingCorrect, total: gauntlet.readingRequired, hue: hue)
                         .frame(width: 120)
                 }
             }
-            VStack(alignment: .leading, spacing: 10) {
-                Text(question.kind.rawValue.uppercased())
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .kerning(0.5)
+            VStack(alignment: .leading, spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
+                Text(question.kind.rawValue)
+                    .sectionLabel()
                     .foregroundStyle(hue.accent(scheme))
                 Text(question.passage)
-                    .font(.system(size: 15, weight: .regular, design: .serif))
-                    .lineSpacing(4)
+                    .font(FocusStyle.passage)
+                    .lineSpacing(Theme.Spacing.xs)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16)
+            .padding(Theme.Spacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .traySurface(radius: Theme.Radius.panel)
             Text(question.question)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 6) {
+            VStack(spacing: Theme.Spacing.s) {
                 ForEach(Array(question.choices.enumerated()), id: \.offset) { index, choice in
                     choiceRow(index, choice, question: question, pick: pick)
                 }
@@ -576,26 +575,43 @@ struct ReadingStage: View {
         let isPick = index == pick
         let tint: FocusStyle.Hue? = answered ? (isRight ? FocusStyle.mint : isPick ? FocusStyle.rose : nil) : nil
         return Button { gauntlet.pickReading(index) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 11) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
+                // The letter is a small keycap; after answering, the right one and a wrong pick fill in.
                 Text(letter)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(tint.map { $0.onAccent(scheme) } ?? Color.secondary)
+                    .font(Theme.Fonts.keycap.weight(.semibold))
+                    .foregroundStyle(tint.map { $0.onAccent(scheme) } ?? Theme.textSecondary)
                     .frame(width: 24, height: 24)
-                    .background(tint.map { $0.accent(scheme) } ?? FocusStyle.onTint(scheme), in: Circle())
+                    .background {
+                        if let tint {
+                            RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(tint.accent(scheme))
+                        } else {
+                            KeySurface(radius: Theme.Radius.control)
+                        }
+                    }
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 7 }
                 Text(choice)
-                    .font(.system(size: 14, weight: .medium, design: .rounded))
-                    .foregroundStyle(.primary)
+                    .font(Theme.Fonts.row)
+                    .foregroundStyle(Theme.text)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                if answered && (isRight || isPick) {
+                    Image(systemName: isRight ? "checkmark" : "xmark")
+                        .font(Theme.Icons.small)
+                        .foregroundStyle(tint?.accent(scheme) ?? Theme.textSecondary)
+                        .accessibilityLabel(isRight ? "Right answer" : "Your answer")
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(tint.map { $0.fill(scheme) } ?? FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.vertical, Theme.Spacing.m + Theme.Spacing.xxs)
+            .background {
+                if let tint {
+                    RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous).fill(tint.fill(scheme))
+                }
+            }
             .opacity(answered && tint == nil ? 0.5 : 1)
         }
-        .buttonStyle(FocusPressStyle())
+        .buttonStyle(FocusKeyStyle(face: .well))
         .disabled(answered)
     }
 }
@@ -612,52 +628,52 @@ struct WritingStage: View {
         let minWords = gauntlet.writingPrompt?.minWords ?? 60
         let words = gauntlet.wordCount
         let passed = gauntlet.grade?.pass == true
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
             ChallengeTitle(title: "A short answer",
                            detail: "At least \(minWords) words, typed by you. "
                                + (gauntlet.claudeWillGrade ? "Claude grades it." : "Sail grades it."))
             Group {
                 if let prompt = gauntlet.writingPrompt {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                         if gauntlet.writingFromClaude {
                             Label("Written by Claude", systemImage: "sparkles")
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .font(Theme.Fonts.caption.weight(.semibold))
                                 .foregroundStyle(hue.accent(scheme))
                         }
                         Text(prompt.prompt)
-                            .font(.system(size: 16, weight: .semibold, design: .rounded))
-                            .lineSpacing(3)
+                            .font(Theme.Fonts.heading)
+                            .lineSpacing(Theme.Spacing.xxs)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                         FocusSpinner(color: hue.accent(scheme))
                         Text("Claude is writing your question…")
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .foregroundStyle(.secondary)
+                            .font(Theme.Fonts.row)
+                            .foregroundStyle(Theme.textSecondary)
                     }
                 }
             }
-            .padding(16)
+            .padding(Theme.Spacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
 
             ChallengeWell(height: 170, outline: passed ? FocusStyle.mint.accent(scheme) : nil) {
                 ChallengeInput(text: $gauntlet.writingText, placeholder: "Your answer, with a specific example…", multiline: true,
-                               fontSize: 15, editable: !gauntlet.grading && !passed && gauntlet.writingPrompt != nil,
+                               fontSize: FocusStyle.FieldSize.answer, editable: !gauntlet.grading && !passed && gauntlet.writingPrompt != nil,
                                caret: hue.accent(scheme), focusToken: gauntlet.writingPrompt == nil ? 0 : 1)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                 Text("\(words) / \(minWords) words")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(words >= minWords ? FocusStyle.mint.accent(scheme) : Color.secondary)
+                    .foregroundStyle(words >= minWords ? FocusStyle.mint.accent(scheme) : Theme.textSecondary)
                 Spacer()
                 if gauntlet.grading {
                     FocusSpinner(color: hue.accent(scheme))
                     Text("Grading…")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Fonts.rowEmphasis)
+                        .foregroundStyle(Theme.textSecondary)
                 } else if passed {
                     ChallengeButton(title: "Continue", symbol: "arrow.right", hue: hue) { gauntlet.continueFromWriting() }
                 } else {
@@ -686,7 +702,7 @@ struct CooldownStage: View {
 
     var body: some View {
         let breakMinutes = Settings.clampUnplannedBreak(browser.settings.focusUnplannedBreakMinutes)
-        VStack(spacing: 18) {
+        VStack(spacing: Theme.Spacing.xl + Theme.Spacing.xxs) {
             ChallengeTitle(title: "Breathe for a minute",
                            detail: gauntlet.kind == .endEarly ? "Then decide: end this focus, or keep going."
                                                               : "Then decide: take the break, or keep going.")
@@ -717,14 +733,14 @@ struct CooldownStage: View {
                         .stroke(hue.accent(scheme), style: StrokeStyle(lineWidth: 5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .frame(width: 222, height: 222)
-                    VStack(spacing: 4) {
+                    VStack(spacing: Theme.Spacing.xs) {
                         Text(left > 0 ? (inhale ? "Breathe in…" : "Breathe out…") : "Still sure?")
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
+                            .font(Theme.Fonts.heading)
                         if left > 0 {
                             Text(FocusStyle.countdown(left))
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
+                                .font(Theme.Fonts.rowEmphasis)
                                 .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.textSecondary)
                         }
                     }
                 }
@@ -733,36 +749,34 @@ struct CooldownStage: View {
             }
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 if gauntlet.cooldownLeft <= 0 {
-                    VStack(spacing: 8) {
+                    VStack(spacing: Theme.Spacing.m) {
                         // Keeping going is the easy, emphasised choice.
                         Button { browser.cancelFocusChallenge() } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "leaf.fill").font(.system(size: 14, weight: .semibold))
-                                Text("Back to focus").font(.system(size: 16, weight: .semibold, design: .rounded))
+                            HStack(spacing: Theme.Spacing.m) {
+                                Image(systemName: "leaf.fill").font(Theme.Icons.font)
+                                Text("Back to focus").font(Theme.Fonts.heading)
                             }
                             .foregroundStyle(hue.onAccent(scheme))
                             .frame(maxWidth: .infinity)
                             .frame(height: 48)
-                            .background(hue.accent(scheme), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                            .shadow(color: hue.deep.opacity(scheme == .dark ? 0 : 0.3), radius: 8, y: 4)
                         }
-                        .buttonStyle(FocusPressStyle())
+                        .buttonStyle(FocusKeyStyle(face: .prominent(hue), radius: Theme.Radius.panel))
                         .keyboardShortcut(.defaultAction)
                         Button { gauntlet.finish() } label: {
                             Text(gauntlet.kind == .endEarly ? "End my focus" : "Take my \(breakMinutes) minutes")
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.secondary)
+                                .font(Theme.Fonts.rowEmphasis.weight(.semibold))
+                                .foregroundStyle(Theme.textSecondary)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 38)
                         }
-                        .buttonStyle(FocusPressStyle())
+                        .buttonStyle(FocusKeyStyle(face: .flat, radius: Theme.Radius.panel))
                     }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else {
-                    VStack(spacing: 14) {
+                    VStack(spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
                         Text("Your choices appear when the minute is up.")
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
-                            .foregroundStyle(.tertiary)
+                            .font(Theme.Fonts.rowEmphasis)
+                            .foregroundStyle(Theme.textSecondary)
                         FocusChallengeCard.neverMind(browser, scheme: scheme)
                     }
                     .frame(height: 94)

@@ -1,10 +1,10 @@
 import SwiftUI
 import AppKit
 
-/// Arc-style buttons: a soft darker background while the mouse is over them, a bit darker while
-/// pressed. Used by every small button so they feel like real targets.
+/// Small buttons on the desk (Theme.swift): a key face shows faintly while the mouse is over them,
+/// and the key sinks (darker) while pressed. Used by every small button so they feel like real targets.
 struct HoverButtonStyle: ButtonStyle {
-    var cornerRadius: CGFloat = 7
+    var cornerRadius: CGFloat = Theme.Radius.key
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -12,7 +12,7 @@ struct HoverButtonStyle: ButtonStyle {
                 ZStack {
                     HoverBackground(cornerRadius: cornerRadius)
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0))
+                        .fill(configuration.isPressed ? Theme.keyPressed : Color.clear)
                 }
             }
     }
@@ -39,7 +39,7 @@ struct HoverBackground: NSViewRepresentable {
     }
 
     final class HoverView: NSView {
-        var cornerRadius: CGFloat = 7 { didSet { updateColor() } }
+        var cornerRadius: CGFloat = Theme.Radius.key { didSet { updateColor() } }
         private var hovering = false {
             didSet {
                 guard hovering != oldValue else { return }
@@ -74,7 +74,7 @@ struct HoverBackground: NSViewRepresentable {
         private func updateColor() {
             layer?.cornerRadius = cornerRadius
             effectiveAppearance.performAsCurrentDrawingAppearance {
-                layer?.backgroundColor = hovering ? NSColor.labelColor.withAlphaComponent(0.09).cgColor : NSColor.clear.cgColor
+                layer?.backgroundColor = hovering ? Theme.Palette.hover.cgColor : NSColor.clear.cgColor
             }
         }
     }

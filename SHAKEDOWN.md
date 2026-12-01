@@ -2,6 +2,21 @@
 
 Open Sail normally (double-click `build/Sail.app`, or `open build/Sail.app`). Tick what works; note anything odd next to it (what you did, what you saw). Everything here was fixed or built but **can only be confirmed by hand**.
 
+## Redesign: "Keys" in Still's colours (PLAN.md §66, branch only)
+Open `~/Applications/Sail Redesign.app` next to the real Sail (it has its own empty state; sign-ins end when it quits). Check dark mode first, then System Settings › Appearance › Light.
+- [ ] Both run at once; the Dock shows two icons; clicking a link in another app, and `open -g 'sail://space?number=1'`, still go to the real Sail.
+- [ ] Sidebar: the selected tab stands up as a key (lit top edge in dark, white key in light); other rows are flat and get a faint key on hover; a pressed button sinks.
+- [ ] The URL bar looks set into the sidebar; the lock, shield and copy-link buttons still work.
+- [ ] No Space colour on the sidebar ground; the current Space's icon in the Space bar is in its colour on a raised key; switching Spaces (⌃1/⌃2, swipe) still slides.
+- [ ] ⌘T: the command bar floats; the highlighted result is a raised key on a darker list; arrow keys and Return work; ⌘L opens it in place.
+- [ ] Settings (⌘,): all seven tabs; section labels are small wide capitals; pickers are compact on the right; toggles take the Space's colour; Shortcuts shows keycaps and still records a new shortcut.
+- [ ] Memory, History, Archive, Screen Time, Passwords windows: titles and big numbers in the wide font, readable in light and dark.
+- [ ] Toasts ("Link copied"), the code pill, the save-password bar, the find bar (⌘F) and the Downloads list look like the rest (panels, no blur).
+- [ ] Peek (shift-click a link) and the hover preview.
+- [ ] Focus: Start a focus, the floating pill, a break, the resting page, the challenge; calm, no harsh red.
+- [ ] The new Dock icon reads at small size (Dock magnification off).
+- [ ] System Settings › Accessibility › Display › Reduce motion on: nothing slides, things only fade.
+
 ## sail:// control URLs (PLAN.md §65)
 Run these in Terminal with Sail open and another app (Terminal) in front.
 - [ ] `open -g 'sail://open?url=https://example.com'`: a new tab with example.com, and Sail comes to the front.

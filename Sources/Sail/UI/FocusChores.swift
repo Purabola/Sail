@@ -9,13 +9,13 @@ struct ChoresStage: View {
     let hue: FocusStyle.Hue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
             HStack(alignment: .top) {
                 ChallengeTitle(title: gauntlet.chore?.title ?? "Chores", detail: gauntlet.chore?.instructions ?? "")
                 Spacer()
-                VStack(alignment: .trailing, spacing: 6) {
+                VStack(alignment: .trailing, spacing: Theme.Spacing.s) {
                     Text("Chore \(min(gauntlet.choreIndex + 1, gauntlet.chores.count)) of \(gauntlet.chores.count)")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                         .monospacedDigit()
                     ChallengePips(done: gauntlet.choreIndex + (gauntlet.choreDone ? 1 : 0), total: gauntlet.chores.count, hue: hue)
                         .frame(width: 90)
@@ -40,7 +40,7 @@ struct ChoresStage: View {
             if gauntlet.choreDone {
                 HStack {
                     Label("Done", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                         .foregroundStyle(FocusStyle.mint.accent(scheme))
                     Spacer()
                     ChallengeButton(title: gauntlet.choreIndex + 1 < gauntlet.chores.count ? "Next chore" : "Continue",
@@ -54,7 +54,7 @@ struct ChoresStage: View {
     }
 }
 
-/// The area most chores draw in: a soft well the width of the card.
+/// The area most chores draw in: a tray set into the card, its full width.
 private struct ChoreArea<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     var height: CGFloat
@@ -64,7 +64,7 @@ private struct ChoreArea<Content: View>: View {
         content
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .traySurface(radius: Theme.Radius.panel)
     }
 }
 
@@ -78,7 +78,7 @@ private struct DotsChore: View {
     private let size: CGFloat = 30
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             ChoreArea(height: 330) {
                 GeometryReader { geometry in
                     let inset: CGFloat = 4
@@ -93,14 +93,20 @@ private struct DotsChore: View {
                         .stroke(hue.accent(scheme).opacity(0.6), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                         ForEach(points.indices, id: \.self) { index in
                             let done = index < gauntlet.dotsNext
+                            // Each dot is a small round key: it stands up until it's connected, then fills in.
                             Button { gauntlet.tapDot(index) } label: {
                                 Text("\(index + 1)")
-                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .font(Theme.Fonts.detail.weight(.semibold))
                                     .monospacedDigit()
-                                    .foregroundStyle(done ? hue.onAccent(scheme) : Color.primary.opacity(0.8))
+                                    .foregroundStyle(done ? hue.onAccent(scheme) : Theme.text)
                                     .frame(width: size, height: size)
-                                    .background(done ? hue.accent(scheme) : FocusStyle.surface(scheme), in: Circle())
-                                    .overlay(Circle().stroke(done ? .clear : Color.primary.opacity(0.14), lineWidth: 1))
+                                    .background {
+                                        if done {
+                                            Circle().fill(hue.accent(scheme))
+                                        } else {
+                                            KeySurface(radius: size / 2)
+                                        }
+                                    }
                                     .contentShape(Circle())
                             }
                             .buttonStyle(FocusPressStyle())
@@ -111,9 +117,9 @@ private struct DotsChore: View {
                 .padding(12)
             }
             Text(gauntlet.dotsNext < points.count ? "Next: \(gauntlet.dotsNext + 1)" : "All \(points.count) connected")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 }
@@ -130,21 +136,20 @@ private struct SwitchesChore: View {
         let differences = zip(gauntlet.switches, target).filter { $0 != $1 }.count
         ChoreArea(height: 260) {
             HStack(spacing: 34) {
-                VStack(spacing: 10) {
+                VStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                     grid(target, cell: 26, interactive: false)
                     Text("Pattern")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .sectionLabel()
                 }
                 Image(systemName: "arrow.right")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.tertiary)
-                VStack(spacing: 10) {
+                    .font(Theme.Icons.font)
+                    .foregroundStyle(Theme.textTertiary)
+                VStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                     grid(gauntlet.switches, cell: 44, interactive: true)
                     Text(differences == 0 ? "Matched" : "Yours · \(differences) to go")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .font(Theme.Fonts.detail.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
         }
@@ -157,10 +162,7 @@ private struct SwitchesChore: View {
                     ForEach(0..<4, id: \.self) { column in
                         let index = row * 4 + column
                         let on = states.indices.contains(index) && states[index]
-                        let tile = RoundedRectangle(cornerRadius: cell * 0.28, style: .continuous)
-                            .fill(on ? hue.accent(scheme) : FocusStyle.surface(scheme))
-                            .overlay(tileEdge(on: on, cell: cell))
-                            .frame(width: cell, height: cell)
+                        let tile = switchTile(on: on, cell: cell)
                         if interactive {
                             Button { gauntlet.flipSwitch(index) } label: { tile }
                                 .buttonStyle(FocusPressStyle())
@@ -173,16 +175,24 @@ private struct SwitchesChore: View {
         }
     }
 
-    private func tileEdge(on: Bool, cell: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: cell * 0.28, style: .continuous)
-            .stroke(on ? Color.clear : Color.primary.opacity(0.14), lineWidth: 1)
-            .overlay {
-                if cell > 30 {
-                    Circle()
-                        .fill(on ? hue.onAccent(scheme).opacity(0.9) : Color.primary.opacity(0.12))
-                        .frame(width: 8, height: 8)
-                }
+    /// A switch as a key: off stands up from the tray, on is filled with the task colour (and sunk,
+    /// no shadow). The big ones carry a dot, dark when off and light when on, so on/off isn't told
+    /// by the fill alone.
+    private func switchTile(on: Bool, cell: CGFloat) -> some View {
+        let radius = cell > 30 ? Theme.Radius.panel : Theme.Radius.control
+        return ZStack {
+            if on {
+                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(hue.accent(scheme))
+            } else {
+                KeySurface(radius: radius)
             }
+            if cell > 30 {
+                Circle()
+                    .fill(on ? hue.onAccent(scheme) : Theme.well)
+                    .frame(width: 8, height: 8)
+            }
+        }
+        .frame(width: cell, height: cell)
     }
 }
 
@@ -196,30 +206,31 @@ private struct CountChore: View {
     let hue: FocusStyle.Hue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             if gauntlet.countMissed {
                 ChallengeNote(tone: .miss, symbol: "arrow.uturn.left.circle.fill", text: "Not quite. Here's a new one to count.")
             }
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
+                // The letter to count, as a keycap standing up from the tray.
                 Text(letter.uppercased())
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .font(Theme.Fonts.display(30))
                     .foregroundStyle(hue.accent(scheme))
                     .frame(width: 58, height: 58)
-                    .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .keySurface(radius: Theme.Radius.panel)
                 Text(paragraph)
-                    .font(.system(size: 15, weight: .regular, design: .serif))
-                    .lineSpacing(5)
+                    .font(FocusStyle.passage)
+                    .lineSpacing(Theme.Spacing.xs)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16)
+            .padding(Theme.Spacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            HStack(spacing: 10) {
+            .traySurface(radius: Theme.Radius.panel)
+            HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                 Text("How many “\(letter.uppercased())”s?")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                 Spacer()
                 ChallengeWell(height: 44, outline: gauntlet.choreDone ? FocusStyle.mint.accent(scheme) : nil) {
-                    ChallengeInput(text: $gauntlet.countInput, placeholder: "0", monospaced: true, fontSize: 17,
+                    ChallengeInput(text: $gauntlet.countInput, placeholder: "0", monospaced: true, fontSize: FocusStyle.FieldSize.answer,
                                    editable: !gauntlet.choreDone, caret: hue.accent(scheme)) { gauntlet.submitCount() }
                 }
                 .frame(width: 90)
@@ -240,9 +251,9 @@ private struct SortChore: View {
     let hue: FocusStyle.Hue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
             // Slots, smallest first. Tap a placed number to take it back.
-            HStack(spacing: 5) {
+            HStack(spacing: Theme.Spacing.xs) {
                 ForEach(0..<numbers.count, id: \.self) { index in
                     if index < gauntlet.placed.count {
                         let number = gauntlet.placed[index]
@@ -257,14 +268,14 @@ private struct SortChore: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.vertical, Theme.Spacing.xl)
+            .traySurface(radius: Theme.Radius.panel)
             if gauntlet.sortWrong {
                 ChallengeNote(tone: .miss, symbol: "arrow.up.arrow.down.circle.fill", text: "Not in order yet.",
                               detail: "Tap a number above to take it back, then place it again.")
             }
             // The numbers to place, in rows of five; a placed one leaves its outline behind.
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+            Grid(horizontalSpacing: Theme.Spacing.m, verticalSpacing: Theme.Spacing.m) {
                 ForEach(0..<(numbers.count + 4) / 5, id: \.self) { row in
                     GridRow {
                         ForEach(row * 5..<min(row * 5 + 5, numbers.count), id: \.self) { index in
@@ -284,20 +295,28 @@ private struct SortChore: View {
         .animation(FocusStyle.spring, value: gauntlet.placed)
     }
 
+    /// An empty place: a well, set into the surface.
     private func slot(width: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 11, style: .continuous)
-            .strokeBorder(Color.primary.opacity(0.16), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+        WellSurface(radius: Theme.Radius.key)
             .frame(width: width, height: 40)
     }
 
+    /// A number as a key: standing up while it waits to be placed, filled with the task colour once
+    /// placed (rose when the order is wrong, with the note below saying so).
     private func chip(_ number: Int, width: CGFloat, filled: Bool, wrong: Bool) -> some View {
         let tone = wrong ? FocusStyle.rose : hue
         return Text("\(number)")
-            .font(.system(size: 15, weight: .bold, design: .rounded))
+            .font(Theme.Fonts.heading)
             .monospacedDigit()
-            .foregroundStyle(filled ? tone.onAccent(scheme) : Color.primary.opacity(0.85))
+            .foregroundStyle(filled ? tone.onAccent(scheme) : Theme.text)
             .frame(width: width, height: 40)
-            .background(filled ? tone.accent(scheme) : hue.fill(scheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background {
+                if filled {
+                    RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous).fill(tone.accent(scheme))
+                } else {
+                    KeySurface(radius: Theme.Radius.key)
+                }
+            }
     }
 }
 
@@ -308,13 +327,15 @@ private struct HoldChore: View {
     let gauntlet: FocusGauntlet
     let seconds: Int
     let hue: FocusStyle.Hue
+    private let size: CGFloat = 150
+    private let ring: CGFloat = 16
 
     var body: some View {
         ChoreArea(height: 250) {
             TimelineView(.animation(minimumInterval: 1 / 30, paused: gauntlet.holdStart == nil)) { _ in
                 let held = gauntlet.holdStart.map { gauntlet.clock().timeIntervalSince($0) } ?? 0
                 let progress = gauntlet.choreDone ? 1 : min(1, held / TimeInterval(seconds))
-                VStack(spacing: 14) {
+                VStack(spacing: Theme.Spacing.l + Theme.Spacing.xxs) {
                     ZStack {
                         Circle()
                             .stroke(hue.track(scheme), lineWidth: 10)
@@ -322,30 +343,35 @@ private struct HoldChore: View {
                             .trim(from: 0, to: progress)
                             .stroke(hue.accent(scheme), style: StrokeStyle(lineWidth: 10, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                        Circle()
-                            .fill(gauntlet.holdStart != nil || gauntlet.choreDone ? hue.accent(scheme) : hue.fill(scheme))
-                            .padding(16)
-                            .scaleEffect(gauntlet.holdStart != nil ? 0.94 : 1)
-                        VStack(spacing: 2) {
+                        // A round key: it stands up at rest and sinks, filled with the colour, while held.
+                        Group {
+                            if gauntlet.holdStart != nil || gauntlet.choreDone {
+                                Circle().fill(hue.accent(scheme))
+                            } else {
+                                KeySurface(radius: (size - ring * 2) / 2)
+                            }
+                        }
+                        .padding(ring)
+                        VStack(spacing: Theme.Spacing.xxs) {
                             Image(systemName: gauntlet.choreDone ? "checkmark" : "hand.point.up.left.fill")
-                                .font(.system(size: 22, weight: .semibold))
+                                .font(Theme.Fonts.display(22).weight(.regular))
                             Text(gauntlet.choreDone ? "Done" : gauntlet.holdStart == nil ? "Hold" : FocusStyle.countdown(TimeInterval(seconds) - held))
-                                .font(.system(size: 15, weight: .bold, design: .rounded))
+                                .font(Theme.Fonts.heading)
                                 .monospacedDigit()
                         }
                         .foregroundStyle(gauntlet.holdStart != nil || gauntlet.choreDone ? hue.onAccent(scheme) : hue.accent(scheme))
                     }
-                    .frame(width: 150, height: 150)
+                    .frame(width: size, height: size)
                     .contentShape(Circle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { _ in gauntlet.holdBegan() }
                             .onEnded { _ in gauntlet.holdEnded() }
                     )
-                    .animation(.spring(response: 0.25, dampingFraction: 0.7), value: gauntlet.holdStart != nil)
+                    .animation(Theme.Motion.press, value: gauntlet.holdStart != nil)
                     Text(gauntlet.choreDone ? "All \(seconds) seconds." : gauntlet.holdStart == nil ? "Press and keep holding" : "Keep holding…")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Fonts.rowEmphasis)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
         }
@@ -363,16 +389,16 @@ private struct CodeChore: View {
     var body: some View {
         let typed = gauntlet.codeInput
         let correct = zip(typed, code).prefix { $0 == $1 }.count
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             Text(typedProgress(code, correct: correct, typed: typed.count, hue: hue, scheme: scheme))
-                .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                .font(FocusStyle.code)
                 .kerning(1.5)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 22)
-                .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.vertical, Theme.Spacing.xxl - Theme.Spacing.xxs)
+                .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
             ChallengeWell(height: 48, outline: gauntlet.choreDone ? FocusStyle.mint.accent(scheme) : nil) {
                 ChallengeInput(text: Binding(get: { gauntlet.codeInput }, set: { gauntlet.setCode($0) }),
-                               placeholder: "Type the code", monospaced: true, fontSize: 18,
+                               placeholder: "Type the code", monospaced: true, fontSize: FocusStyle.FieldSize.code,
                                editable: !gauntlet.choreDone, caret: hue.accent(scheme))
             }
             Group {
@@ -381,10 +407,10 @@ private struct CodeChore: View {
                           systemImage: "exclamationmark.circle")
                         .foregroundStyle(FocusStyle.rose.accent(scheme))
                 } else {
-                    Text("\(correct) of \(code.count) characters").foregroundStyle(.secondary).monospacedDigit()
+                    Text("\(correct) of \(code.count) characters").foregroundStyle(Theme.textSecondary).monospacedDigit()
                 }
             }
-            .font(.system(size: 13, weight: .medium, design: .rounded))
+            .font(Theme.Fonts.rowEmphasis)
         }
     }
 }
@@ -399,14 +425,14 @@ private struct MazeChore: View {
     private let cell: CGFloat = 32
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
             ChoreArea(height: cell * CGFloat(maze.height) + 36) {
                 Canvas { context, _ in
-                    let wall = Color.primary.opacity(scheme == .dark ? 0.6 : 0.55)
+                    let wall = Theme.textSecondary
                     func center(_ c: Maze.Cell) -> CGPoint { CGPoint(x: (CGFloat(c.x) + 0.5) * cell, y: (CGFloat(c.y) + 0.5) * cell) }
                     // The goal, then the trail walked so far, then the walls on top.
                     let goal = CGRect(x: CGFloat(maze.goal.x) * cell + 5, y: CGFloat(maze.goal.y) * cell + 5, width: cell - 10, height: cell - 10)
-                    context.fill(Path(roundedRect: goal, cornerRadius: 7), with: .color(FocusStyle.mint.accent(scheme).opacity(0.85)))
+                    context.fill(Path(roundedRect: goal, cornerRadius: Theme.Radius.key), with: .color(FocusStyle.mint.accent(scheme)))
                     var trail = Path()
                     for (index, c) in gauntlet.mazeTrail.enumerated() {
                         if index == 0 { trail.move(to: center(c)) } else { trail.addLine(to: center(c)) }
@@ -433,20 +459,21 @@ private struct MazeChore: View {
                     context.fill(Path(ellipseIn: CGRect(x: me.x - 9, y: me.y - 9, width: 18, height: 18)), with: .color(hue.accent(scheme)))
                 }
                 .frame(width: cell * CGFloat(maze.width), height: cell * CGFloat(maze.height))
-                .animation(.spring(response: 0.2, dampingFraction: 0.8), value: gauntlet.mazePosition)
+                .animation(Theme.Motion.press, value: gauntlet.mazePosition)
             }
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Spacing.s) {
+                // The arrow keys, drawn as keycaps.
                 ForEach(["arrow.left", "arrow.up", "arrow.down", "arrow.right"], id: \.self) { symbol in
                     Image(systemName: symbol)
-                        .font(.system(size: 10, weight: .bold))
+                        .font(Theme.Icons.small)
                         .frame(width: 22, height: 20)
-                        .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .keySurface(radius: Theme.Radius.small)
                 }
                 Text("Arrow keys to move · get to the green square")
-                    .padding(.leading, 4)
+                    .padding(.leading, Theme.Spacing.xs)
             }
-            .font(.system(size: 13, weight: .medium, design: .rounded))
-            .foregroundStyle(.secondary)
+            .font(Theme.Fonts.rowEmphasis)
+            .foregroundStyle(Theme.textSecondary)
         }
     }
 }
@@ -454,16 +481,17 @@ private struct MazeChore: View {
 // MARK: Name the ink
 
 extension StroopColor {
-    /// Ink strong enough to read on the card, distinct from each other in both modes.
+    /// Ink strong enough to read on the tray (≥3:1 for the big word in both modes), distinct from
+    /// each other. Game data, so literal colours (like a Space's colour).
     func ink(_ scheme: ColorScheme) -> Color {
         let dark = scheme == .dark
         switch self {
         case .red: return Color(hex: dark ? "#FF6B6B" : "#D93A3A")
         case .blue: return Color(hex: dark ? "#5EA2FF" : "#2563D9")
-        case .green: return Color(hex: dark ? "#4CD58A" : "#1E9A50")
-        case .yellow: return Color(hex: dark ? "#F7D348" : "#D6A800")
+        case .green: return Color(hex: dark ? "#4CD58A" : "#177D42")
+        case .yellow: return Color(hex: dark ? "#F7D348" : "#9C7A00")
         case .purple: return Color(hex: dark ? "#B88CFF" : "#8540D6")
-        case .orange: return Color(hex: dark ? "#FF9D4D" : "#EB7414")
+        case .orange: return Color(hex: dark ? "#FF9D4D" : "#C25E00")
         }
     }
 }
@@ -476,36 +504,36 @@ private struct StroopChore: View {
     var body: some View {
         let rounds = gauntlet.stroopRounds
         let index = min(gauntlet.stroopIndex, max(rounds.count - 1, 0))
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.Spacing.l) {
             if let round = rounds.indices.contains(index) ? rounds[index] : nil {
-                VStack(spacing: 8) {
+                VStack(spacing: Theme.Spacing.m) {
                     Text(gauntlet.choreDone ? "Done" : round.word.name.uppercased())
-                        .font(.system(size: 46, weight: .heavy, design: .rounded))
+                        .font(Theme.Fonts.display(46).weight(.bold))
                         .kerning(1)
                         .foregroundStyle(gauntlet.choreDone ? FocusStyle.mint.accent(scheme) : round.ink.ink(scheme))
                         .id(gauntlet.stroopIndex)
-                        .transition(.asymmetric(insertion: .scale(scale: 0.8).combined(with: .opacity), removal: .opacity))
+                        .transition(.opacity)
                     Text(gauntlet.stroopMissed ? "That was the word. Pick the ink." + (gauntlet.stroopAdded ? " One round added." : "")
                                                : "Round \(min(gauntlet.stroopIndex + 1, rounds.count)) of \(rounds.count)")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .font(Theme.Fonts.rowEmphasis)
                         .monospacedDigit()
-                        .foregroundStyle(gauntlet.stroopMissed ? FocusStyle.rose.accent(scheme) : .secondary)
+                        .foregroundStyle(gauntlet.stroopMissed ? FocusStyle.rose.accent(scheme) : Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 130)
-                .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: gauntlet.stroopIndex)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                .traySurface(radius: Theme.Radius.panel)
+                .animation(Theme.Motion.enter, value: gauntlet.stroopIndex)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.Spacing.m), GridItem(.flexible(), spacing: Theme.Spacing.m)],
+                          spacing: Theme.Spacing.m) {
                     ForEach(round.options, id: \.self) { option in
                         Button { gauntlet.pickInk(option) } label: {
                             Text(option.name)
-                                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                                .foregroundStyle(Color.primary.opacity(0.85))
+                                .font(Theme.Fonts.heading)
+                                .foregroundStyle(Theme.text)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 44)
-                                .background(FocusStyle.well(scheme), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                         }
-                        .buttonStyle(FocusPressStyle())
+                        .buttonStyle(FocusKeyStyle(face: .key, radius: Theme.Radius.panel))
                         .disabled(gauntlet.choreDone)
                     }
                 }

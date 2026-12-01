@@ -17,12 +17,12 @@ struct ScreenTimeView: View {
                 ScrollView { content(ScreenTimeModel(browser: browser, now: context.date)) }
             }
             .frame(minWidth: 460, minHeight: 420)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Theme.desk)
         }
     }
 
     private func content(_ model: ScreenTimeModel) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             header(model)
             hero(model)
             WeekChart(model: model)
@@ -33,39 +33,55 @@ struct ScreenTimeView: View {
             if !model.focuses.isEmpty { FocusesCard(model: model) }
             footer
         }
-        .padding(20)
+        .padding(Theme.Spacing.xl + Theme.Spacing.xs)
+        .foregroundStyle(Theme.text)
+        .background(Theme.desk)
     }
 
     private func header(_ model: ScreenTimeModel) -> some View {
-        HStack(spacing: 8) {
-            Button { browser.screenTimeDay = model.key(offset: -1) } label: { Image(systemName: "chevron.left") }
-                .disabled(model.earliestKey.map { model.selectedKey <= $0 } ?? true)
+        let noEarlier = model.earliestKey.map { model.selectedKey <= $0 } ?? true
+        return HStack(spacing: Theme.Spacing.m) {
+            Button { browser.screenTimeDay = model.key(offset: -1) } label: { dayArrow("chevron.left", disabled: noEarlier) }
+                .buttonStyle(.hover)
+                .disabled(noEarlier)
                 .help("Previous day")
+                .accessibilityLabel("Previous day")
             Text(model.title)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .font(Theme.Fonts.heading)
+                .foregroundStyle(Theme.text)
                 .frame(minWidth: 150)
-            Button { browser.screenTimeDay = model.key(offset: 1) } label: { Image(systemName: "chevron.right") }
+            Button { browser.screenTimeDay = model.key(offset: 1) } label: { dayArrow("chevron.right", disabled: model.isToday) }
+                .buttonStyle(.hover)
                 .disabled(model.isToday)
                 .help("Next day")
+                .accessibilityLabel("Next day")
             Spacer()
             if !model.isToday {
                 Button("Today") { browser.screenTimeDay = nil }
+                    .buttonStyle(.key)
             }
         }
-        .buttonStyle(.borderless)
+    }
+
+    private func dayArrow(_ symbol: String, disabled: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(Theme.Icons.font)
+            .foregroundStyle(disabled ? Theme.textTertiary : Theme.textSecondary)
+            .frame(width: Theme.Icons.button, height: Theme.Icons.button)
+            .contentShape(Rectangle())
     }
 
     private func hero(_ model: ScreenTimeModel) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(ScreenTimeModel.duration(model.selected.total))
-                    .font(.system(size: 48, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
+                    .font(Theme.Fonts.display(48))
+                    .foregroundStyle(Theme.text)
                 Text(model.comparison)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.detail.weight(.medium))
+                    .foregroundStyle(Theme.textSecondary)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                 tile("Sail", model.selected.sail, color: ScreenTimeModel.sailColor(scheme))
                 tile("Other apps", model.selected.otherApps, color: ScreenTimeModel.otherColor(scheme))
                 tile("Focused", model.focused, color: nil)
@@ -74,24 +90,24 @@ struct ScreenTimeView: View {
     }
 
     private func tile(_ title: String, _ seconds: TimeInterval, color: Color?) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Spacing.s) {
                 if let color { Circle().fill(color).frame(width: 8, height: 8) }
-                Text(title).font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
+                Text(title).sectionLabel()
             }
             Text(ScreenTimeModel.duration(seconds))
-                .font(.system(size: 17, weight: .semibold, design: .rounded))
-                .monospacedDigit()
+                .font(Theme.Fonts.display(17))
+                .foregroundStyle(Theme.text)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(ScreenTimeModel.cardFill(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(Theme.Spacing.l)
+        .traySurface()
     }
 
     private var footer: some View {
         Text("Counts the time you're using your Mac. After \(browser.settings.screenTimeIdleMinutes) minutes with no input (and no sound playing in Sail), the time since your last input is left out. Locking or sleeping stops it at once. Sites are kept for \(ScreenTimeLog.siteDays) days, totals for good. Settings › Privacy.")
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
+            .font(Theme.Fonts.caption)
+            .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -175,10 +191,11 @@ struct ScreenTimeModel {
         return FocusLog.duration(seconds)
     }
 
-    /// The two series, from the validated categorical palette (blue, orange), stepped per mode.
-    static func sailColor(_ scheme: ColorScheme) -> Color { Color(hex: scheme == .dark ? "#3987E5" : "#2A78D6") }
-    static func otherColor(_ scheme: ColorScheme) -> Color { Color(hex: scheme == .dark ? "#D95926" : "#EB6834") }
-    static func cardFill(_ scheme: ColorScheme) -> Color { scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04) }
+    /// The two data series (blue, orange), stepped per mode so each holds ≥3:1 on the neutral tray.
+    static func sailColor(_ scheme: ColorScheme) -> Color { Color(nsColor: NSColor(hex: scheme == .dark ? "#4A90E8" : "#2A6FC9")) }
+    static func otherColor(_ scheme: ColorScheme) -> Color { Color(nsColor: NSColor(hex: scheme == .dark ? "#E0683A" : "#C9561F")) }
+    /// Cards sit in trays on the desk.
+    static func cardFill(_ scheme: ColorScheme) -> Color { Theme.tray }
 }
 
 /// A rounded section with a title.
@@ -189,16 +206,17 @@ struct ScreenTimeCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             HStack {
-                Text(title).font(.system(size: 13, weight: .semibold, design: .rounded))
+                Text(title).sectionLabel()
                 Spacer()
-                if let trailing { Text(trailing).font(.system(size: 11)).foregroundStyle(.secondary) }
+                if let trailing { Text(trailing).font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary) }
             }
             content
         }
-        .padding(14)
-        .background(ScreenTimeModel.cardFill(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(Theme.Spacing.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .traySurface()
     }
 }
 
@@ -212,13 +230,13 @@ private struct WeekChart: View {
     var body: some View {
         let peak = max(model.week.map(\.total).max() ?? 0, 3600)
         ScreenTimeCard(title: model.isToday ? "Last 7 days" : "7 days to \(model.title)") {
-            HStack(alignment: .bottom, spacing: 10) {
+            HStack(alignment: .bottom, spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                 ForEach(model.week) { day in
                     bar(day, peak: peak)
                 }
             }
             .frame(height: 150)
-            HStack(spacing: 14) {
+            HStack(spacing: Theme.Spacing.xl) {
                 legend("Sail", ScreenTimeModel.sailColor(scheme))
                 legend("Other apps", ScreenTimeModel.otherColor(scheme))
             }
@@ -233,20 +251,21 @@ private struct WeekChart: View {
         return Button {
             browser.screenTimeDay = day.day == model.todayKey ? nil : day.day
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: Theme.Spacing.xs) {
                 Text(day.total > 0 ? Self.short(day.total) : "")
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .font(Theme.Fonts.caption.weight(selected ? .semibold : .regular))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(selected ? Theme.text : Theme.textSecondary)
                     .lineLimit(1)
-                VStack(spacing: 2) {
+                VStack(spacing: Theme.Spacing.xxs) {
                     if other > 0 {
-                        UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4, style: .continuous)
+                        UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.small, topTrailingRadius: Theme.Radius.small, style: .continuous)
                             .fill(ScreenTimeModel.otherColor(scheme))
                             .frame(height: max(other, 2))
                     }
                     if sail > 0 {
-                        UnevenRoundedRectangle(topLeadingRadius: other > 0 ? 0 : 4, topTrailingRadius: other > 0 ? 0 : 4,
+                        UnevenRoundedRectangle(topLeadingRadius: other > 0 ? 0 : Theme.Radius.small,
+                                               topTrailingRadius: other > 0 ? 0 : Theme.Radius.small,
                                                style: .continuous)
                             .fill(ScreenTimeModel.sailColor(scheme))
                             .frame(height: max(sail, 2))
@@ -254,10 +273,15 @@ private struct WeekChart: View {
                 }
                 .frame(maxWidth: 28)
                 .opacity(selected ? 1 : 0.55)
-                Rectangle().fill(.secondary.opacity(0.3)).frame(height: 1)
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                // The selected day's name stands up as a key.
                 Text(Self.weekday(day.day, today: model.todayKey))
-                    .font(.system(size: 11, weight: selected ? .semibold : .regular, design: .rounded))
-                    .foregroundStyle(selected ? .primary : .secondary)
+                    .font(selected ? Theme.Fonts.caption.weight(.semibold) : Theme.Fonts.caption)
+                    .foregroundStyle(selected ? Theme.text : Theme.textSecondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, Theme.Spacing.s)
+                    .padding(.vertical, Theme.Spacing.xxs)
+                    .background { KeySurface(raised: selected, radius: Theme.Radius.control) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .contentShape(Rectangle())
@@ -267,9 +291,9 @@ private struct WeekChart: View {
     }
 
     private func legend(_ title: String, _ color: Color) -> some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
-            Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
+        HStack(spacing: Theme.Spacing.s) {
+            RoundedRectangle(cornerRadius: Theme.Radius.small / 2, style: .continuous).fill(color).frame(width: 10, height: 10)
+            Text(title).font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
         }
     }
 
@@ -298,21 +322,25 @@ private struct ShareRow<Icon: View>: View {
     @ViewBuilder let icon: Icon
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
             icon.frame(width: 18, height: 18)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 HStack {
-                    Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Text(name).font(Theme.Fonts.rowEmphasis).foregroundStyle(Theme.text).lineLimit(1)
                     Spacer()
                     Text(ScreenTimeModel.duration(seconds))
-                        .font(.system(size: 12, design: .rounded))
+                        .font(Theme.Fonts.detail)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textSecondary)
                 }
+                // Its share of the largest: a fill in a well-coloured track.
                 GeometryReader { geometry in
-                    Capsule()
-                        .fill(color)
-                        .frame(width: max(4, geometry.size.width * seconds / max(largest, 1)), height: 4)
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: Theme.Radius.small / 2, style: .continuous).fill(Theme.well)
+                        RoundedRectangle(cornerRadius: Theme.Radius.small / 2, style: .continuous)
+                            .fill(color)
+                            .frame(width: max(4, geometry.size.width * seconds / max(largest, 1)))
+                    }
                 }
                 .frame(height: 4)
             }
@@ -322,6 +350,7 @@ private struct ShareRow<Icon: View>: View {
 
 private struct SpacesCard: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     let model: ScreenTimeModel
 
     var body: some View {
@@ -331,10 +360,10 @@ private struct SpacesCard: View {
                 let space = browser.spaces.first { $0.id.uuidString == id }
                 let name = space?.name ?? browser.screenTime.log.spaceNames[id] ?? "Deleted Space"
                 ShareRow(name: name, seconds: seconds, largest: rows.first?.value ?? 1,
-                         color: space?.color ?? .gray) {
+                         color: space.map { Theme.mark($0.color, scheme) } ?? Theme.textTertiary) {
                     Image(systemName: space?.icon ?? "square.dashed")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(space?.color ?? .secondary)
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(space.map { Theme.mark($0.color, scheme) } ?? Theme.textSecondary)
                 }
             }
         }
@@ -354,7 +383,7 @@ private struct SitesCard: View {
         ScreenTimeCard(title: "Websites", trailing: model.selected.sites == nil ? "Kept for \(ScreenTimeLog.siteDays) days" : nil) {
             if all.isEmpty {
                 Text(model.selected.sites == nil ? "Sites from this day are no longer kept." : "No websites yet.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(Theme.Fonts.body).foregroundStyle(Theme.textSecondary)
             }
             ForEach(shown, id: \.key) { site, seconds in
                 ShareRow(name: site, seconds: seconds, largest: all.first?.value ?? 1,
@@ -364,39 +393,39 @@ private struct SitesCard: View {
             }
             if sailOnly >= 60 {
                 Text("Sail's own pages and windows: \(ScreenTimeModel.duration(sailOnly))")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
             }
             if all.count > 8 {
                 Button(browser.screenTimeAllSites ? "Show fewer" : "Show all \(all.count)") {
                     browser.screenTimeAllSites.toggle()
                 }
-                .buttonStyle(.link)
-                .font(.system(size: 12))
+                .buttonStyle(.key)
             }
         }
     }
 }
 
 private struct FocusesCard: View {
+    @Environment(\.colorScheme) private var scheme
     let model: ScreenTimeModel
 
     var body: some View {
         ScreenTimeCard(title: "Focus") {
             ForEach(model.focuses) { entry in
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                     Image(systemName: entry.icon)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(FocusStyle.hue(for: entry.icon).deep)
+                        .font(Theme.Icons.font)
+                        .foregroundStyle(Theme.mark(FocusStyle.hue(for: entry.icon).deep, scheme))
                         .frame(width: 18, height: 18)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         HStack {
-                            Text(entry.task.isEmpty ? "Focus" : entry.task).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            Text(entry.task.isEmpty ? "Focus" : entry.task).font(Theme.Fonts.rowEmphasis).foregroundStyle(Theme.text).lineLimit(1)
                             Spacer()
                             Text("\(FocusLog.duration(entry.focusedSeconds)) focused")
-                                .font(.system(size: 12, design: .rounded)).monospacedDigit().foregroundStyle(.secondary)
+                                .font(Theme.Fonts.detail).monospacedDigit().foregroundStyle(Theme.textSecondary)
                         }
                         Text(Self.detail(entry))
-                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                            .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary).lineLimit(2)
                     }
                 }
             }

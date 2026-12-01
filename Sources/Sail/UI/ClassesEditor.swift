@@ -5,6 +5,7 @@ import SwiftUI
 struct ClassesEditor: View {
     @Environment(Browser.self) private var browser
     @Environment(\.focusSnapshot) private var snapshot
+    @Environment(\.colorScheme) private var scheme
     let editing: ClassEditing
     let space: Space
 
@@ -14,11 +15,11 @@ struct ClassesEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            ClassHairline()
             HStack(spacing: 0) {
                 ClassList(editing: editing, space: space)
                     .frame(width: 196)
-                Divider()
+                ClassHairline(vertical: true)
                 Group {
                     if snapshot {
                         detail.padding(20).frame(minHeight: Self.height - 47, alignment: .top)
@@ -31,25 +32,29 @@ struct ClassesEditor: View {
         }
         // Design renders show the whole page (there's no scrolling in a picture).
         .frame(width: Self.width, height: snapshot ? nil : Self.height)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .font(Theme.Fonts.body)
+        .foregroundStyle(Theme.text)
+        .background(Theme.desk)
+        .tint(Theme.mark(space.color, scheme))
         .onExitCommand { browser.closeClassEditor() }
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Text("Classes").font(.headline)
+        HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
+            Text("Classes").font(Theme.Fonts.display(ClassLayout.titleSize))
+            // A pill-shaped tag: the Space the classes belong to, in its mark colour.
             Label(space.name, systemImage: space.icon)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(space.color)
-                .padding(.horizontal, 8)
+                .font(Theme.Fonts.caption.weight(.medium))
+                .foregroundStyle(Theme.mark(space.color, scheme))
+                .padding(.horizontal, Theme.Spacing.m)
                 .padding(.vertical, 3)
-                .background(space.color.opacity(0.14), in: Capsule())
+                .background(Theme.mark(space.color, scheme).opacity(0.14), in: Capsule())
                 .help("Classes belong to a Space: their sites open with \(space.name)'s profile (\(space.profile.name)).")
             Spacer()
             // Not the default button: Return belongs to the text fields.
             EditorButton("Done") { browser.closeClassEditor() }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Theme.Spacing.xl)
         .frame(height: 46)
     }
 
@@ -69,6 +74,8 @@ struct ClassesEditor: View {
 
 private struct ClassList: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.focusSnapshot) private var snapshot
+    @Environment(\.colorScheme) private var scheme
     let editing: ClassEditing
     let space: Space
 
@@ -82,8 +89,7 @@ private struct ClassList: View {
                 editing.selection = ClassEditing.bellPage
             }
             Text("CLASSES")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .sectionLabel()
                 .padding(.horizontal, 10)
                 .padding(.top, 12)
                 .padding(.bottom, 2)
@@ -95,8 +101,8 @@ private struct ClassList: View {
             }
             if space.classes.isEmpty {
                 Text("Add one for each class you take.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 10)
                 let periods = space.classSchedule.periods.filter { !$0.isBreak && !$0.meetings.isEmpty }
                 if space.classSchedule.kind == .weekly, periods.count > 1 {
@@ -110,22 +116,26 @@ private struct ClassList: View {
                 }
             }
             Spacer(minLength: 8)
-            Label("Add Class", systemImage: "plus")
-                .font(.callout.weight(.medium))
-                .foregroundStyle(space.color)
+            // A key standing on the desk; the plus carries the Space's mark.
+            Label {
+                Text("Add Class").foregroundStyle(Theme.text)
+            } icon: {
+                Image(systemName: "plus").foregroundStyle(Theme.mark(space.color, scheme))
+            }
+                .font(Theme.Fonts.rowEmphasis)
                 .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                .background(space.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: Theme.Spacing.rowHeight, alignment: .leading)
+                .keySurface()
                 .contentShape(Rectangle())
+                .accessibilityAddTraits(.isButton)
                 .onTapGesture {
                     // Same every week: the next free period, so it has times already.
                     let item = browser.addClass(in: space, nextPeriod: space.classSchedule.kind == .weekly)
                     editing.selection = item.id
                 }
         }
-        .padding(8)
+        .padding(Theme.Spacing.m)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color.primary.opacity(0.03))
     }
 
     private var weekDetail: String {
@@ -153,23 +163,32 @@ private struct ClassList: View {
 
     private func row(icon: String, name: String, detail: String, color: Color, selected: Bool,
                      action: @escaping () -> Void) -> some View {
-        HStack(spacing: 9) {
+        let mark = Theme.mark(color, scheme)
+        return HStack(spacing: Theme.Spacing.m) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(color)
+                .font(Theme.Icons.small)
+                .foregroundStyle(mark)
                 .frame(width: 24, height: 24)
-                .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(mark.opacity(0.16), in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.callout.weight(.medium)).lineLimit(1)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(name).font(Theme.Fonts.rowEmphasis).foregroundStyle(Theme.text).lineLimit(1)
+                Text(detail).font(Theme.Fonts.caption).monospacedDigit().foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Theme.Spacing.m)
         .frame(height: 40)
-        .background(selected ? Color.primary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        // The selected row stands up as a key; the others show a faint key under the mouse.
+        .background {
+            if selected {
+                KeySurface()
+            } else if !snapshot {
+                HoverBackground(cornerRadius: Theme.Radius.key)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
@@ -217,7 +236,7 @@ private struct WeekPage: View {
                 }
                 if schedule.kind == .rotating {
                     HStack(spacing: 8) {
-                        Text("Days in the rotation").foregroundStyle(.secondary)
+                        Text("Days in the rotation").foregroundStyle(Theme.textSecondary)
                         ChoiceChips(options: (2...ClassSchedule.maxRotation).map { ($0, "A–\(ClassSchedule.rotationName($0 - 1))") },
                                     selection: schedule.rotationLength, color: space.color) { length in
                             space.classSchedule.rotationLength = length
@@ -228,10 +247,10 @@ private struct WeekPage: View {
                     let day = browser.classTargetDay(in: space)
                     if browser.isDayOff(day, in: space) {
                         Text("\(browser.classDayName(day)) is a day off; set the letter on the next school day.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                     } else {
                     HStack(spacing: 8) {
-                        Text("\(browser.classDayName(day)) is").foregroundStyle(.secondary)
+                        Text("\(browser.classDayName(day)) is").foregroundStyle(Theme.textSecondary)
                         ChoiceChips(options: (0..<schedule.rotationLength).map { ($0, "\(ClassSchedule.rotationName($0)) day") },
                                     selection: browser.rotationIndex(on: day, in: space) ?? -1, color: space.color) { index in
                             browser.setRotation(index, on: day, in: space)
@@ -239,7 +258,7 @@ private struct WeekPage: View {
                     }
                     }
                     Text("Counted by school days, Monday to Friday. Days off (below) don't count, so the letters stay right after a holiday.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
 
@@ -250,15 +269,15 @@ private struct WeekPage: View {
                     browser.classesChanged()
                 }
                 Text("A class you're in keeps its sites until it ends, and through a short passing period until the next class shows.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
             }
 
             EditorSection("Week") {
                 Timetable(editing: editing, space: space)
                 ForEach(overlaps, id: \.self) { warning in
                     Label(warning, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.warning)
                 }
             }
 
@@ -266,28 +285,31 @@ private struct WeekPage: View {
                 let ranges = upcomingDaysOff
                 if ranges.isEmpty {
                     Text("None coming up. Add breaks and holidays so classes don't show those days.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                 }
-                ForEach(ranges, id: \.first) { range in
-                    HStack {
-                        Image(systemName: "sun.max").foregroundStyle(.orange).frame(width: 18)
-                        Text(rangeText(range))
-                        Spacer()
-                        Image(systemName: "minus.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                space.classSchedule.daysOff.subtract(range)
-                                browser.classesChanged()
+                if !ranges.isEmpty {
+                    ClassTray {
+                        ForEach(Array(ranges.enumerated()), id: \.offset) { index, range in
+                            if index > 0 { ClassHairline().padding(.leading, ClassLayout.trayInset) }
+                            HStack {
+                                Image(systemName: "sun.max").font(Theme.Icons.font).foregroundStyle(Theme.warning).frame(width: 18)
+                                Text(rangeText(range))
+                                Spacer()
+                                ClassIconAction(symbol: "minus.circle.fill", help: "School on these days after all") {
+                                    space.classSchedule.daysOff.subtract(range)
+                                    browser.classesChanged()
+                                }
                             }
-                            .help("School on these days after all")
+                            .padding(.horizontal, Theme.Spacing.m)
+                            .padding(.vertical, Theme.Spacing.xs)
+                        }
                     }
                 }
                 if editing.addingDaysOff && !snapshot {
                     HStack(spacing: 8) {
                         DatePicker("From", selection: Bindable(editing).offFrom, displayedComponents: .date)
                             .labelsHidden()
-                        Text("to").foregroundStyle(.secondary)
+                        Text("to").foregroundStyle(Theme.textSecondary)
                         DatePicker("To", selection: Bindable(editing).offTo, in: editing.offFrom..., displayedComponents: .date)
                             .labelsHidden()
                         Button("Add") {
@@ -296,6 +318,7 @@ private struct WeekPage: View {
                         }
                         Button("Cancel") { editing.addingDaysOff = false }
                     }
+                    .buttonStyle(.key)
                 } else {
                     EditorButton("Add Days Off…") {
                         editing.offFrom = browser.classToday
@@ -312,7 +335,7 @@ private struct WeekPage: View {
                     browser.classesChanged()
                 }
                 Text("Your class's sites show below Pinned. Between classes, one line says what's next; click it to open that class early. Right-click it for No School, Off Schedule (a minimum day or finals) and Show Class.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -379,6 +402,7 @@ struct TimetableBlock {
 /// block to edit that class.
 private struct Timetable: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     let editing: ClassEditing
     let space: Space
     /// The bell schedule's periods instead of the classes.
@@ -421,8 +445,9 @@ private struct Timetable: View {
             ZStack(alignment: .topTrailing) {
                 ForEach(Array(stride(from: first, through: last, by: 60)), id: \.self) { minute in
                     Text(hourText(minute))
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
+                        .font(ClassLayout.hourFont)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
                         .offset(y: CGFloat(minute - first) * scale - 6)
                 }
             }
@@ -431,12 +456,11 @@ private struct Timetable: View {
             ForEach(columns, id: \.self) { day in
                 VStack(spacing: 4) {
                     Text(kind == .weekly ? ClassDays.name(day) : "\(ClassSchedule.rotationName(day)) day")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .sectionLabel()
                     ZStack(alignment: .top) {
                         VStack(spacing: 0) {
                             ForEach(0..<max((last - first) / 60, 1), id: \.self) { _ in
-                                Rectangle().fill(.primary.opacity(0.05)).frame(height: 1)
+                                Rectangle().fill(Theme.hairline).frame(height: 1)
                                 Spacer(minLength: 0)
                             }
                         }
@@ -448,7 +472,8 @@ private struct Timetable: View {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: height, alignment: .top)
-                    .background(Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    // Each day is a track set into the desk; the classes lie in it.
+                    .wellSurface(radius: Theme.Radius.control)
                 }
             }
         }
@@ -469,27 +494,30 @@ private struct Timetable: View {
 
     private func block(_ entry: TimetableBlock, top: CGFloat, height: CGFloat) -> some View {
         let meeting = entry.meeting
+        // The class colour is data: drawn as a mark (the bar) and a light fill of it.
+        let color = Theme.mark(entry.color, scheme)
         return VStack(alignment: .leading, spacing: 0) {
             Text(entry.name)
-                .font(.system(size: height < 16 ? 8 : 10, weight: entry.faint ? .medium : .semibold))
-                .foregroundStyle(entry.faint ? .secondary : .primary)
+                .font(height < 16 ? ClassLayout.blockTinyFont : ClassLayout.blockFont.weight(entry.faint ? .medium : .semibold))
+                .foregroundStyle(entry.faint ? Theme.textSecondary : Theme.text)
                 .lineLimit(1)
             if height > 30 {
                 Text(ClassTime.display(meeting.start))
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
+                    .font(ClassLayout.blockFont)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+        .padding(.horizontal, Theme.Spacing.xs)
+        .padding(.vertical, Theme.Spacing.xxs)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: height, alignment: .topLeading)
-        .background(entry.color.opacity(entry.faint ? 0.1 : 0.24), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .background(color.opacity(entry.faint ? 0.1 : 0.22), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
         .overlay(alignment: .leading) {
-            Rectangle().fill(entry.color.opacity(entry.faint ? 0.4 : 1)).frame(width: 2.5).clipShape(RoundedRectangle(cornerRadius: 1))
+            Rectangle().fill(color.opacity(entry.faint ? 0.4 : 1)).frame(width: 2.5)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { entry.open?() }
         .help("\(entry.name), \(ClassTime.display(meeting.start))–\(ClassTime.display(meeting.end))")
@@ -503,27 +531,32 @@ private struct Timetable: View {
 private struct ClassPage: View {
     @Environment(Browser.self) private var browser
     @Environment(\.focusSnapshot) private var snapshot
+    @Environment(\.colorScheme) private var scheme
     let editing: ClassEditing
     let space: Space
     @Bindable var item: SchoolClass
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.l) {
+                let mark = Theme.mark(item.color, scheme)
                 Image(systemName: item.icon)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(item.color)
+                    .font(Theme.Icons.font)
+                    .imageScale(.large)
+                    .foregroundStyle(mark)
                     .frame(width: 40, height: 40)
-                    .background(item.color.opacity(0.15), in: RoundedRectangle(cornerRadius: 9))
+                    .background(mark.opacity(0.16), in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+                // The class's name is the page's title: display type in a well.
                 if snapshot {
-                    Text(item.name).font(.title3).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 6).frame(height: 28)
-                        .background(.background, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.primary.opacity(0.15)))
+                    Text(item.name).font(Theme.Fonts.display(ClassLayout.nameSize)).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Theme.Spacing.m).frame(height: ClassLayout.nameHeight)
+                        .wellSurface()
                 } else {
                     TextField("Class name", text: $item.name)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.title3)
+                        .textFieldStyle(.plain)
+                        .font(Theme.Fonts.display(ClassLayout.nameSize))
+                        .padding(.horizontal, Theme.Spacing.m).frame(height: ClassLayout.nameHeight)
+                        .wellSurface()
                         .onChange(of: item.name) { _, _ in browser.markDirty() }
                 }
             }
@@ -539,7 +572,7 @@ private struct ClassPage: View {
                     let breaks = periods.filter(\.isBreak)
                     if !breaks.isEmpty {
                         HStack(spacing: 8) {
-                            Text("or").font(.caption).foregroundStyle(.tertiary)
+                            Text("or").font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                             ChoiceChips(options: breaks.map { (Optional($0.id), $0.name) }, selection: item.periodID, color: item.color) { id in
                                 editing.timeDrafts = [:]
                                 browser.setPeriod(space.classSchedule.period(id), of: item, in: space)
@@ -548,14 +581,14 @@ private struct ClassPage: View {
                     }
                     if let period = space.classSchedule.period(item.periodID) {
                         Text(periodTimes(period))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                         if let other = space.classes.first(where: { $0 !== item && $0.periodID == period.id }) {
                             Label("\(other.name) is also \(period.title).", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption).foregroundStyle(.orange)
+                                .font(Theme.Fonts.caption).foregroundStyle(Theme.warning)
                         }
                     } else {
                         Text("Pick its period and it meets whenever the bell schedule says, every day of the week.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
             }
@@ -564,63 +597,79 @@ private struct ClassPage: View {
                 ForEach(Array(item.meetings.indices), id: \.self) { index in
                     MeetingRow(editing: editing, space: space, list: .of(item, browser: browser), index: index)
                 }
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Spacing.l) {
                     EditorButton(item.periodID == nil ? "Add Time" : "Add Extra Time", symbol: "plus") { addMeeting() }
                     Text(item.periodID == nil ? "Type 8:25, 825 or 2:30p. Without am/pm, 1–6 o'clock is the afternoon."
                          : "A lab or study hall outside its period.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
 
             EditorSection("Sites") {
                 if item.tabs.isEmpty {
                     Text("The pages you open in this class: the Schoology course, the textbook, a Google Doc.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                 }
-                ForEach(item.tabs) { tab in
-                    HStack(spacing: 8) {
-                        Favicon(url: tab.pinnedURL ?? tab.url, isLoading: false)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(tab.displayTitle).lineLimit(1)
-                            Text(host(tab.pinnedURL ?? tab.url)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if !item.tabs.isEmpty {
+                    ClassTray {
+                        ForEach(item.tabs) { tab in
+                            if tab.id != item.tabs.first?.id { ClassHairline().padding(.leading, ClassLayout.trayInset) }
+                            HStack(spacing: Theme.Spacing.m) {
+                                Favicon(url: tab.pinnedURL ?? tab.url, isLoading: false)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(tab.displayTitle).font(Theme.Fonts.row).lineLimit(1)
+                                    Text(host(tab.pinnedURL ?? tab.url)).font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                                }
+                                Spacer()
+                                ClassIconAction(symbol: "minus.circle.fill", help: "Remove from \(item.name)") {
+                                    browser.deleteClassSite(tab)
+                                }
+                            }
+                            .padding(.horizontal, Theme.Spacing.m)
+                            .padding(.vertical, Theme.Spacing.xs)
                         }
-                        Spacer()
-                        Image(systemName: "minus.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .contentShape(Rectangle())
-                            .onTapGesture { browser.deleteClassSite(tab) }
-                            .help("Remove from \(item.name)")
                     }
                 }
                 addSiteRow
                 if let problem = editing.siteProblem {
-                    Text(problem).font(.caption).foregroundStyle(.orange)
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(Theme.Fonts.caption).foregroundStyle(Theme.warning)
                 }
                 Text("Or drag a tab onto the class in the sidebar, or right-click a tab › Add to Class.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
             }
 
             EditorSection("Look") {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 5), count: 15), alignment: .leading, spacing: 5) {
                     ForEach(Browser.classIcons, id: \.self) { symbol in
+                        let picked = item.icon == symbol
+                        // The picked icon stands up as a key in the class's mark colour.
                         Image(systemName: symbol)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(item.icon == symbol ? item.color : .secondary)
+                            .font(Theme.Icons.font)
+                            .foregroundStyle(picked ? Theme.mark(item.color, scheme) : Theme.textSecondary)
                             .frame(width: 26, height: 26)
-                            .background(item.icon == symbol ? item.color.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .background {
+                                if picked {
+                                    KeySurface(radius: Theme.Radius.control)
+                                } else if !snapshot {
+                                    HoverBackground(cornerRadius: Theme.Radius.control)
+                                }
+                            }
                             .contentShape(Rectangle())
                             .onTapGesture { item.icon = symbol; browser.markDirty() }
+                            .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
                     }
                 }
                 HStack(spacing: 10) {
                     ForEach(Browser.classColors, id: \.self) { hex in
+                        // Swatches are the colours themselves (data); the picked one gets a ring.
                         Circle()
                             .fill(Color(hex: hex))
                             .frame(width: 20, height: 20)
                             .overlay {
-                                Circle().stroke(.primary, lineWidth: 2).padding(-3).opacity(item.colorHex == hex ? 0.7 : 0)
+                                Circle().stroke(Theme.text, lineWidth: 2).padding(-3).opacity(item.colorHex == hex ? 1 : 0)
                             }
                             .onTapGesture { item.colorHex = hex; browser.markDirty() }
+                            .accessibilityAddTraits(item.colorHex == hex ? [.isButton, .isSelected] : .isButton)
                     }
                 }
             }
@@ -637,16 +686,18 @@ private struct ClassPage: View {
         HStack(spacing: 8) {
             if snapshot {
                 Text("Add a site: district.schoology.com/course/…")
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 6).frame(height: 22)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 5))
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.15)))
+                    .padding(.horizontal, Theme.Spacing.m).frame(height: ClassLayout.fieldHeight)
+                    .wellSurface(radius: Theme.Radius.control)
             } else {
                 TextField("Add a site", text: Bindable(editing).siteText, prompt: Text("district.schoology.com/course/…"))
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, Theme.Spacing.m).frame(height: ClassLayout.fieldHeight)
+                    .wellSurface(radius: Theme.Radius.control)
                     .onSubmit { addTyped() }
                 Button("Add") { addTyped() }
+                    .buttonStyle(.key)
                     .disabled(editing.siteText.trimmingCharacters(in: .whitespaces).isEmpty)
                 let open = openTabs
                 Menu("Add Open Tab") {
@@ -762,20 +813,26 @@ private struct BellPage: View {
         VStack(alignment: .leading, spacing: 20) {
             EditorSection("Bell schedule") {
                 Text("Set each class to its period (on its page) and it meets whenever that period does: Monday, Tuesday/Thursday and Wednesday/Friday all at once. If the bell schedule changes, change it here once.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Timetable(editing: editing, space: space, bells: true)
             }
             EditorSection("Periods") {
-                ForEach(space.classSchedule.periods) { period in
-                    PeriodRow(editing: editing, space: space, period: period)
-                    Divider()
+                if !space.classSchedule.periods.isEmpty {
+                    ClassTray {
+                        ForEach(space.classSchedule.periods) { period in
+                            if period.id != space.classSchedule.periods.first?.id { ClassHairline() }
+                            PeriodRow(editing: editing, space: space, period: period)
+                                .padding(.horizontal, Theme.Spacing.m)
+                                .padding(.vertical, Theme.Spacing.s)
+                        }
+                    }
                 }
                 if space.classSchedule.periods.isEmpty {
                     Text("No bell schedule: classes use only their own times.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Spacing.m) {
                     EditorButton("Add Period", symbol: "plus") { addPeriod(isBreak: false) }
                     EditorButton("Add Break", symbol: "plus") { addPeriod(isBreak: true) }
                     Spacer()
@@ -803,41 +860,35 @@ private struct BellPage: View {
 private struct PeriodRow: View {
     @Environment(Browser.self) private var browser
     @Environment(\.focusSnapshot) private var snapshot
+    @Environment(\.colorScheme) private var scheme
     let editing: ClassEditing
     let space: Space
     let period: BellPeriod
 
     var body: some View {
         let classes = space.classes.filter { $0.periodID == period.id }
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            HStack(spacing: Theme.Spacing.m) {
                 nameField
                 ChoiceChips(options: [(false, "Class period"), (true, "Break")], selection: period.isBreak, color: space.color) { isBreak in
                     change { $0.isBreak = isBreak }
                 }
                 if !classes.isEmpty {
                     Label(classes.map(\.name).joined(separator: ", "), systemImage: classes[0].icon)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(classes[0].color)
+                        .font(Theme.Fonts.caption.weight(.medium))
+                        .foregroundStyle(Theme.mark(classes[0].color, scheme))
                         .lineLimit(1)
                 }
-                Spacer(minLength: 4)
-                Image(systemName: "plus.circle")
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        change { $0.meetings.append(ClassMeeting(start: $0.meetings.last?.start ?? 8 * 60 + 30,
-                                                                 end: $0.meetings.last?.end ?? 9 * 60 + 15)) }
-                    }
-                    .help("Another time (a different kind of day)")
-                Image(systemName: "trash")
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        editing.timeDrafts = [:]
-                        browser.deletePeriod(period, in: space)
-                    }
-                    .help(classes.isEmpty ? "Remove \(period.title)" : "Remove \(period.title); \(classes[0].name) keeps these times as its own")
+                Spacer(minLength: Theme.Spacing.xs)
+                ClassIconAction(symbol: "plus.circle", help: "Another time (a different kind of day)") {
+                    change { $0.meetings.append(ClassMeeting(start: $0.meetings.last?.start ?? 8 * 60 + 30,
+                                                             end: $0.meetings.last?.end ?? 9 * 60 + 15)) }
+                }
+                ClassIconAction(symbol: "trash",
+                                help: classes.isEmpty ? "Remove \(period.title)" : "Remove \(period.title); \(classes[0].name) keeps these times as its own") {
+                    editing.timeDrafts = [:]
+                    browser.deletePeriod(period, in: space)
+                }
             }
             ForEach(Array(period.meetings.indices), id: \.self) { index in
                 MeetingRow(editing: editing, space: space, list: .of(period, in: space, browser: browser), index: index)
@@ -849,17 +900,19 @@ private struct PeriodRow: View {
     @ViewBuilder private var nameField: some View {
         if snapshot {
             Text(period.name)
-                .font(.callout.weight(.semibold))
-                .frame(width: 90, height: 22, alignment: .leading)
-                .padding(.horizontal, 6)
-                .background(.background, in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.15)))
+                .font(Theme.Fonts.rowEmphasis)
+                .frame(width: 88, height: ClassLayout.fieldHeight, alignment: .leading)
+                .padding(.horizontal, Theme.Spacing.s)
+                .wellSurface(radius: Theme.Radius.control)
         } else {
             TextField("Name", text: Binding(get: { space.classSchedule.period(period.id)?.name ?? "" }, set: { name in
                 change { $0.name = name }
             }))
-            .textFieldStyle(.roundedBorder)
-            .frame(width: 100)
+            .textFieldStyle(.plain)
+            .font(Theme.Fonts.rowEmphasis)
+            .padding(.horizontal, Theme.Spacing.s)
+            .frame(width: 100, height: ClassLayout.fieldHeight)
+            .wellSurface(radius: Theme.Radius.control)
             .help("A number (“3”, shown as Period 3) or a name (Tutorial)")
         }
     }
@@ -876,6 +929,7 @@ private struct PeriodRow: View {
 private struct MeetingRow: View {
     @Environment(Browser.self) private var browser
     @Environment(\.focusSnapshot) private var snapshot
+    @Environment(\.colorScheme) private var scheme
     let editing: ClassEditing
     let space: Space
     let list: MeetingList
@@ -887,27 +941,32 @@ private struct MeetingRow: View {
             let meeting = meetings[index]
             let kind = space.classSchedule.kind
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Spacing.s) {
                     dayChips(meeting, kind: kind)
-                    Spacer(minLength: 4)
+                    Spacer(minLength: Theme.Spacing.xs)
                     timeField(start: true, meeting)
-                    Text("–").foregroundStyle(.secondary)
+                    Text("–").foregroundStyle(Theme.textSecondary)
                     timeField(start: false, meeting)
                     if !snapshot { knownTimes }
-                    Image(systemName: "minus.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            var meetings = list.get()
-                            guard meetings.indices.contains(index) else { return }
-                            meetings.remove(at: index)
-                            editing.timeDrafts = [:]
-                            list.set(meetings)
-                        }
-                        .help("Remove this time")
+                    ClassIconAction(symbol: "minus.circle.fill", help: "Remove this time") {
+                        var meetings = list.get()
+                        guard meetings.indices.contains(index) else { return }
+                        meetings.remove(at: index)
+                        editing.timeDrafts = [:]
+                        list.set(meetings)
+                    }
                 }
                 if let note = note(meeting, kind: kind) {
-                    Text(note.text).font(.caption).foregroundStyle(note.warning ? .orange : .secondary)
+                    Group {
+                        // A problem also gets a warning sign, not just the colour.
+                        if note.warning {
+                            Label(note.text, systemImage: "exclamationmark.triangle.fill")
+                        } else {
+                            Text(note.text).monospacedDigit()
+                        }
+                    }
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(note.warning ? Theme.warning : Theme.textSecondary)
                 }
             }
         }
@@ -939,15 +998,27 @@ private struct MeetingRow: View {
         let options: [(Int, String)] = kind == .weekly
             ? ClassDays.weekOrder.map { ($0, ClassDays.letter($0)) }
             : (0..<space.classSchedule.rotationLength).map { ($0, ClassSchedule.rotationName($0)) }
+        let mark = Theme.mark(list.color, scheme)
+        // Days are keys: a day it meets stands up with its letter in the mark colour and bold;
+        // the others sit flat in the track.
         return HStack(spacing: 3) {
             ForEach(options, id: \.0) { day, label in
                 let on = days.contains(day)
+                let weekend = kind == .weekly && (day == 1 || day == 7)
                 Text(label)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(on ? Color.white : (kind == .weekly && (day == 1 || day == 7) ? Color.secondary.opacity(0.6) : Color.secondary))
+                    .font(on ? Theme.Fonts.caption.weight(.bold) : Theme.Fonts.caption.weight(.medium))
+                    .foregroundStyle(on ? mark : Theme.textSecondary)
+                    .opacity(on || !weekend ? 1 : 0.75)
                     .frame(width: 22, height: 22)
-                    .background(on ? list.color : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .background {
+                        if on {
+                            KeySurface(radius: Theme.Radius.control)
+                        } else {
+                            RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.well)
+                        }
+                    }
                     .contentShape(Rectangle())
+                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                     .onTapGesture {
                         update { meeting in
                             var set = meeting.days(for: kind)
@@ -964,14 +1035,16 @@ private struct MeetingRow: View {
         let shown = editing.timeDrafts[key(start)] ?? ClassTime.display(start ? meeting.start : meeting.end)
         if snapshot {
             Text(shown)
-                .frame(width: 76, height: 22)
-                .background(.background, in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.15)))
+                .monospacedDigit()
+                .frame(width: 76, height: ClassLayout.fieldHeight)
+                .wellSurface(radius: Theme.Radius.control)
         } else {
             TextField(start ? "Start" : "End", text: Binding(get: { shown }, set: { setTime($0, start: start) }))
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .monospacedDigit()
                 .multilineTextAlignment(.center)
-                .frame(width: 76)
+                .frame(width: 76, height: ClassLayout.fieldHeight)
+                .wellSurface(radius: Theme.Radius.control)
         }
     }
 
@@ -1013,13 +1086,14 @@ private struct MeetingRow: View {
                 }
             }
         } label: {
-            Image(systemName: "clock")
+            Image(systemName: "clock").font(Theme.Icons.font)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(pairs.isEmpty)
         .help("Times the bell schedule and your other classes use")
+        .accessibilityLabel("Times the bell schedule and your other classes use")
     }
 }
 
@@ -1035,8 +1109,8 @@ private struct EditorSection<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Text(title).sectionLabel()
             content
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -1060,46 +1134,125 @@ private struct EditorButton: View {
 
     var body: some View {
         if snapshot {
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)) }
-                Text(title)
-            }
-            .font(.system(size: 13))
-            .foregroundStyle(destructive ? Color.red : .primary)
-            .padding(.horizontal, 10)
-            .frame(height: 22)
-            .background(Color(nsColor: .controlColor), in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.12)))
-            .shadow(color: .black.opacity(0.08), radius: 0.5, y: 0.5)
-        } else if let symbol {
-            Button(role: destructive ? .destructive : nil, action: action) { Label(title, systemImage: symbol) }
+            // The same key KeyButtonStyle draws, at rest.
+            label
+                .font(Theme.Fonts.rowEmphasis)
+                .padding(.horizontal, Theme.Spacing.l)
+                .frame(minHeight: 26)
+                .keySurface()
         } else {
-            Button(title, role: destructive ? .destructive : nil, action: action)
+            Button(role: destructive ? .destructive : nil, action: action) { label }
+                .buttonStyle(.key)
         }
+    }
+
+    /// Title (and symbol); a destructive one is in the danger colour.
+    private var label: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            if let symbol { Image(systemName: symbol).font(Theme.Icons.small) }
+            Text(title)
+        }
+        .foregroundStyle(destructive ? Theme.danger : Theme.text)
     }
 }
 
 /// A row of choices as chips (drawn by Sail, so the design renders also show them).
+/// A track set into the desk with the choices in it; the picked one stands up as a key, its title
+/// in the colour's mark and semibold (so it isn't shown by colour alone).
 struct ChoiceChips<Value: Hashable>: View {
     let options: [(Value, String)]
     let selection: Value
     let color: Color
     let pick: (Value) -> Void
+    @Environment(\.focusSnapshot) private var snapshot
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xxs) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 let selected = option.0 == selection
                 Text(option.1)
-                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? color : .primary)
+                    .font(selected ? Theme.Fonts.detail.weight(.semibold) : Theme.Fonts.detail)
+                    .foregroundStyle(selected ? Theme.markText(color, scheme) : Theme.text)
                     .padding(.horizontal, 10)
-                    .frame(height: 24)
-                    .background(selected ? color.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule())
-                    .overlay(Capsule().stroke(selected ? color.opacity(0.5) : .clear, lineWidth: 1))
-                    .contentShape(Capsule())
+                    .frame(height: 22)
+                    .background {
+                        if selected {
+                            KeySurface(radius: Theme.Radius.control)
+                        } else if !snapshot {
+                            HoverBackground(cornerRadius: Theme.Radius.control)
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
                     .onTapGesture { pick(option.0) }
+                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             }
         }
+        .padding(Theme.Spacing.xxs)
+        .wellSurface(radius: Theme.Radius.key)
+    }
+}
+
+// MARK: - Shared bits (Keys look)
+
+/// Sizes in the Classes editor that the tokens don't name (all from them or the 4 pt grid).
+private enum ClassLayout {
+    /// The sheet's title ("Classes").
+    static let titleSize: CGFloat = 17
+    /// A class's name at the top of its page.
+    static let nameSize: CGFloat = 17
+    static let nameHeight: CGFloat = 32
+    /// Small fields (times, period names, Add a site).
+    static let fieldHeight: CGFloat = 24
+    /// Hairlines in a tray start past a row's icon.
+    static let trayInset = Theme.Spacing.m + 18 + Theme.Spacing.m
+    /// The timetable's hour labels and block text: the smallest text tokens.
+    static let hourFont = Theme.Fonts.label.width(.standard)
+    static let blockFont = Theme.Fonts.label.width(.standard).weight(.regular)
+    static let blockTinyFont = Theme.Fonts.label.width(.standard).weight(.medium)
+}
+
+/// A hairline rule (horizontal, or vertical between the list and the page).
+private struct ClassHairline: View {
+    var vertical = false
+
+    var body: some View {
+        Rectangle()
+            .fill(Theme.hairline)
+            .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
+    }
+}
+
+/// Grouped rows in a recessed tray.
+private struct ClassTray<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(.vertical, Theme.Spacing.xxs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .traySurface()
+    }
+}
+
+/// A small icon that acts on a tap (remove, add a time): a faint key under the mouse, its help as
+/// its accessibility label. Still a tap gesture, as before.
+private struct ClassIconAction: View {
+    @Environment(\.focusSnapshot) private var snapshot
+    let symbol: String
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(Theme.Icons.font)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(width: 22, height: 22)
+            .background { if !snapshot { HoverBackground(cornerRadius: Theme.Radius.control) } }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .help(help)
+            .accessibilityLabel(help)
+            .accessibilityAddTraits(.isButton)
     }
 }

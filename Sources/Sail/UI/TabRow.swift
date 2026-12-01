@@ -86,7 +86,7 @@ struct TabRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.m) {
             Favicon(url: tab.url, isLoading: tab.isLoading)
                 // Faded while asleep, so you can see which tabs are using memory.
                 .opacity(tab.isAwake ? 1 : 0.5)
@@ -95,6 +95,8 @@ struct TabRow: View {
                 RenameField(id: tab.id) { browser.rename(tab, to: browser.renameText) }
             } else {
                 Text(tab.displayTitle)
+                    .font(Theme.Fonts.row)
+                    .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if tab.customTitle == nil, tab.autoTitle != nil { AutoNamedMarker(tab: tab) }
@@ -124,14 +126,19 @@ struct TabRow: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 34)
+        .padding(.horizontal, SidebarMetrics.inset)
+        .frame(height: SidebarMetrics.tabHeight)
         .background {
-            RoundedRectangle(cornerRadius: 9)
-                .fill(isSelected ? AnyShapeStyle(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white)
-                                 : AnyShapeStyle(.primary.opacity(isHovering ? 0.06 : 0)))
-                .shadow(color: .black.opacity(isSelected ? 0.1 : 0), radius: 1.5, y: 1)
+            // The selected tab stands up as a key; the others lie flat and show a faint face on hover.
+            if isSelected {
+                KeySurface(raised: true)
+            } else {
+                RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous)
+                    .fill(isHovering ? Theme.hover : Color.clear)
+            }
         }
+        .animation(Theme.Motion.hover, value: isHovering)
+        .animation(Theme.Motion.press, value: isSelected)
         .overlay(alignment: .top) { DropIndicator(visible: browser.dropTargetID == tab.id) }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { browser.startRename(tab) }
@@ -228,33 +235,38 @@ struct FolderRow: View {
     let folder: Folder
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.m) {
             Image(systemName: folder.isExpanded ? "folder" : "folder.fill")
-                .frame(width: 16)
-                .foregroundStyle(.secondary)
+                .font(Theme.Icons.font)
+                .frame(width: SidebarMetrics.favicon)
+                .foregroundStyle(Theme.textSecondary)
             if browser.renamingID == folder.id {
                 RenameField(id: folder.id) { browser.rename(folder, to: browser.renameText) }
             } else {
-                Text(folder.name).lineLimit(1)
+                Text(folder.name).font(Theme.Fonts.row).foregroundStyle(Theme.text).lineLimit(1)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .font(Theme.Icons.small)
+                .foregroundStyle(Theme.textTertiary)
                 .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
         }
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .background(.primary.opacity(browser.dropTargetID == folder.id ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .padding(.horizontal, SidebarMetrics.inset)
+        .frame(height: SidebarMetrics.shortRow)
+        .background { if browser.dropTargetID == folder.id { DropTargetFill(radius: Theme.Radius.key) } }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { browser.startRename(folder) }
         .onTapGesture {
             guard browser.renamingID != folder.id else { return }
-            withAnimation(.easeOut(duration: 0.15)) { browser.toggleFolder(folder) }
+            withAnimation(Theme.Motion.enter) { browser.toggleFolder(folder) }
         }
         // Dropping a tab on the folder puts it inside, at the end.
         .draggable(TabDrag.payload(folder)) {
-            Label(folder.name, systemImage: "folder").padding(6).background(.background, in: RoundedRectangle(cornerRadius: 6))
+            Label(folder.name, systemImage: "folder")
+                .font(Theme.Fonts.row)
+                .foregroundStyle(Theme.text)
+                .padding(Theme.Spacing.s)
+                .panelSurface(radius: Theme.Radius.control)
         }
         // A tab or file dropped on a folder goes inside it; a folder dropped here moves to this position.
         .dropDestination(for: SidebarDrop.self) { items, _ in
@@ -292,9 +304,9 @@ struct AutoNamedMarker: View {
 
     var body: some View {
         Image(systemName: "sparkle")
-            .font(.system(size: 8, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .opacity(0.7)
+            .font(Theme.Icons.small)
+            .imageScale(.small)
+            .foregroundStyle(Theme.textSecondary)
             .help("Named by Sail from \(tab.autoTitleSource?.label ?? "the page"). The page calls itself “\(tab.title)”. Right-click → Use Page Title to go back.")
             .accessibilityLabel("Named automatically")
     }
@@ -310,6 +322,8 @@ struct RenameField: View {
     var body: some View {
         TextField("Name", text: Bindable(browser).renameText)
             .textFieldStyle(.plain)
+            .font(Theme.Fonts.row)
+            .foregroundStyle(Theme.text)
             .focused($focused)
             .onSubmit { if browser.renamingID == id { commit() } }
             .onExitCommand { if browser.renamingID == id { browser.renamingID = nil } }
@@ -321,15 +335,33 @@ struct RenameField: View {
     }
 }
 
+/// Where a dragged tab will land: a thin line in the Space's colour (a mark).
 struct DropIndicator: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
     let visible: Bool
     var body: some View {
         Capsule()
-            .fill(Color.accentColor)
-            .frame(height: 2)
-            .padding(.horizontal, 6)
+            .fill(Theme.mark(browser.space.color, colorScheme))
+            .frame(height: Theme.Spacing.xxs)
+            .padding(.horizontal, Theme.Spacing.s)
             .offset(y: -1)
             .opacity(visible ? 1 : 0)
+    }
+}
+
+/// A row or folder lit up as a drop target: a faint wash and an outline in the Space's colour.
+struct DropTargetFill: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
+    var radius: CGFloat = Theme.Radius.key
+
+    var body: some View {
+        let mark = Theme.mark(browser.space.color, colorScheme)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape
+            .fill(mark.opacity(colorScheme == .dark ? 0.16 : 0.12))
+            .overlay { shape.strokeBorder(mark, lineWidth: 1) }
     }
 }
 
@@ -341,13 +373,14 @@ struct RowButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .frame(width: 20, height: 20)
+                .font(Theme.Icons.small)
+                .frame(width: SidebarMetrics.rowButton, height: SidebarMetrics.rowButton)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(HoverButtonStyle(cornerRadius: 5))
-        .foregroundStyle(.secondary)
+        .buttonStyle(HoverButtonStyle(cornerRadius: Theme.Radius.small))
+        .foregroundStyle(Theme.textSecondary)
         .help(help)
+        .accessibilityLabel(sidebarAccessibilityName(help, symbol))
     }
 }
 
@@ -365,13 +398,13 @@ struct TabDragPreview: View {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {
                 Text((tab.url?.host()?.replacingOccurrences(of: "www.", with: "") ?? "?").prefix(1).uppercased())
-                    .font(.system(size: 10, weight: .bold))
+                    .font(Theme.Icons.small)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
-        .frame(width: 16, height: 16)
-        .padding(5)
-        .background(.background, in: RoundedRectangle(cornerRadius: 7))
-        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+        .frame(width: SidebarMetrics.favicon, height: SidebarMetrics.favicon)
+        .padding(Theme.Spacing.xs + 1)
+        .panelSurface(radius: Theme.Radius.key)
     }
 }
 
@@ -388,14 +421,16 @@ struct Favicon: View {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {
                 let host = url?.host()?.replacingOccurrences(of: "www.", with: "") ?? "?"
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(.secondary.opacity(0.25))
+                RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                    .fill(Theme.hairline)
                     .overlay {
-                        Text(host.prefix(1).uppercased()).font(.system(size: 10, weight: .bold))
+                        Text(host.prefix(1).uppercased())
+                            .font(Theme.Icons.small)
+                            .foregroundStyle(Theme.textSecondary)
                     }
             }
         }
-        .frame(width: 16, height: 16)
+        .frame(width: SidebarMetrics.favicon, height: SidebarMetrics.favicon)
     }
 }
 
@@ -403,31 +438,37 @@ struct Favicon: View {
 /// show both tabs in split view, side by side or stacked. Dropping on the rest of the row reorders.
 private struct SplitOffer: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
     let base: Tab
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Spacing.xxs) {
             target(.columns)
             target(.rows)
         }
-        .padding(2)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .padding(.trailing, 3)
+        .padding(Theme.Spacing.xxs)
+        .panelSurface(radius: Theme.Radius.key)
+        .padding(.trailing, Theme.Spacing.xxs + 1)
         .transition(.opacity)
     }
 
     private func target(_ layout: SplitLayout) -> some View {
         let id = layout == .columns ? offerColumnsID : offerRowsID
         let targeted = browser.dropTargetID == id
-        return HStack(spacing: 4) {
-            Image(systemName: layout.symbol)
-            if targeted { Text(layout.name).font(.caption) }
+        return HStack(spacing: Theme.Spacing.xs) {
+            Image(systemName: layout.symbol).font(Theme.Icons.font)
+            if targeted { Text(layout.name).font(Theme.Fonts.caption) }
         }
-        .padding(.horizontal, 7)
-        .frame(height: 26)
-        .background(browser.space.color.opacity(targeted ? 0.35 : 0.12), in: RoundedRectangle(cornerRadius: 6))
+        .foregroundStyle(targeted ? Theme.mark(browser.space.color, colorScheme) : Theme.textSecondary)
+        .padding(.horizontal, Theme.Spacing.s + 1)
+        .frame(height: Theme.Spacing.xxl + Theme.Spacing.xxs)
+        // Lit in the Space's mark while the drag is over it; set into the panel otherwise.
+        .background {
+            if targeted { DropTargetFill(radius: Theme.Radius.control) } else { WellSurface(radius: Theme.Radius.control) }
+        }
         .help(layout.name)
-        .animation(.easeOut(duration: 0.12), value: targeted)
+        .accessibilityLabel(layout.name)
+        .animation(Theme.Motion.hover, value: targeted)
         .dropDestination(for: String.self) { items, _ in
             guard let payload = items.first, let tab = TabDrag.tab(from: payload, in: browser) else { return false }
             browser.addToSplit(tab, alongside: base, layout: layout)
@@ -448,18 +489,32 @@ private let offerRowsID = UUID(uuidString: "00000000-0000-0000-0000-00000000E202
 /// uses that Space's profile (cookies, logins); it's only shown in this split.
 struct HomeSpaceBadge: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
     let tab: Tab
 
     var body: some View {
         if !browser.space.allTabs.contains(where: { $0 === tab }),
            let home = browser.spaces.first(where: { $0.allTabs.contains { $0 === tab } }) {
-            Image(systemName: home.icon)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(home.color)
-                .padding(.vertical, 2)
-                .padding(.horizontal, 3)
-                .background(home.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+            SidebarBadge(symbol: home.icon, color: Theme.mark(home.color, colorScheme))
                 .help("From \(home.name) (\(home.profile.name) profile)")
+                .accessibilityLabel("From \(home.name)")
         }
+    }
+}
+
+/// A small icon badge after a row's title (home Space, class): the icon in its mark colour on a
+/// key-coloured tile, so it reads on the desk and on the selected tab alike.
+struct SidebarBadge: View {
+    let symbol: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(Theme.Icons.small)
+            .imageScale(.small)
+            .foregroundStyle(color)
+            .padding(.vertical, Theme.Spacing.xxs)
+            .padding(.horizontal, Theme.Spacing.xxs + 1)
+            .background(color.opacity(0.18), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
     }
 }

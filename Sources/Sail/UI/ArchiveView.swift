@@ -5,59 +5,80 @@ import SwiftUI
 struct ArchiveView: View {
     @Environment(Browser.self) private var browser
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let entries = browser.filteredArchive
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search archived tabs", text: Bindable(browser).archiveQuery)
-                    .textFieldStyle(.plain)
-                Spacer()
+            HStack(spacing: Theme.Spacing.m) {
+                HStack(spacing: Theme.Spacing.m) {
+                    Image(systemName: "magnifyingglass").font(Theme.Icons.font).foregroundStyle(Theme.textSecondary)
+                    TextField("Search archived tabs", text: Bindable(browser).archiveQuery)
+                        .textFieldStyle(.plain)
+                        .font(Theme.Fonts.body)
+                }
+                .padding(.horizontal, Theme.Spacing.m + Theme.Spacing.xxs)
+                .frame(height: 28)
+                .wellSurface()
+                Spacer(minLength: Theme.Spacing.m)
                 Button("Clear Archive") { browser.clearArchive() }
+                    .buttonStyle(.key)
                     .disabled(browser.archive.isEmpty)
             }
-            .padding(12)
-            Divider()
+            .padding(Theme.Spacing.l)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
 
             if entries.isEmpty {
-                VStack(spacing: 6) {
-                    Text(browser.archive.isEmpty ? "Nothing archived yet" : "No matches").font(.headline)
+                VStack(spacing: Theme.Spacing.s) {
+                    Text(browser.archive.isEmpty ? "Nothing archived yet" : "No matches")
+                        .font(Theme.Fonts.heading)
+                        .foregroundStyle(Theme.text)
                     Text("Today tabs you haven't opened in a while are archived here for 30 days.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Fonts.body)
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(groups(entries), id: \.title) { group in
-                        Section(group.title) {
+                        Section {
                             ForEach(group.entries) { entry in
                                 row(entry)
+                                    .listRowBackground(HoverBackground(cornerRadius: Theme.Radius.key).padding(.horizontal, Theme.Spacing.s))
+                                    .listRowSeparatorTint(Theme.hairline)
                             }
+                        } header: {
+                            Text(group.title).sectionLabel()
                         }
                     }
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
             }
         }
         .frame(minWidth: 460, minHeight: 360)
+        .background(Theme.desk)
     }
 
     private func row(_ entry: ArchiveEntry) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
             Favicon(url: entry.url, isLoading: false)
             VStack(alignment: .leading, spacing: 1) {
-                Text(entry.title).lineLimit(1)
-                Text(entry.url?.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(entry.title).font(Theme.Fonts.row).foregroundStyle(Theme.text).lineLimit(1)
+                Text(entry.url?.host() ?? "").font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
             Spacer()
             if let space = browser.spaces.first(where: { $0.id == entry.spaceID }) {
-                Label(space.name, systemImage: space.icon).font(.caption).foregroundStyle(.secondary)
+                Label {
+                    Text(space.name).foregroundStyle(Theme.textSecondary)
+                } icon: {
+                    Image(systemName: space.icon).foregroundStyle(Theme.mark(space.color, scheme))
+                }
+                .font(Theme.Fonts.caption)
             }
-            Text(entry.archivedAt, style: .time).font(.caption).foregroundStyle(.tertiary)
+            Text(entry.archivedAt, style: .time).font(Theme.Fonts.caption).monospacedDigit().foregroundStyle(Theme.textSecondary)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Theme.Spacing.xxs)
         .contentShape(Rectangle())
         .onTapGesture {
             browser.restore(entry)

@@ -86,7 +86,7 @@ struct FocusSidebarCard: View {
 }
 
 /// No focus running, in a Space that keeps one handy: last time's task, and Start, which opens
-/// the setup sheet filled in the same way.
+/// the setup sheet filled in the same way. The whole card is a key: it sinks while pressed.
 struct FocusStartCard: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var scheme
@@ -99,44 +99,56 @@ struct FocusStartCard: View {
                 row(hue: hue, titled: true)
                 row(hue: hue, titled: false)
             }
-            .padding(10)
-            .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(Theme.Spacing.m + Theme.Spacing.xxs)
         }
-        .buttonStyle(FocusPressStyle())
+        .buttonStyle(FocusKeyStyle(face: .key, radius: Theme.Radius.panel))
         .help(browser.help("Start Focus", .startFocus))
         .accessibilityLabel("Start Focus")
     }
 
     private func row(hue: FocusStyle.Hue, titled: Bool) -> some View {
         let task = browser.settings.focusLastTask
-        return HStack(spacing: 9) {
-            Image(systemName: browser.settings.focusLastIcon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(hue.accent(scheme))
-                .frame(width: 30, height: 30)
-                .background(FocusStyle.onTint(scheme), in: Circle())
+        return HStack(spacing: Theme.Spacing.m) {
+            FocusIconTile(symbol: browser.settings.focusLastIcon, hue: hue)
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.isEmpty ? "Start a focus" : task)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(Theme.Fonts.rowEmphasis)
+                    .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Text(FocusStyle.length(minutes: browser.settings.focusMinutes))
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.detail)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
             // Asks for 100 pt for the task, so a long one doesn't force the short button.
             .frame(minWidth: 0, idealWidth: 100, maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 4) {
-                Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
-                if titled { Text("Start").font(.system(size: 12, weight: .semibold, design: .rounded)) }
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "play.fill").font(Theme.Icons.small)
+                if titled { Text("Start").font(Theme.Fonts.detail.weight(.semibold)) }
             }
             .foregroundStyle(hue.onAccent(scheme))
-            .padding(.horizontal, titled ? 10 : 0)
+            .padding(.horizontal, titled ? Theme.Spacing.m + Theme.Spacing.xxs : 0)
             .frame(width: titled ? nil : 26, height: 26)
-            .background(hue.accent(scheme), in: Capsule())
+            .background(hue.accent(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
             .fixedSize()
         }
+    }
+}
+
+/// A task's icon on a small tile washed with its colour (cards, the summary).
+struct FocusIconTile: View {
+    @Environment(\.colorScheme) private var scheme
+    let symbol: String
+    let hue: FocusStyle.Hue
+    var size: CGFloat = 30
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(Theme.Icons.font)
+            .foregroundStyle(hue.accent(scheme))
+            .frame(width: size, height: size)
+            .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous))
     }
 }
 
@@ -147,16 +159,13 @@ struct FocusRunningCard: View {
 
     var body: some View {
         let hue = moment.hue
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 9) {
-                Image(systemName: moment.session.icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(hue.accent(scheme))
-                    .frame(width: 30, height: 30)
-                    .background(FocusStyle.onTint(scheme), in: Circle())
+        VStack(alignment: .leading, spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
+            HStack(spacing: Theme.Spacing.m) {
+                FocusIconTile(symbol: moment.session.icon, hue: hue)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(moment.session.task)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(Theme.Fonts.rowEmphasis)
+                        .foregroundStyle(Theme.text)
                         .lineLimit(1)
                     // A narrow sidebar gets a shorter caption rather than a cut-off one.
                     ViewThatFits(in: .horizontal) {
@@ -164,28 +173,28 @@ struct FocusRunningCard: View {
                             Text(caption).lineLimit(1).fixedSize()
                         }
                     }
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.detail)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
                 moreButton(hue: hue)
             }
             if moment.session.listsTasks {
             }
-            HStack(alignment: .center, spacing: 6) {
+            HStack(alignment: .center, spacing: Theme.Spacing.s) {
                 Text(FocusStyle.countdown(moment.remaining))
-                    .font(.system(size: 30, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(hue.accent(scheme))
+                    .font(Theme.Fonts.display(30))
+                    .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Spacer(minLength: 4)
+                Spacer(minLength: Theme.Spacing.xs)
                 actionButton(hue: hue)
             }
             FocusTimelineBar(segments: moment.segments, hue: moment.taskHue, now: moment.now, height: 8)
         }
-        .padding(12)
-        .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(Theme.Spacing.l)
+        .panelSurface(radius: Theme.Radius.panel, elevation: 0)
         .animation(FocusStyle.spring, value: moment.phase.isFocus)
     }
 
@@ -204,29 +213,27 @@ struct FocusRunningCard: View {
 
     private func pill(_ title: String, symbol: String, hue: FocusStyle.Hue, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 10, weight: .bold))
-                Text(title).font(.system(size: 12, weight: .semibold, design: .rounded))
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: symbol).font(Theme.Icons.small).foregroundStyle(hue.accent(scheme))
+                Text(title).font(Theme.Fonts.detail.weight(.semibold)).foregroundStyle(Theme.text)
             }
-            .foregroundStyle(hue.accent(scheme))
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Theme.Spacing.m + Theme.Spacing.xxs)
             .frame(height: 26)
-            .background(FocusStyle.onTint(scheme), in: Capsule())
             .fixedSize()
         }
-        .buttonStyle(FocusPressStyle())
+        .buttonStyle(FocusKeyStyle(face: .key))
     }
 
     private func moreButton(hue: FocusStyle.Hue) -> some View {
         Button { showMenu() } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.secondary)
+                .font(Theme.Icons.font)
+                .foregroundStyle(Theme.textSecondary)
                 .frame(width: 24, height: 24)
-                .background(FocusStyle.onTint(scheme).opacity(0.7), in: Circle())
         }
-        .buttonStyle(FocusPressStyle())
+        .buttonStyle(FocusKeyStyle(face: .flat))
         .help("More")
+        .accessibilityLabel("More")
     }
 
     private func showMenu() {
@@ -262,105 +269,106 @@ struct FocusSummaryCard: View {
 
     var body: some View {
         let hue = FocusStyle.breakHue
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 9) {
-                Image(systemName: entry.endedEarly ? entry.icon : "checkmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(hue.accent(scheme))
-                    .frame(width: 30, height: 30)
-                    .background(FocusStyle.onTint(scheme), in: Circle())
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Spacing.m) {
+                FocusIconTile(symbol: entry.endedEarly ? entry.icon : "checkmark", hue: hue)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.endedEarly ? "Focus ended" : "Nice work")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(Theme.Fonts.rowEmphasis)
+                        .foregroundStyle(Theme.text)
                         .lineLimit(1)
                     // Not "· done" after tasks: it would read as the tasks being done, above the
                     // checkboxes asking whether they are.
                     Text(entry.endedEarly || !entry.tasks.isEmpty ? entry.task : "\(entry.task) · done")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Fonts.detail)
+                        .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Button { browser.dismissFocusSummary() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Icons.small)
+                        .foregroundStyle(Theme.textSecondary)
                         .frame(width: 24, height: 24)
-                        .background(FocusStyle.onTint(scheme).opacity(0.7), in: Circle())
                 }
-                .buttonStyle(FocusPressStyle())
+                .buttonStyle(FocusKeyStyle(face: .flat))
                 .help("Dismiss")
+                .accessibilityLabel("Dismiss")
             }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
                 Text(FocusLog.duration(entry.focusedSeconds))
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .foregroundStyle(hue.accent(scheme))
+                    .font(Theme.Fonts.display(22))
+                    .foregroundStyle(Theme.text)
                 Text("focused")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.detail)
+                    .foregroundStyle(Theme.textSecondary)
                 Spacer(minLength: 0)
             }
             Text("Today: \(FocusLog.duration(browser.focusedToday()))")
-                .font(.system(size: 11, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
+                .font(Theme.Fonts.detail)
+                .monospacedDigit()
+                .foregroundStyle(Theme.textSecondary)
             if let time = entry.screenTime { breakdown(time, hue: hue) }
         }
-        .padding(12)
-        .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(Theme.Spacing.l)
+        .panelSurface(radius: Theme.Radius.panel, elevation: 0)
     }
 
     /// Where the focus's time went, to look back on: Sail, other apps, away, the top sites.
     private func breakdown(_ time: FocusScreenTime, hue: FocusStyle.Hue) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Rectangle().fill(hue.track(scheme)).frame(height: 1)
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             HStack(spacing: 0) {
                 stat("Sail", time.sail)
                 stat("Other apps", time.otherApps)
                 stat("Away", time.away)
             }
             ForEach(time.topSites.prefix(3), id: \.site) { site in
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Spacing.s) {
                     Favicon(url: URL(string: "https://\(site.site)"), isLoading: false)
                         .frame(width: 14, height: 14)
-                    Text(site.site).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(ScreenTimeModel.duration(site.seconds)).monospacedDigit().foregroundStyle(.secondary)
+                    Text(site.site).lineLimit(1).foregroundStyle(Theme.text)
+                    Spacer(minLength: Theme.Spacing.xs)
+                    Text(ScreenTimeModel.duration(site.seconds)).monospacedDigit().foregroundStyle(Theme.textSecondary)
                 }
-                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .font(Theme.Fonts.caption)
             }
             let notes = [time.resting >= 60 ? "Resting sites \(ScreenTimeModel.duration(time.resting)) (breaks)" : nil,
                          entry.unplannedBreaks > 0 ? "\(entry.unplannedBreaks) unplanned break\(entry.unplannedBreaks == 1 ? "" : "s")" : nil]
                 .compactMap { $0 }
             ForEach(notes, id: \.self) { note in
                 Text(note)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
             Button("Screen Time") { browser.windowToOpen = "screen-time" }
                 .buttonStyle(.link)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(Theme.Fonts.caption.weight(.semibold))
         }
     }
 
     private func stat(_ title: String, _ seconds: TimeInterval) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(ScreenTimeModel.duration(seconds))
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                 .monospacedDigit()
+                .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Text(title)
-                .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Over a tab on a resting site during focus: when it opens again, and a way out.
+/// Over a tab on a resting site during focus: when it opens again, and a way out. One of Sail's own
+/// pages: the page colour, a quiet leaf tile, the title in the display face, keys to leave.
 struct FocusBlockedPage: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var scheme
@@ -374,68 +382,67 @@ struct FocusBlockedPage: View {
             let hue = FocusStyle.breakHue
             VStack(spacing: 0) {
                 Image(systemName: "leaf")
-                    .font(.system(size: 44, weight: .medium))
+                    .font(Theme.Fonts.display(44).weight(.regular))
                     .foregroundStyle(hue.accent(scheme))
                     .frame(width: 112, height: 112)
-                    .background(hue.fill(scheme), in: Circle())
-                    .padding(.bottom, 22)
+                    .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.sheet, style: .continuous))
+                    .padding(.bottom, Theme.Spacing.xxl)
                 Text("\(site) is resting")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(Theme.Fonts.display(24))
+                    .foregroundStyle(Theme.text)
                     .multilineTextAlignment(.center)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Theme.Spacing.m)
                 Text(opens.isBreak ? "It opens again at your break at \(Browser.focusTime(opens.date))."
                                    : "It opens again when your focus ends at \(Browser.focusTime(opens.date)).")
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 380)
                 if let session = browser.focus {
-                    HStack(spacing: 6) {
-                        Text("You're focusing on").foregroundStyle(.secondary)
-                        HStack(spacing: 5) {
-                            Image(systemName: session.icon)
+                    let taskHue = FocusStyle.hue(for: session.icon)
+                    HStack(spacing: Theme.Spacing.s) {
+                        Text("You're focusing on").foregroundStyle(Theme.textSecondary)
+                        HStack(spacing: Theme.Spacing.xs) {
+                            Image(systemName: session.icon).font(Theme.Icons.font)
                             Text(session.task).lineLimit(1)
                         }
-                        .foregroundStyle(FocusStyle.hue(for: session.icon).accent(scheme))
-                        .padding(.horizontal, 10)
+                        .foregroundStyle(taskHue.accent(scheme))
+                        .padding(.horizontal, Theme.Spacing.m + Theme.Spacing.xxs)
                         .frame(height: 26)
-                        .background(FocusStyle.hue(for: session.icon).fill(scheme), in: Capsule())
+                        .background(taskHue.fill(scheme), in: Capsule())
                     }
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .padding(.top, 18)
+                    .font(Theme.Fonts.rowEmphasis)
+                    .padding(.top, Theme.Spacing.xl + Theme.Spacing.xxs)
                 }
                 // Back to the nearest earlier page that isn't resting too (one that is would be refused).
                 let back = tab.canGoBack ? tab.webView?.backForwardList.backList.last { !browser.isBlocking($0.url) } : nil
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
                     if let back {
                         pageButton("Go Back", symbol: "chevron.left", primary: true) { tab.webView?.go(to: back) }
                     }
                     pageButton("Close Tab", symbol: "xmark", primary: back == nil) { browser.close(tab) }
                 }
-                .padding(.top, 26)
+                .padding(.top, Theme.Spacing.xxl + Theme.Spacing.xxs)
             }
-            .padding(30)
+            .padding(Theme.Spacing.xxl + Theme.Spacing.s)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(FocusStyle.surface(scheme).opacity(scheme == .dark ? 1 : 0.6))
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Theme.page)
             .clipShape(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous))
-            .fontDesign(.rounded)
         }
     }
 
     private func pageButton(_ title: String, symbol: String, primary: Bool, action: @escaping () -> Void) -> some View {
         let hue = FocusStyle.breakHue
         return Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 11, weight: .bold))
-                Text(title).font(.system(size: 14, weight: .semibold, design: .rounded))
+            HStack(spacing: Theme.Spacing.s) {
+                Image(systemName: symbol).font(Theme.Icons.small)
+                Text(title).font(Theme.Fonts.rowEmphasis.weight(.semibold))
             }
-            .foregroundStyle(primary ? hue.onAccent(scheme) : Color.primary.opacity(0.75))
-            .padding(.horizontal, 18)
+            .foregroundStyle(primary ? hue.onAccent(scheme) : Theme.text)
+            .padding(.horizontal, Theme.Spacing.xl + Theme.Spacing.xxs)
             .frame(height: 38)
-            .background(primary ? hue.accent(scheme) : FocusStyle.well(scheme), in: Capsule())
         }
-        .buttonStyle(FocusPressStyle())
+        .buttonStyle(FocusKeyStyle(face: primary ? .prominent(hue) : .key))
     }
 }
 
@@ -452,13 +459,15 @@ struct FocusPill: View {
     }
 }
 
+/// A pill-shaped status on a flat panel colour with a hairline rim. No SwiftUI shadow: the panel
+/// is sized to fit, so one would be cut off; the window draws its own.
 struct FocusPillContent: View {
     @Environment(\.colorScheme) private var scheme
     let moment: FocusMoment
 
     var body: some View {
         let hue = moment.hue
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
             ZStack {
                 Circle().stroke(hue.track(scheme), lineWidth: 3.5)
                 Circle()
@@ -466,29 +475,27 @@ struct FocusPillContent: View {
                     .stroke(hue.accent(scheme), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Image(systemName: moment.session.icon)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(Theme.Icons.font)
                     .foregroundStyle(hue.accent(scheme))
             }
             .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 0) {
                 Text(FocusStyle.countdown(moment.remaining))
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(hue.accent(scheme))
+                    .font(Theme.Fonts.display(18))
+                    .foregroundStyle(Theme.text)
                 Text(moment.shortCaption)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
             // A fixed width, so the panel never resizes as the phase changes.
             .frame(width: 104, alignment: .leading)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 16)
+        .padding(.leading, Theme.Spacing.m)
+        .padding(.trailing, Theme.Spacing.xl)
         .frame(height: 50)
-        .background(hue.fill(scheme), in: Capsule())
-        .background(FocusStyle.surface(scheme), in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(scheme == .dark ? 0.12 : 0.06)))
+        .background(Theme.panel, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
         .fixedSize()
     }
 }

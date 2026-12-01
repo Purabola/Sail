@@ -71,6 +71,8 @@ import PDFKit
 //   SAIL_RENDER_FOCUS=<dir> draw the focus UI (setup sheet, sidebar card in focus and breaks, floating
 //                          timer, resting page, challenge) into <dir> as PNGs, light and dark, then quit.
 //                          Use with SAIL_STATE_DIR. More focus hooks: Dev/FocusProbes.swift
+//   SAIL_RENDER_REDESIGN=<dir> draw every UI surface from made-up data into <dir> as PNGs, light and dark, 2×, then
+//                          quit (for redesign before/after; needs SAIL_STATE_DIR; Dev/RedesignRenders.swift)
 //   SAIL_FOCUS_TEST=1      only the focus part of the self-test (quicker), then quit
 //   SAIL_FILES_TEST=1      only the local files checks (address bar paths, drops, Finder's open event;
 //                          SAIL_FILES_ICLOUD=<file>: also a file iCloud moved off the Mac)
@@ -279,6 +281,9 @@ extension Browser {
         }
         if let directory = env["SAIL_RENDER_FOCUS"] {
             runFocusRender(into: directory)
+        }
+        if let directory = env["SAIL_RENDER_REDESIGN"] {
+            runRedesignRender(into: directory)
         }
         if env["SAIL_PDF_TEST"] != nil {
             Task { @MainActor in
