@@ -44,7 +44,7 @@ struct Sidebar: View {
                 removal: .opacity))
             .animation(Theme.Motion.space, value: browser.space.id)
             // Outside the list, so it stays put when Spaces slide; it pushes the list up.
-            FocusSidebarCard()
+            FocusSidebarCard().focusPalette()
             MediaControls()
             SpaceBar()
         }

@@ -32,9 +32,42 @@ enum FocusStyle {
     static let butter = Hue(soft: Color(hex: "#DBC27F"), deep: Color(hex: "#755E21"))
     static let rose = Hue(soft: Color(hex: "#EB88A5"), deep: Color(hex: "#99475F"))
 
-    /// Breaks are always mint; unplanned breaks butter. Tasks get one of the others.
-    static let breakHue = mint
-    static let unplannedHue = butter
+    // MARK: The School Space's colours (owner, PLAN.md §66)
+
+    /// Focus takes the School Space's colours at all times, whatever Space you're in. Browser sets
+    /// these to read its School Space (named "School", else the first Space with classes); with
+    /// none, Focus keeps the task palette above. Read inside a view body, so views redraw when the
+    /// School Space's colour or the Space tint setting changes.
+    nonisolated(unsafe) static var schoolColor: () -> Color? = { nil }
+    nonisolated(unsafe) static var tintAmount: () -> Double = { 1 }
+
+    /// A task colour made from a Space colour, at text-grade contrast (Theme.markText).
+    static func hue(from color: Color) -> Hue {
+        Hue(soft: Theme.markText(color, .dark), deep: Theme.markText(color, .light))
+    }
+
+    /// The School Space's colour as a Focus hue (tasks), and a calmer version of it (breaks).
+    static var school: Hue? { schoolColor().map { hue(from: $0) } }
+    static var schoolCalm: Hue? {
+        schoolColor().map { color in
+            let ns = NSColor(color).usingColorSpace(.sRGB) ?? .gray
+            var h: CGFloat = 0, sat: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            ns.getHue(&h, saturation: &sat, brightness: &b, alpha: &a)
+            return hue(from: Color(hue: h, saturation: sat * 0.45, brightness: b))
+        }
+    }
+
+    /// The School Space's dye for Focus surfaces (nil with no School Space or the tint set to Off).
+    static var schoolDye: SpaceDye? {
+        let amount = tintAmount()
+        guard amount > 0, let color = schoolColor() else { return nil }
+        return SpaceDye(color, amount: amount)
+    }
+
+    /// Breaks: the School colour, calmer (mint without a School Space); unplanned breaks the same
+    /// (butter without one). Tasks: the School colour (one of the others without one).
+    static var breakHue: Hue { schoolCalm ?? mint }
+    static var unplannedHue: Hue { schoolCalm ?? butter }
 
     /// Task icons: SF Symbols, drawn like the Space icons.
     static let icons = ["books.vertical", "pencil", "flask", "laptopcomputer", "paintbrush",
@@ -53,6 +86,7 @@ enum FocusStyle {
 
     /// The task's colour, from its icon (a stable hash for symbols outside the picker).
     static func hue(for icon: String) -> Hue {
+        if let school { return school }
         if let hue = iconHues[icon] { return hue }
         let hues = [lavender, peach, sky, butter, rose]
         let sum = icon.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
@@ -67,11 +101,11 @@ enum FocusStyle {
     static var spring: Animation? { Theme.Motion.enter }
 
     /// Raised card surfaces (the setup sheet, the floating timer).
-    static func surface(_ scheme: ColorScheme) -> Color { Theme.panel }
+    static func surface(_ scheme: ColorScheme) -> Color { Theme.panel(schoolDye, scheme) }
     /// Small buttons and badges sitting on a card: a key face.
-    static func onTint(_ scheme: ColorScheme) -> Color { Theme.key }
+    static func onTint(_ scheme: ColorScheme) -> Color { Theme.key(schoolDye, scheme) }
     /// Fields, tracks and unselected chips: set into the surface.
-    static func well(_ scheme: ColorScheme) -> Color { Theme.well }
+    static func well(_ scheme: ColorScheme) -> Color { Theme.well(schoolDye, scheme) }
 
     /// Type sizes for the AppKit answer fields (NSFont needs a number): the command bar's input
     /// size (Theme.Fonts.input) for answers, a step up for codes to copy.
@@ -325,4 +359,35 @@ extension EnvironmentValues {
         get { self[FocusSnapshotKey.self] }
         set { self[FocusSnapshotKey.self] = newValue }
     }
+}
+
+// MARK: - School palette for Focus views
+
+extension Browser {
+    /// The Space whose colours Focus uses: the one named "School", else the first with classes.
+    var focusPaletteSpace: Space? {
+        spaces.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased() == "school" }
+            ?? spaces.first { !$0.classes.isEmpty }
+    }
+}
+
+/// Gives a Focus view the School Space's dye, so its keys, wells and panels match the School Space
+/// wherever it appears (sidebar card, setup sheet, challenge, resting page, floating pill).
+private struct FocusPaletteDye: ViewModifier {
+    @Environment(Browser.self) private var browser
+
+    func body(content: Content) -> some View {
+        let _ = browser.settings.spaceTint      // redraw on a tint change
+        let _ = browser.focusPaletteSpace?.colorHex  // ...and on the School colour changing
+        let dye = FocusStyle.schoolDye
+        let hasSchool = browser.focusPaletteSpace != nil
+        content.transformEnvironment(\.spaceDye) { current in
+            if hasSchool { current = dye }
+        }
+    }
+}
+
+extension View {
+    /// The School Space's colours for a Focus view (PLAN.md §66).
+    func focusPalette() -> some View { modifier(FocusPaletteDye()) }
 }

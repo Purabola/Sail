@@ -11,8 +11,19 @@ enum Layout {
 struct BrowserView: View {
     @Environment(Browser.self) private var browser
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
+    /// The current Space's gentle tint for the whole window (Theme.swift, SpaceDye).
+    /// Off gives the neutral tokens (no dye at all), so nothing is tinted.
+    private var dye: SpaceDye? {
+        let amount = browser.settings.spaceTint.amount
+        return amount > 0 ? SpaceDye(browser.space.color, amount: amount) : nil
+    }
+
+    // Everything in the window, overlays included, reads the dye from the environment.
+    var body: some View { window.environment(\.spaceDye, dye) }
+
+    private var window: some View {
         HStack(spacing: 0) {
             if browser.sidebarVisible {
                 Sidebar()
@@ -39,8 +50,10 @@ struct BrowserView: View {
                 .padding(EdgeInsets(top: Theme.Spacing.m, leading: browser.sidebarVisible ? 0 : Theme.Spacing.m,
                                     bottom: Theme.Spacing.m, trailing: Theme.Spacing.m))
         }
-        // The desk: one neutral flat colour, no Space tint (Keys; no blur, cheap to draw).
-        .background(Theme.desk)
+        // The desk: one flat colour with a faint wash of the Space's hue (SpaceDye; no blur, cheap
+        // to draw). It fades to the next Space's dye when you switch.
+        .background(Theme.desk(dye, scheme))
+        .animation(Theme.Motion.space, value: dye)
         .overlay(alignment: .leading) { hiddenSidebarReveal }
         .overlay(alignment: .bottom) { Toast() }
         // Peek and the shift-hover preview (PLAN.md 60), under the command bar and Focus.
@@ -64,13 +77,13 @@ struct BrowserView: View {
         // Focus: the Start Focus sheet, then the challenge over everything.
         .overlay {
             if browser.focusSetup != nil {
-                FocusSetupOverlay()
+                FocusSetupOverlay().focusPalette()
                     .transition(.opacity)
             }
         }
         .animation(Theme.Motion.enter, value: browser.focusSetup != nil)
         .overlay {
-            FocusChallengeOverlay()
+            FocusChallengeOverlay().focusPalette()
                 .transition(.opacity)
         }
         .animation(Theme.Motion.enter, value: browser.focusChallenge)
@@ -114,11 +127,11 @@ struct BrowserView: View {
             WebViewHost(webView: webView,
                         takesFocus: browser.pageMayTakeFocus && browser.selectedTab?.focusBlockedURL == nil)
                 .overlay { if let tab = browser.selectedTab { LoadErrorPage(tab: tab) } }
-                .overlay { if let tab = browser.selectedTab { FocusBlockedPage(tab: tab) } }
+                .overlay { if let tab = browser.selectedTab { FocusBlockedPage(tab: tab).focusPalette() } }
                 .background { PageShadow(opacity: 0.15, radius: 3) }
         } else if let tab = browser.selectedTab {
             RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Theme.page)
-                .overlay { FocusBlockedPage(tab: tab) }
+                .overlay { FocusBlockedPage(tab: tab).focusPalette() }
                 .background { PageShadow(opacity: 0.15, radius: 3) }
         } else {
             RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
@@ -142,7 +155,7 @@ struct BrowserView: View {
             if browser.sidebarPeek {
                 Sidebar()
                     .frame(width: browser.settings.sidebarWidth)
-                    .background(Theme.desk)
+                    .background(Theme.desk(dye, scheme))
                     .clipShape(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous)
                         .strokeBorder(Theme.hairline, lineWidth: 1))
@@ -610,10 +623,10 @@ struct SplitContent: View {
             if let webView = tab.webView {
                 WebViewHost(webView: webView, takesFocus: isFocused && browser.pageMayTakeFocus && tab.focusBlockedURL == nil)
                     .overlay { LoadErrorPage(tab: tab) }
-                    .overlay { FocusBlockedPage(tab: tab) }
+                    .overlay { FocusBlockedPage(tab: tab).focusPalette() }
             } else {
                 RoundedRectangle(cornerRadius: Layout.pageCorner, style: .continuous).fill(Theme.page)
-                    .overlay { FocusBlockedPage(tab: tab) }
+                    .overlay { FocusBlockedPage(tab: tab).focusPalette() }
             }
         }
         .overlay {

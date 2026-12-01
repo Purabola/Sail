@@ -14,8 +14,12 @@ Open `~/Applications/Sail Redesign.app` next to the real Sail (it has its own em
 - [ ] Toasts ("Link copied"), the code pill, the save-password bar, the find bar (⌘F) and the Downloads list look like the rest (panels, no blur).
 - [ ] Peek (shift-click a link) and the hover preview.
 - [ ] Focus: Start a focus, the floating pill, a break, the resting page, the challenge; calm, no harsh red.
-- [ ] The new Dock icon reads at small size (Dock magnification off).
+- [ ] The new Dock icon (flat off-white mainsail, grey jib, grey horizon bar, thin rim) reads at small size (Dock magnification off).
 - [ ] System Settings › Accessibility › Display › Reduce motion on: nothing slides, things only fade.
+- [ ] Each Space tints the sidebar and window faintly in its colour, fading when you switch; web pages stay neutral.
+- [ ] Settings › General › Space tint: Off (neutral grey), Soft, Medium, Strong change it at once.
+- [ ] Focus uses the School Space's colour in every Space: the sidebar card, the setup sheet, the floating pill, a break (a calmer shade), the resting page and the challenge; changing the School Space's colour changes Focus too.
+- [ ] Settings › General › Colours: change Background, Keys, Fields, Lines, Text, Secondary text and Accent for dark and light; the window, sidebar and other windows follow right away; a hard-to-read text colour shows a warning; Reset Colours brings Sail's own back; it all survives a restart.
 
 ## sail:// control URLs (PLAN.md §65)
 Run these in Terminal with Sail open and another app (Terminal) in front.

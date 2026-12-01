@@ -239,6 +239,7 @@ final class Browser {
         let state = saved ?? Self.defaultState()
 
         settings = state.settings
+        ThemeStore.shared.palette = state.settings.palette  // your colours (PLAN.md §66)
         shortcutOverrides = state.settings.shortcutOverrides
         // A test store downloads into its own folder, never ~/Downloads (where the download sorter is).
         let testDownloads = store.directory.appendingPathComponent("Downloads", isDirectory: true)
@@ -310,6 +311,9 @@ final class Browser {
             }
             runDevHooks(env)
         }
+        // Focus always takes the School Space's colours (FocusStyle.swift, PLAN.md §66).
+        FocusStyle.schoolColor = { [weak self] in self?.focusPaletteSpace?.color }
+        FocusStyle.tintAmount = { [weak self] in self?.settings.spaceTint.amount ?? 1 }
         // The "Sail Redesign" side-by-side copy (PLAN.md §66, scripts/bundle-redesign.sh) never reads
         // the real Keychain's Gmail sign-in or the Messages and Mail databases.
         if Bundle.main.bundleIdentifier == "com.example.sail.redesign" {

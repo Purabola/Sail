@@ -29,7 +29,7 @@ final class FocusPanel {
         panel.isMovableByWindowBackground = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .utilityWindow
-        hosting = NSHostingView(rootView: AnyView(FocusPill().environment(browser)))
+        hosting = NSHostingView(rootView: AnyView(FocusPill().focusPalette().environment(browser)))
         let container = FocusPanelView()
         container.addSubview(hosting)
         panel.contentView = container

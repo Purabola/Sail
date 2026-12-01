@@ -283,6 +283,7 @@ extension Browser {
 struct CommandBar: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.spaceDye) private var dye
     @FocusState private var focused: Bool
     /// The dim over the window while the bar is open: the dark desk colour, thinly, in both modes.
     private static let scrim = Color(nsColor: NSColor(name: nil) { appearance in
@@ -398,7 +399,7 @@ struct CommandBar: View {
                 .background {
                     UnevenRoundedRectangle(bottomLeadingRadius: Theme.Radius.sheet,
                                            bottomTrailingRadius: Theme.Radius.sheet, style: .continuous)
-                        .fill(Theme.well)
+                        .fill(Theme.well(dye, scheme))
                 }
             }
         }

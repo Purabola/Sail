@@ -1907,12 +1907,28 @@ feature and shortcut where it was. Motto unchanged.
 - **Cost**: still flat fills, no blur materials anywhere (the toasts' and pills' `.regularMaterial`
   became panels); shadows sit on background shapes only, never on content.
 - **Contrast**: text 14.6:1 (dark) / 15.5:1 (light) on the desk; secondary 6.4:1 / 6.1:1, ≥5:1 on a key.
-- **Icon**: `scripts/make-icon.swift` draws two raised off-white sails on a charcoal plate.
+- **Icon** (owner's concept): `scripts/make-icon.swift` draws a flat off-white mainsail with a gently
+  convex leech and a grey triangular jib past a mast gap, a grey horizon bar with round ends, on a
+  charcoal plate with a thin lighter rim. No shadows or gradients on the sails.
 - **Side-by-side copy**: `scripts/bundle-redesign.sh --install` makes `~/Applications/Sail Redesign.app`
   (bundle id com.example.sail.redesign, no http/https/sail schemes or document types, ad-hoc signed,
   `SAIL_STATE_DIR` set through LSEnvironment to its own folder in ~/Library/Caches, so no Keychain,
   an in-memory Gmail sign-in and keeps the code reader off Messages and Mail).
 - **Design renders**: `SAIL_RENDER_REDESIGN=<dir>` (Dev/RedesignRenders.swift) draws ~50 surfaces in
   light and dark from fake data in a throwaway state dir, through offscreen windows, then quits.
+- **Space tint** (owner, after trying it): a little of the "Dyed" direction. `SpaceDye` gives the
+  browser window's desk, keys, wells, panels and trays a faint wash of the current Space's hue at the
+  neutral tokens' own brightness (so contrast holds); it fades on a Space switch. Settings › General ›
+  Space tint: Off / Soft / Medium (default) / Strong. Settings and other windows stay neutral.
+- **Your own colours**: Settings › General › Colours edits Background, Keys and selection, Fields,
+  Lines, Text, Secondary text and Accent, each for dark and light (`Settings.palette`, `ThemeStore`).
+  Pressed keys, panels, trays and hover follow Background and Keys at Sail's own spacing; Accent, when
+  set, replaces Space colours as marks; warning/error/success keep theirs. A warning shows when text
+  would fall under 4.5:1; Reset Colours returns to Sail's palette.
+- **Focus in the School Space's colours** (owner: "at all times"): every Focus colour comes from the
+  School Space (named "School", else the first Space with classes): tasks take its colour at text-grade
+  contrast (Theme.markText), breaks and unplanned breaks a calmer version; Focus surfaces (sidebar card,
+  setup sheet, challenge, resting page, floating pill) take its dye whatever Space you're in
+  (`.focusPalette()`, FocusStyle.schoolColor). With no School Space, Focus keeps its task palette.
 - **Not checked by hand yet**: hover states, system popovers (Downloads list, task editor), the
   real Dock icon, the Arc import window. See SHAKEDOWN.md "Redesign".

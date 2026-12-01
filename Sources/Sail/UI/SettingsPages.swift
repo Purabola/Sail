@@ -37,7 +37,14 @@ struct GeneralSettings: View {
                     ForEach(SiteAppearance.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
                 .settingsPickerRow("Websites")
+                Picker("Space tint", selection: browser.setting(\.spaceTint)) {
+                    ForEach(SpaceTint.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                .settingsPickerRow("Space tint")
+                .help("How much of the current Space's colour the sidebar and window take")
             }
+
+            PaletteSection()
 
             Section {
                 Picker("Put background tabs to sleep after", selection: browser.setting(\.sleepAfterMinutes)) {
@@ -396,4 +403,96 @@ struct GmailCodesSection: View {
         (it's your own): Advanced › Go to Sail (unsafe), allow reading email, and the tab says \
         Sail is connected.
         """
+}
+
+/// Settings › General › Colours: your own palette for the whole app, each colour for dark and light.
+/// The in-between tones (pressed keys, panels, trays, hover) follow Background and Keys.
+private struct PaletteSection: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let palette = browser.settings.palette
+        Section {
+            HStack {
+                Spacer()
+                Text("Dark").sectionLabel().frame(width: 52)
+                Text("Light").sectionLabel().frame(width: 52)
+            }
+            ForEach(PaletteToken.editable, id: \.self) { token in
+                LabeledContent {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        swatch(token, dark: true).frame(width: 52)
+                        swatch(token, dark: false).frame(width: 52)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(token.name)
+                        if token == .accent, palette.hex(.accent, dark: true) == nil, palette.hex(.accent, dark: false) == nil {
+                            Text("Using each Space's colour").font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                }
+            }
+            if let warning = contrastWarning(palette) {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(Theme.Fonts.detail)
+                    .foregroundStyle(Theme.warning)
+            }
+            HStack {
+                if palette.hex(.accent, dark: true) != nil || palette.hex(.accent, dark: false) != nil {
+                    Button("Use Space Colours for Accent") {
+                        update { $0.set(.accent, dark: true, nil); $0.set(.accent, dark: false, nil) }
+                    }
+                }
+                Spacer()
+                Button("Reset Colours") { update { $0 = CustomPalette() } }
+                    .disabled(palette.isEmpty)
+            }
+        } header: {
+            Text("Colours")
+        } footer: {
+            Text("Changes show right away in every window. Warnings, errors and success marks keep their own colours.")
+                .font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func swatch(_ token: PaletteToken, dark: Bool) -> some View {
+        let store = ThemeStore.shared
+        let current = token == .accent
+            ? (browser.settings.palette.hex(.accent, dark: dark) ?? ThemeStore.hex(Theme.mark(browser.space.color, dark ? .dark : .light)))
+            : store.resolve(token, dark: dark)
+        return ColorPicker("", selection: Binding(
+            get: { Color(nsColor: NSColor(hex: current)) },
+            set: { color in
+                let hex = ThemeStore.hex(color)
+                update { $0.set(token, dark: dark, hex == token.defaults.map { dark ? $0.dark : $0.light } ? nil : hex) }
+            }), supportsOpacity: false)
+            .labelsHidden()
+            .accessibilityLabel("\(token.name), \(dark ? "dark" : "light") mode")
+    }
+
+    /// Saves the palette and applies it to every window at once.
+    private func update(_ change: (inout CustomPalette) -> Void) {
+        var palette = browser.settings.palette
+        change(&palette)
+        browser.setting(\.palette).wrappedValue = palette
+        ThemeStore.shared.palette = palette
+    }
+
+    /// Says when text would be hard to read on your background (under 4.5:1) in either mode.
+    private func contrastWarning(_ palette: CustomPalette) -> String? {
+        guard !palette.isEmpty else { return nil }
+        let store = ThemeStore.shared
+        var weak: [String] = []
+        for dark in [true, false] {
+            let desk = store.resolve(.desk, dark: dark), key = store.resolve(.key, dark: dark)
+            for (token, minimum) in [(PaletteToken.text, 4.5), (.textSecondary, 4.5)] {
+                let fg = store.resolve(token, dark: dark)
+                if min(ThemeStore.contrast(fg, desk), ThemeStore.contrast(fg, key)) < minimum {
+                    weak.append("\(token.name) in \(dark ? "dark" : "light") mode")
+                }
+            }
+        }
+        return weak.isEmpty ? nil : "Hard to read: " + weak.joined(separator: ", ") + "."
+    }
 }

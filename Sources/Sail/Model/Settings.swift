@@ -24,6 +24,10 @@ struct Settings: Codable {
     /// Light or dark for Sail itself, and separately for web pages (sites with a dark theme use it).
     var appearance = Appearance.system
     var siteAppearance = SiteAppearance.matchSail
+    /// How strongly the current Space's colour tints the browser window (PLAN.md §66).
+    var spaceTint = SpaceTint.medium
+    /// Your own colours for Sail's palette (Settings › General › Colours); empty = Sail's own.
+    var palette = CustomPalette()
     /// Offer verification codes from Messages and Mail when a site asks for one.
     var verificationCodes = true
     /// Your own Google Cloud OAuth client ID ("Desktop app") for Gmail codes; its secret and the
@@ -109,6 +113,8 @@ struct Settings: Codable {
             ?? defaults.preventCrossSiteTracking
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? defaults.appearance
         siteAppearance = (try? c.decodeIfPresent(SiteAppearance.self, forKey: .siteAppearance)) ?? defaults.siteAppearance
+        spaceTint = (try? c.decodeIfPresent(SpaceTint.self, forKey: .spaceTint)) ?? defaults.spaceTint
+        palette = (try? c.decodeIfPresent(CustomPalette.self, forKey: .palette)) ?? defaults.palette
         verificationCodes = (try? c.decodeIfPresent(Bool.self, forKey: .verificationCodes)) ?? defaults.verificationCodes
         autofillPasswords = (try? c.decodeIfPresent(Bool.self, forKey: .autofillPasswords)) ?? defaults.autofillPasswords
         gmailClientID = (try? c.decodeIfPresent(String.self, forKey: .gmailClientID)) ?? ""
@@ -240,6 +246,15 @@ enum SiteAppearance: String, Codable, CaseIterable, LenientEnum {
     case matchSail, light, dark
     static let fallback = SiteAppearance.matchSail
     var name: String { switch self { case .matchSail: "Match Sail"; case .light: "Light"; case .dark: "Dark" } }
+}
+
+/// How much of the current Space's colour the browser window's chrome takes (Theme.swift, SpaceDye).
+enum SpaceTint: String, Codable, CaseIterable, LenientEnum {
+    case off, soft, medium, strong
+    static let fallback = SpaceTint.medium
+    var name: String { switch self { case .off: "Off"; case .soft: "Soft"; case .medium: "Medium"; case .strong: "Strong" } }
+    /// Multiplies the dye's saturation; 0 is the plain neutral desk.
+    var amount: Double { switch self { case .off: 0; case .soft: 0.5; case .medium: 1; case .strong: 1.7 } }
 }
 
 /// A screen corner for the floating focus timer.

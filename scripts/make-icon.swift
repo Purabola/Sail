@@ -1,10 +1,9 @@
 // Draws Sail's app icon and writes Resources/AppIcon.icns.
 //   swift scripts/make-icon.swift
-// Style: "Keys" with the Still palette. A near-black charcoal plate (one faint top-light gradient)
-// is the desk; two flat sails stand up off it like raised keys: the off-white mainsail (aft, left)
-// and a smaller warm-grey jib (forward, right), split by a thin mast gap. Each sail has a crisp
-// small shadow below and to the right and a faint lit top edge. One short low-contrast horizon
-// line sits under them. No colour accent, no birds, no waves, no text.
+// Style: the owner's concept (2026-11-30), flat in the Still palette. A charcoal plate with a thin
+// lighter rim; an off-white mainsail (aft, left: straight mast edge, gently convex leech) and a grey
+// triangular jib (forward, right) split by a mast gap; one grey horizon bar with round ends under
+// them. No shadows on the sails, no gradients, no colour accent, no text.
 // Standard macOS icon shape: an 824×824 rounded square centred on a 1024×1024 canvas.
 import AppKit
 
@@ -13,79 +12,59 @@ func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
     NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
 }
-let plateTop = rgb(0x2A2A2B), plateBottom = rgb(0x1E1E1F)
-let mainsailColor = rgb(0xEDEBE7), jibColor = rgb(0xBEBBB5)
+let plateColor = rgb(0x1E1E1F), rimColor = rgb(0x3A3A3C)
+let mainsailColor = rgb(0xEBEAE5), jibColor = rgb(0x9B9B99), horizonColor = rgb(0x858583)
 let image = NSImage(size: NSSize(width: canvas, height: canvas))
 image.lockFocus()
 let context = NSGraphicsContext.current!.cgContext
 
-// Plate: charcoal rounded square with the usual soft drop shadow and one faint top-light gradient.
+// Plate: charcoal rounded square with the usual soft drop shadow, then a thin lighter rim inside it.
 let body = NSRect(x: 100, y: 100, width: 824, height: 824)
 let shape = NSBezierPath(roundedRect: body, xRadius: 185, yRadius: 185)
 context.saveGState()
 context.setShadow(offset: CGSize(width: 0, height: -8), blur: 22, color: NSColor.black.withAlphaComponent(0.30).cgColor)
-plateBottom.setFill()
+plateColor.setFill()
 shape.fill()
 context.restoreGState()
-context.saveGState()
-shape.addClip()
-NSGradient(starting: plateTop, ending: plateBottom)!.draw(in: body, angle: -90)
-context.restoreGState()
+let rimWidth: CGFloat = 8
+let rim = NSBezierPath(roundedRect: body.insetBy(dx: rimWidth / 2, dy: rimWidth / 2),
+                       xRadius: 185 - rimWidth / 2, yRadius: 185 - rimWidth / 2)
+rim.lineWidth = rimWidth
+rimColor.setStroke()
+rim.stroke()
 
 func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-
-// Horizon: one short, low-contrast line on the plate under the sails.
-context.saveGState()
-context.setStrokeColor(NSColor(white: 1, alpha: 0.12).cgColor)
-context.setLineWidth(10)
-context.setLineCap(.round)
-context.move(to: p(264, 236))
-context.addLine(to: p(760, 236))
-context.strokePath()
-context.restoreGState()
-
-// A raised key in the shape of a sail: crisp shadow below/right, flat fill, lit top edge.
-func key(_ path: CGPath, color: NSColor) {
-    context.saveGState()
-    context.setShadow(offset: CGSize(width: 7, height: -10), blur: 9, color: NSColor.black.withAlphaComponent(0.55).cgColor)
+func fill(_ path: CGPath, _ color: NSColor) {
     context.setFillColor(color.cgColor)
     context.addPath(path)
     context.fillPath()
-    context.restoreGState()
-    // Lit top edge: inside the sail, a lighter sliver where the shape faces up.
-    context.saveGState()
-    context.addPath(path)
-    context.clip()
-    context.setFillColor(NSColor(white: 1, alpha: 0.85).cgColor)
-    context.addPath(path)
-    context.fillPath()
-    var down = CGAffineTransform(translationX: 0, y: -6)
-    context.setFillColor(color.cgColor)
-    context.addPath(path.copy(using: &down)!)
-    context.fillPath()
-    // A faint bottom shade so the key reads as standing off the plate.
-    var up = CGAffineTransform(translationX: 0, y: 5)
-    context.addPath(path)
-    context.addPath(path.copy(using: &up)!)
-    context.setFillColor(NSColor(white: 0, alpha: 0.10).cgColor)
-    context.fillPath(using: .evenOdd)
-    context.restoreGState()
 }
 
-// Mainsail (aft, left): straight luff on the mast, foot along the boom, gently curved leech.
+// Mainsail: straight mast edge on the right, foot along the bottom, leech bowed out to the upper left.
 let mainsail = CGMutablePath()
-mainsail.move(to: p(482, 818)); mainsail.addLine(to: p(482, 300)); mainsail.addLine(to: p(244, 300))
-mainsail.addCurve(to: p(482, 818), control1: p(290, 470), control2: p(372, 680))
+mainsail.move(to: p(540, 788))
+mainsail.addLine(to: p(540, 356))
+mainsail.addLine(to: p(316, 356))
+mainsail.addCurve(to: p(540, 788), control1: p(348, 496), control2: p(460, 684))
 mainsail.closeSubpath()
 
-// Jib (forward, right): smaller, a thin mast gap from the mainsail.
+// Jib: a straight-sided triangle past the mast gap, shorter than the mainsail.
 let jib = CGMutablePath()
-jib.move(to: p(522, 726)); jib.addLine(to: p(522, 300)); jib.addLine(to: p(772, 300))
-jib.addCurve(to: p(522, 726), control1: p(724, 440), control2: p(640, 610))
+jib.move(to: p(576, 656))
+jib.addLine(to: p(576, 356))
+jib.addLine(to: p(708, 356))
 jib.closeSubpath()
 
-key(jib, color: jibColor)
-key(mainsail, color: mainsailColor)
+fill(jib, jibColor)
+fill(mainsail, mainsailColor)
+
+// Horizon: one bar with round ends.
+context.setStrokeColor(horizonColor.cgColor)
+context.setLineWidth(16)
+context.setLineCap(.round)
+context.move(to: p(300, 284))
+context.addLine(to: p(728, 284))
+context.strokePath()
 image.unlockFocus()
 
 // Write every size iconutil expects, then build the .icns.
