@@ -2064,3 +2064,35 @@ run: creating one touches the user's Keychain search list). Run 2026-11-30 with 
 passed; `SAIL_TAB_NAMING_TEST` 17 and `SAIL_PEEK_TEST` 41, the same as `main`. Not tested by the
 self-test: an unreadable state file, the real macOS prompts, the Keychain, a real 7 GB download, a fresh macOS account
 (SHAKEDOWN.md "Onboarding (§68)").
+
+## 69. Links from other apps open in the browser window, not History
+
+**Bug** (reported on the friends DMG, reproduced on the owner's build): with Sail as the default
+browser, a link clicked in another app opened Sail's History window and the link was lost. When
+the link launched Sail there was no browser window at all; while Sail was running, every link went
+to History until History was opened and closed once (⌘Y). Cause: SwiftUI chose the window for
+macOS's link event. The browser `WindowGroup` has `handlesExternalEvents(matching: [])` and only
+its view had `.onOpenURL`; the other `Window` scenes didn't opt out, and History is the first of
+them. §10 only checked a link reaching a window that was already taking links.
+
+**Fix** (App/SailApp.swift): `AppDelegate` takes macOS's link event (`kInternetEventClass` /
+`kAEGetURL`) itself, set in `applicationWillFinishLaunching` (so the link that launches Sail
+arrives) and again once launched, as it already did for Finder's files. The link goes to
+`AppDelegate.openURL` → `SailApp.openLink`: `sail://` to the voice commands (off in the friends
+build, §67), http/https to a new tab in the current Space with the browser window brought forward
+(not under `SAIL_NO_ACTIVATE`), anything else ignored. SwiftUI never sees the event, so it never
+picks a window. As a backstop every `Window` scene (History, Screen Time, Memory, Passwords, Import
+from Arc, Set Up Sail, Archive) has `handlesExternalEvents(matching: [])`, and `.onOpenURL` stays on
+the browser window, calling the same `openLink`.
+
+**Self-test** `SAIL_LINK_ROUTING_TEST=1` (Dev/LinkRoutingProbes.swift; needs `SAIL_STATE_DIR`): the
+link event is sent to the test process only, by pid (never `open <url>`, which would reach the
+Sail in use), once from `applicationWillFinishLaunching` as a stand-in for the launching link and
+twice while running; each must become the selected tab with no other window up; file, javascript,
+ftp and junk links open nothing. A background launch has no browser window, so the window's own
+visibility is checked only with plain `open`. Run 2026-12-02 with `open -g`: before the fix 5 of 5
+failed (History open, no tab, no browser window); after, all passed. `SAIL_CONTROL_URL_TEST` and
+`SAIL_FRIENDS_EDITION_TEST` still pass. Not tested: a real click in another app, a real cold launch
+by a link with the window in front, and the friends DMG itself (SHAKEDOWN.md "Links from other
+apps (§69)").
+

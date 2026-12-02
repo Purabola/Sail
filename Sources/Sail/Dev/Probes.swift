@@ -22,6 +22,8 @@ import PDFKit
 //                          pasteboard: never ~/Downloads or your clipboard; Dev/ClipboardDownloadProbes.swift), then quit
 //   SAIL_CONTROL_URL_TEST=1  only the sail:// control URL checks (parsing, the dispatcher on test Spaces, a page's
 //                          sail:// refused; never `open sail://…`; needs SAIL_STATE_DIR; Dev/ControlURLProbes.swift), then quit
+//   SAIL_LINK_ROUTING_TEST=1  links from other apps reach the browser window, never History (macOS's link event sent
+//                          to this process only; needs SAIL_STATE_DIR; Dev/LinkRoutingProbes.swift), then quit
 //   SAIL_ONBOARDING_TEST=1  only the first-run setup checks (stand-ins for every macOS step, a stand-in Ollama on a
 //                          loopback port; needs SAIL_STATE_DIR; with SAIL_ONBOARDING=1 also the window; Dev/OnboardingProbes.swift)
 //   SAIL_FULLSCREEN_TEST=1 only the video full-screen checks (enter/exit loops, Esc, tab switch, ⌘W,
@@ -145,6 +147,18 @@ extension Browser {
                 try? await Task.sleep(for: .seconds(1))
                 var failures = 0
                 await runControlURLSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_LINK_ROUTING_TEST"] != nil {  // links from other apps (Dev/LinkRoutingProbes.swift)
+            Task { @MainActor in
+                var failures = 0
+                await runLinkRoutingSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }

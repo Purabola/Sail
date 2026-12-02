@@ -4,7 +4,12 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         handleOpenDocuments()  // a launch from Finder sends its files before launching finishes
+        handleGetURL()  // likewise the link that launched Sail
         SiteNotifications.connectNotificationCenter()  // before launching ends, so a click that launched Sail arrives
+        // Self-test: the link that launches Sail arrives about here (Dev/LinkRoutingProbes.swift).
+        if ProcessInfo.processInfo.environment["SAIL_LINK_ROUTING_TEST"] != nil {
+            MainActor.assumeIsolated { LinkRoutingProbe.sendGetURL(LinkRoutingProbe.launchURL.absoluteString) }
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -13,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // SAIL_NO_ACTIVATE=1 (test runs with `open -g`): open behind the app in use, never take focus.
         if ProcessInfo.processInfo.environment["SAIL_NO_ACTIVATE"] == nil { NSApp.activate(ignoringOtherApps: true) }
         handleOpenDocuments()
+        handleGetURL()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -39,6 +45,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Finder's arrive on the main thread; an event an app sends itself, on the sender's.
         Task { @MainActor in Self.openFiles?(files) }
     }
+
+    // MARK: Links from other apps
+
+    /// Links from other apps (Sail as the default browser) and sail:// commands (set by SailApp).
+    @MainActor static var openURL: ((URL) -> Void)?
+
+    /// Left to SwiftUI, a link went to a scene of its choosing: the History window, not the browser
+    /// window, whether Sail was launched by the link or already running, and the link was lost
+    /// (PLAN.md §69). Sail takes macOS's link event over, so no window is ever picked for it.
+    private func handleGetURL() {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(getURL(_:withReply:)),
+                                                     forEventClass: AEEventClass(kInternetEventClass),
+                                                     andEventID: AEEventID(kAEGetURL))
+    }
+
+    @objc private func getURL(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {
+        guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let url = URL(string: text) else { return }
+        Task { @MainActor in Self.openURL?(url) }
+    }
 }
 
 @main
@@ -57,6 +83,23 @@ struct SailApp: App {
                 window.makeKeyAndOrderFront(nil)
             }
         }
+        AppDelegate.openURL = { [browser] url in Self.openLink(url, in: browser) }
+    }
+
+    /// A link from another app. sail://… : the voice assistant's commands (PLAN.md 65,
+    /// Browser/ControlURL.swift). Web links open as a new tab in the browser window; anything else
+    /// does nothing.
+    @MainActor private static func openLink(_ url: URL, in browser: Browser) {
+        let scheme = url.scheme?.lowercased()
+        if scheme == "sail" { browser.handleControlURL(url); return }
+        guard scheme == "http" || scheme == "https" else { return }
+        browser.open(url)
+        guard ProcessInfo.processInfo.environment["SAIL_NO_ACTIVATE"] == nil else { return }
+        NSApp.activate()
+        if let window = NSWindow.browser {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     var body: some Scene {
@@ -64,17 +107,12 @@ struct SailApp: App {
             BrowserView()
                 .environment(browser)
                 .frame(minWidth: 800, minHeight: 500)
-                // Links from other apps open as a new tab in this window, not a new window.
-                // (Files from Finder come through AppDelegate.openFiles.)
+                // Links from other apps come through AppDelegate.openURL, files from Finder through
+                // AppDelegate.openFiles: SwiftUI never picks a window for them. This stays as a
+                // fallback, should SwiftUI ever take the link event back.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .presentsOnboarding(browser)  // first-run setup window (PLAN.md §68)
-                .onOpenURL { url in
-                    // sail://… : the voice assistant's commands (PLAN.md 65, Browser/ControlURL.swift).
-                    if url.scheme?.lowercased() == "sail" { browser.handleControlURL(url); return }
-                    guard url.scheme == "http" || url.scheme == "https" else { return }
-                    browser.open(url)
-                    NSApp.activate()
-                }
+                .onOpenURL { url in Self.openLink(url, in: browser) }
         }
         .handlesExternalEvents(matching: [])
         // Sail restores its own tabs and Spaces. macOS's window restoration would also snapshot the
@@ -193,6 +231,7 @@ struct SailApp: App {
         }
         .defaultSize(width: 620, height: 520)
         .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])  // never the window a link opens (PLAN.md §69)
 
         Window("Screen Time", id: "screen-time") {
             ScreenTimeView()
@@ -200,6 +239,7 @@ struct SailApp: App {
         }
         .defaultSize(width: 560, height: 720)
         .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])  // never the window a link opens (PLAN.md §69)
 
         // Compact: a list of pages and what they use (PLAN.md section 58).
         Window("Memory", id: MemoryMonitor.windowID) {
@@ -208,6 +248,7 @@ struct SailApp: App {
         }
         .defaultSize(width: 480, height: 600)
         .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])  // never the window a link opens (PLAN.md §69)
 
         Window("Passwords", id: "passwords") {
             PasswordsView()
@@ -215,6 +256,7 @@ struct SailApp: App {
         }
         .defaultSize(width: 620, height: 480)
         .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])  // never the window a link opens (PLAN.md §69)
 
         Window("Import from Arc", id: "arc-import") {
             ArcImportView()
@@ -222,6 +264,7 @@ struct SailApp: App {
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])  // never the window a link opens (PLAN.md §69)
 
         Window("Set Up Sail", id: Onboarding.windowID) {
             OnboardingView()
@@ -229,12 +272,14 @@ struct SailApp: App {
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])  // never the window a link opens (PLAN.md §69)
 
         Window("Archive", id: "archive") {
             ArchiveView()
                 .environment(browser)
         }
         .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])  // never the window a link opens (PLAN.md §69)
         .defaultSize(width: 560, height: 520)
     }
 }

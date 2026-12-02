@@ -13,6 +13,13 @@ Do this in a **fresh macOS user account** (System Settings › Users & Groups �
 - [ ] Help › Report a Problem… opens a mail draft to the report address with the version and build, macOS, Mac model and chip, and log lines with no web addresses, site names or your name; the clipboard has the full report. Send it to yourself and read it.
 - [ ] About Sail shows 0.1.0 and the build number.
 
+## Links from other apps (PLAN.md §69)
+On your own Mac with Sail as the default browser, and again in the friends DMG's test account.
+- [ ] Quit Sail. Click a link in another app (Messages, Notes, Mail): Sail opens with its browser window and the link as the selected tab. No History window.
+- [ ] With Sail running, click two more links: each opens as a new tab in the browser window; History never appears, and no ⌘Y toggle is needed first.
+- [ ] Sail minimized or behind another app: a link brings the browser window forward with the new tab.
+- [ ] Owner build only: `open 'sail://new-tab'` still opens a new tab.
+
 ## Onboarding (PLAN.md §68)
 On another Mac, or a new macOS user account on this one (System Settings › Users & Groups), with Arc installed there for the first step if you can. Copy the build to /Applications and open it. Don't use the owner's account for the first checks: it must never show setup there.
 - [ ] First launch: the browser window opens, then "Set Up Sail" beside it (not a sheet); the browser can be clicked and used while it's open.
