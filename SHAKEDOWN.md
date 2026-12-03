@@ -18,6 +18,8 @@ On your own Mac with Sail as the default browser, and again in the friends DMG's
 - [ ] Quit Sail. Click a link in another app (Messages, Notes, Mail): Sail opens with its browser window and the link as the selected tab. No History window.
 - [ ] With Sail running, click two more links: each opens as a new tab in the browser window; History never appears, and no ⌘Y toggle is needed first.
 - [ ] Sail minimized or behind another app: a link brings the browser window forward with the new tab.
+- [ ] Close the browser window (red button) with History (⌘Y) or Settings (⌘,) still open. Click a link in another app: a browser window opens in front with the link as the selected tab. Only one browser window. History stays open.
+- [ ] Same with a file from Finder (Open With › Sail) instead of a link: the browser window comes back with the file.
 - [ ] Owner build only: `open 'sail://new-tab'` still opens a new tab.
 
 ## Onboarding (PLAN.md §68)

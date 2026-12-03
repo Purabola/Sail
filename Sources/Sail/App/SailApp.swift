@@ -76,12 +76,8 @@ struct SailApp: App {
     init() {
         AppDelegate.openFiles = { [browser] files in
             browser.openFiles(files)
-            NSApp.activate()
-            // A minimized window comes back, so the file is in front of you.
-            if let window = NSWindow.browser {
-                if window.isMiniaturized { window.deminiaturize(nil) }
-                window.makeKeyAndOrderFront(nil)
-            }
+            // A minimized or closed window comes back, so the file is in front of you.
+            BrowserWindow.show(activate: true)
         }
         AppDelegate.openURL = { [browser] url in Self.openLink(url, in: browser) }
     }
@@ -94,18 +90,15 @@ struct SailApp: App {
         if scheme == "sail" { browser.handleControlURL(url); return }
         guard scheme == "http" || scheme == "https" else { return }
         browser.open(url)
-        guard ProcessInfo.processInfo.environment["SAIL_NO_ACTIVATE"] == nil else { return }
-        NSApp.activate()
-        if let window = NSWindow.browser {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
-        }
+        // A closed browser window comes back too (History or Settings kept Sail running).
+        BrowserWindow.show(activate: ProcessInfo.processInfo.environment["SAIL_NO_ACTIVATE"] == nil)
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: BrowserWindow.id) {
             BrowserView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
                 .frame(minWidth: 800, minHeight: 500)
                 // Links from other apps come through AppDelegate.openURL, files from Finder through
                 // AppDelegate.openFiles: SwiftUI never picks a window for them. This stays as a
@@ -223,11 +216,13 @@ struct SailApp: App {
         SwiftUI.Settings {  // the ⌘, window (qualified: Sail has its own Settings type)
             SettingsView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
         }
 
         Window("History", id: "history") {
             HistoryView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
         }
         .defaultSize(width: 620, height: 520)
         .restorationBehavior(.disabled)
@@ -236,6 +231,7 @@ struct SailApp: App {
         Window("Screen Time", id: "screen-time") {
             ScreenTimeView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
         }
         .defaultSize(width: 560, height: 720)
         .restorationBehavior(.disabled)
@@ -245,6 +241,7 @@ struct SailApp: App {
         Window("Memory", id: MemoryMonitor.windowID) {
             MemoryView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
         }
         .defaultSize(width: 480, height: 600)
         .restorationBehavior(.disabled)
@@ -253,6 +250,7 @@ struct SailApp: App {
         Window("Passwords", id: "passwords") {
             PasswordsView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
         }
         .defaultSize(width: 620, height: 480)
         .restorationBehavior(.disabled)
@@ -261,6 +259,7 @@ struct SailApp: App {
         Window("Import from Arc", id: "arc-import") {
             ArcImportView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -269,6 +268,7 @@ struct SailApp: App {
         Window("Set Up Sail", id: Onboarding.windowID) {
             OnboardingView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -277,6 +277,7 @@ struct SailApp: App {
         Window("Archive", id: "archive") {
             ArchiveView()
                 .environment(browser)
+                .keepsBrowserWindowOpener()
         }
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])  // never the window a link opens (PLAN.md §69)
@@ -329,6 +330,9 @@ private struct OpenWindowButton: View {
     let browser: Browser
 
     var body: some View {
+        // The menu bar lives as long as Sail does, with or without a window: a link can always
+        // bring the browser window back (BrowserWindow.show).
+        let _ = BrowserWindow.keep(openWindow)
         MenuButton(id, browser) { openWindow(id: window) }
     }
 }

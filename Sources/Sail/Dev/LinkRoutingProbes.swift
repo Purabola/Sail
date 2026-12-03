@@ -63,5 +63,43 @@ extension Browser {
         try? await Task.sleep(for: .milliseconds(600))
         check(allTabs().count == before && LinkRoutingProbe.otherWindows.isEmpty,
               "link routing: file, javascript, ftp and junk links open nothing (tabs \(before) → \(allTabs().count), others: \(LinkRoutingProbe.otherWindows))")
+
+        // 4. The browser window closed while History keeps Sail running: a link brings a browser
+        //    window back with its tab, instead of a tab nobody can see. Twice: the second time the
+        //    way to open a window was left by a browser window that has since closed.
+        //    A background launch comes up with no browser window at all: the links in step 2 must
+        //    have brought one up already.
+        check(NSWindow.browser?.isVisible == true && NSApp.windows.filter { $0.isVisible && $0.isBrowserWindow }.count == 1,
+              "link routing: after links, one browser window is up, even after a launch without one (visible: \(NSWindow.browser?.isVisible == true))")
+        guard NSWindow.browser?.isVisible == true else { return }
+        windowToOpen = "history"
+        try? await Task.sleep(for: .milliseconds(800))
+        let history = NSApp.windows.first { $0.isVisible && $0.title == "History" }
+        check(history != nil, "link routing: History opens (the window that keeps Sail running)")
+        guard history != nil else { return }
+        for round in 1...2 {
+            let closing = NSWindow.browser
+            closing?.close()
+            try? await Task.sleep(for: .milliseconds(500))
+            let closed = NSApp.windows.filter { $0.isVisible && $0.isBrowserWindow }.isEmpty
+            check(closed, "link routing: browser window closed, round \(round)")
+            let url = URL(string: "http://127.0.0.1:9/link-routing-closed-window-\(round)")!
+            LinkRoutingProbe.sendGetURL(url.absoluteString)
+            try? await Task.sleep(for: .milliseconds(1200))
+            let window = NSWindow.browser
+            let browserWindows = NSApp.windows.filter { $0.isVisible && $0.isBrowserWindow }.count
+            check(window != nil && window !== closing && window?.isVisible == true && browserWindows == 1,
+                  "link routing: link \(round) with the browser window closed opens one new browser window (new: \(window != nil && window !== closing), visible: \(window?.isVisible == true), browser windows: \(browserWindows))")
+            check(tabCount(url) == 1 && selectedTab?.url == url,
+                  "link routing: that window shows the link as the selected tab (tabs with it: \(tabCount(url)), selected: \(selectedTab?.url?.absoluteString ?? "none"))")
+            check(!NSApp.isActive, "link routing: a background test run stays in the background (SAIL_NO_ACTIVATE)")
+        }
+        // A link with the window up opens no second window.
+        let url = URL(string: "http://127.0.0.1:9/link-routing-window-up")!
+        LinkRoutingProbe.sendGetURL(url.absoluteString)
+        try? await Task.sleep(for: .milliseconds(800))
+        let count = NSApp.windows.filter { $0.isVisible && $0.isBrowserWindow }.count
+        check(count == 1 && selectedTab?.url == url,
+              "link routing: a link with the window up opens no second window (browser windows: \(count))")
     }
 }

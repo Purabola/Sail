@@ -2096,6 +2096,20 @@ failed (History open, no tab, no browser window); after, all passed. `SAIL_CONTR
 by a link with the window in front, and the friends DMG itself (SHAKEDOWN.md "Links from other
 apps (§69)").
 
+**Follow-up, closed browser window** (2026-12-03): with the browser window closed and another Sail
+window (History, Settings…) keeping Sail running, a link opened a tab with no window to show it.
+Now `openLink` and Finder's files call `BrowserWindow.show` (App/BrowserWindow.swift): it fronts the
+browser window, brings it back from the Dock, or opens a new one through SwiftUI's `openWindow`
+(the `WindowGroup` now has the id `browser`). Only views can reach `openWindow`, so the Window
+menu's items and every Sail window leave it in `BrowserWindow.open`; the menu bar lives as long as
+Sail does, so this works even when no window ever opened. Under `SAIL_NO_ACTIVATE` a closed window
+still comes back, but nothing is brought forward. The self-test adds: one browser window up after
+the links (a background launch has none, so this also covers "no window at all"), then History
+open, browser window closed, a link, twice: each opens exactly one new browser window with the
+link selected and Sail still in the background; a link with the window up opens no second window.
+Run with `open -g`: before the fix it failed at the first new check (no browser window); after,
+17/17 passed. Not tested: a real click in another app, and the window coming to the front.
+
 
 ## 70. Focus beyond Sail: the app gate, the time bank and the friction ladder (draft, branch only)
 
