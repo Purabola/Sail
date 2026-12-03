@@ -192,6 +192,9 @@ struct FocusRunningCard: View {
                 actionButton(hue: hue)
             }
             FocusTimelineBar(segments: moment.segments, hue: moment.taskHue, now: moment.now, height: 8)
+            if let bank = browser.appGate.bankStatus() {
+                FocusBankRow(balance: bank.balance, whole: bank.whole, hue: moment.taskHue)
+            }
         }
         .padding(Theme.Spacing.l)
         .panelSurface(radius: Theme.Radius.panel, elevation: 0)
@@ -334,7 +337,8 @@ struct FocusSummaryCard: View {
                 .font(Theme.Fonts.caption)
             }
             let notes = [time.resting >= 60 ? "Resting sites \(ScreenTimeModel.duration(time.resting)) (breaks)" : nil,
-                         entry.unplannedBreaks > 0 ? "\(entry.unplannedBreaks) unplanned break\(entry.unplannedBreaks == 1 ? "" : "s")" : nil]
+                         entry.unplannedBreaks > 0 ? "\(entry.unplannedBreaks) unplanned break\(entry.unplannedBreaks == 1 ? "" : "s")" : nil,
+                         entry.gateSummary.map { "Other apps: \($0)" }]
                 .compactMap { $0 }
             ForEach(notes, id: \.self) { note in
                 Text(note)
@@ -453,7 +457,8 @@ struct FocusPill: View {
     var body: some View {
         if let session = browser.focus {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
-                FocusPillContent(moment: FocusMoment(session, now: browser.focusClock()))
+                // In a gated app (§70): the bank draining, or its pass running down, instead.
+                FocusPillContent(moment: FocusMoment(session, now: browser.focusClock()), meter: browser.appGate.meter())
             }
         }
     }
@@ -464,26 +469,30 @@ struct FocusPill: View {
 struct FocusPillContent: View {
     @Environment(\.colorScheme) private var scheme
     let moment: FocusMoment
+    var meter: AppGateController.Meter? = nil
 
     var body: some View {
         let hue = moment.hue
+        let ringColor = meter.map { $0.isPass ? hue.accent(scheme) : Theme.warning } ?? hue.accent(scheme)
+        let ring = meter?.fraction ?? moment.progress
         HStack(spacing: Theme.Spacing.m + Theme.Spacing.xxs) {
             ZStack {
                 Circle().stroke(hue.track(scheme), lineWidth: 3.5)
                 Circle()
-                    .trim(from: 0, to: moment.progress)
-                    .stroke(hue.accent(scheme), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .trim(from: 0, to: ring)
+                    .stroke(ringColor, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Image(systemName: moment.session.icon)
+                Image(systemName: meter == nil ? moment.session.icon : meter!.isPass ? "lock.open" : "hourglass")
                     .font(Theme.Icons.font)
-                    .foregroundStyle(hue.accent(scheme))
+                    .foregroundStyle(ringColor)
             }
             .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 0) {
-                Text(FocusStyle.countdown(moment.remaining))
+                Text(FocusStyle.countdown(meter?.seconds ?? moment.remaining))
                     .font(Theme.Fonts.display(18))
-                    .foregroundStyle(Theme.text)
-                Text(moment.shortCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(meter.map { !$0.isPass && $0.seconds < 30 } == true ? Theme.warning : Theme.text)
+                Text(meter.map { $0.isPass ? "\($0.app) pass" : "Bank · \($0.app)" + ($0.rate > 1 ? " 2×" : "") } ?? moment.shortCaption)
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
@@ -497,5 +506,42 @@ struct FocusPillContent: View {
         .background(Theme.panel, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
         .fixedSize()
+    }
+}
+
+
+/// The time bank on the sidebar card (§70): what you can spend in other apps now, filling as you
+/// focus, against the most it can reach this focus.
+struct FocusBankRow: View {
+    @Environment(\.colorScheme) private var scheme
+    let balance: TimeInterval
+    let whole: TimeInterval
+    let hue: FocusStyle.Hue
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: "hourglass")
+                .font(Theme.Icons.small)
+                .foregroundStyle(hue.accent(scheme))
+            Text("Bank \(FocusStyle.countdown(balance))")
+                .font(Theme.Fonts.detail.weight(.semibold))
+                .foregroundStyle(Theme.text)
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(hue.track(scheme))
+                    Capsule().fill(hue.accent(scheme))
+                        .frame(width: whole > 0 ? geometry.size.width * min(1, balance / whole) : 0)
+                }
+            }
+            .frame(height: 4)
+            Text("of \(FocusStyle.countdown(whole))")
+                .font(Theme.Fonts.detail)
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .help("Time you can spend in other apps. It fills with a share of your focus time and drains while you use them.")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Bank \(FocusStyle.countdown(balance)) of \(FocusStyle.countdown(whole))")
     }
 }

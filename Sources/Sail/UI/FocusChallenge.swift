@@ -139,7 +139,7 @@ struct FocusChallengeCard: View {
                     .frame(width: 44, height: 44)
                     .background(hue.fill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text(gauntlet.kind == .endEarly ? "Before you end this focus" : "Before your break")
+                    Text(gauntlet.kind.title)
                         .font(Theme.Fonts.display(20))
                     Text("Step \(current + 1) of \(stages.count) · \(gauntlet.stage.title)")
                         .font(Theme.Fonts.body)
@@ -704,8 +704,7 @@ struct CooldownStage: View {
         let breakMinutes = Settings.clampUnplannedBreak(browser.settings.focusUnplannedBreakMinutes)
         VStack(spacing: Theme.Spacing.xl + Theme.Spacing.xxs) {
             ChallengeTitle(title: "Breathe for a minute",
-                           detail: gauntlet.kind == .endEarly ? "Then decide: end this focus, or keep going."
-                                                              : "Then decide: take the break, or keep going.")
+                           detail: gauntlet.kind.decideDetail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
                 let left = gauntlet.cooldownLeft
@@ -763,7 +762,7 @@ struct CooldownStage: View {
                         .buttonStyle(FocusKeyStyle(face: .prominent(hue), radius: Theme.Radius.panel))
                         .keyboardShortcut(.defaultAction)
                         Button { gauntlet.finish() } label: {
-                            Text(gauntlet.kind == .endEarly ? "End my focus" : "Take my \(breakMinutes) minutes")
+                            Text(gauntlet.kind.finishLabel(breakMinutes: breakMinutes))
                                 .font(Theme.Fonts.rowEmphasis.weight(.semibold))
                                 .foregroundStyle(Theme.textSecondary)
                                 .frame(maxWidth: .infinity)

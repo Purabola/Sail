@@ -5,6 +5,8 @@ let package = Package(
     name: "Sail",
     platforms: [.macOS("15.4")],
     targets: [
-        .executableTarget(name: "Sail", path: "Sources/Sail")
+        .executableTarget(name: "Sail", path: "Sources/Sail"),
+        // Reopens Sail if it quits during a focus (PLAN.md section 70). Foundation only.
+        .executableTarget(name: "SailWatch", path: "Sources/SailWatch")
     ]
 )

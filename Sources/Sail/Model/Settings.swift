@@ -66,6 +66,13 @@ struct Settings: Codable {
     var focusUseClaude = true
     /// Where the floating timer sits while Sail isn't the app in front.
     var focusPanelCorner = FocusPanelCorner.topRight
+    /// Other apps during focus (PLAN.md section 70): gate them, and the share of focus time earned
+    /// into the bank. Your group for an app (bundle ID → group) wins over Sail's guess; apps the
+    /// gate has met are remembered by name so Settings can list them.
+    var focusGateApps = true
+    var focusGatePercent = 15
+    var focusAppGroups: [String: AppGroup] = [:]
+    var focusSeenApps: [String: String] = [:]
     /// Screen Time (Settings › Privacy): count active time per day. After this many minutes with
     /// no input (and no sound playing in front), the time since your last input is taken back out.
     var screenTimeEnabled = true
@@ -149,6 +156,10 @@ struct Settings: Codable {
         focusOfferedSites = (try? c.decodeIfPresent([String].self, forKey: .focusOfferedSites)) ?? defaults.focusOfferedSites
         focusUseClaude = (try? c.decodeIfPresent(Bool.self, forKey: .focusUseClaude)) ?? defaults.focusUseClaude
         focusPanelCorner = (try? c.decodeIfPresent(FocusPanelCorner.self, forKey: .focusPanelCorner)) ?? defaults.focusPanelCorner
+        focusGateApps = (try? c.decodeIfPresent(Bool.self, forKey: .focusGateApps)) ?? defaults.focusGateApps
+        focusGatePercent = min(max((try? c.decodeIfPresent(Int.self, forKey: .focusGatePercent)) ?? defaults.focusGatePercent, 0), 50)
+        focusAppGroups = (try? c.decodeIfPresent([String: AppGroup].self, forKey: .focusAppGroups)) ?? defaults.focusAppGroups
+        focusSeenApps = (try? c.decodeIfPresent([String: String].self, forKey: .focusSeenApps)) ?? defaults.focusSeenApps
         screenTimeEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .screenTimeEnabled)) ?? defaults.screenTimeEnabled
         screenTimeIdleMinutes = min(max((try? c.decodeIfPresent(Int.self, forKey: .screenTimeIdleMinutes))
             ?? defaults.screenTimeIdleMinutes, 1), 30)

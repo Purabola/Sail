@@ -15,6 +15,7 @@ BIN="$(swift build -c release --show-bin-path)/Sail"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Sail"
+cp "$(dirname "$BIN")/SailWatch" "$APP/Contents/MacOS/SailWatch"  # focus watcher (PLAN.md 70)
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"  # made by scripts/make-icon.swift
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -116,6 +117,8 @@ fi
 # between clearing and signing, so try a few times.
 for attempt in 1 2 3; do
     xattr -cr "$APP"
+    # Nested code is signed first, or the app's signature doesn't cover it.
+    codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID.watch" --timestamp=none "$APP/Contents/MacOS/SailWatch" 2>/dev/null || true
     if codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP" 2>/dev/null; then break; fi
     [[ $attempt == 3 ]] && { codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP"; exit 1; }
 done

@@ -25,6 +25,9 @@ struct FocusSession: Codable, Equatable {
     var breaksEndedEarly: [Int: Date] = [:]
     var endedAt: Date?
     var endedEarly = false
+    /// Other apps during this focus (PLAN.md section 70): the bank, passes and gate log. Nil when
+    /// the gate was off at the start.
+    var gate: FocusGate?
 
     init(task: String, icon: String, start: Date, focusMinutes: Int, breakEvery: Int?, breakMinutes: Int,
         self.task = task
@@ -53,6 +56,7 @@ struct FocusSession: Codable, Equatable {
         breaksEndedEarly = (try? c.decodeIfPresent([Int: Date].self, forKey: .breaksEndedEarly)) ?? [:]
         endedAt = (try? c.decodeIfPresent(Date.self, forKey: .endedAt)) ?? nil
         endedEarly = (try? c.decodeIfPresent(Bool.self, forKey: .endedEarly)) ?? false
+        gate = (try? c.decodeIfPresent(FocusGate.self, forKey: .gate)) ?? nil
     }
 
     /// Focus minutes per block: `breakEvery`-sized chunks, the remainder a shorter last block
@@ -273,6 +277,8 @@ enum FocusLog {
         var endedEarly: Bool
         /// Where the time went (Screen Time), when it was counted.
         var screenTime: FocusScreenTime?
+        /// Other apps during it (§70): "6 m from the bank · 2 asks, 1 yes · 1 appeal".
+        var gateSummary: String?
 
         init(task: String, icon: String, start: Date, end: Date, focusedSeconds: TimeInterval,
             (self.task, self.icon, self.start, self.end) = (task, icon, start, end)
@@ -293,6 +299,7 @@ enum FocusLog {
             unplannedBreaks = (try? c.decodeIfPresent(Int.self, forKey: .unplannedBreaks)) ?? 0
             endedEarly = (try? c.decodeIfPresent(Bool.self, forKey: .endedEarly)) ?? false
             screenTime = try? c.decodeIfPresent(FocusScreenTime.self, forKey: .screenTime)
+            gateSummary = (try? c.decodeIfPresent(String.self, forKey: .gateSummary)) ?? nil
         }
     }
 

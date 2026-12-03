@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 /// Settings › Focus: how a new focus starts, the resting sites, the challenge, the floating timer.
 struct FocusSettings: View {
@@ -39,6 +41,8 @@ struct FocusSettings: View {
                 Text("A focus can't be dodged: quitting or restarting Sail picks it up where it was. Planned breaks are free. An unplanned break, or ending early, takes a short challenge first (a little math, reading, a written answer and a couple of chores), with a minute to breathe at the end.")
                     .foregroundStyle(Theme.textSecondary)
             }
+
+            FocusOtherAppsSection()
 
             Section {
                 ForEach(browser.settings.focusBlocklist, id: \.self) { site in
@@ -145,6 +149,120 @@ struct FocusSettings: View {
             browser.markDirty()
         }
         browser.focusSiteField.text = ""
+    }
+}
+
+/// Settings › Focus › Other Apps (PLAN.md section 70): the gate, the bank's share, the agent's key
+/// and your group for each app the gate has met.
+struct FocusOtherAppsSection: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let gate = browser.appGate
+        // A running focus keeps what it started with; editing here mid-focus would only look
+        // like a way out, so the rules are locked until it ends.
+        let locked = browser.focus != nil
+        Section {
+            if locked {
+                Label("Locked until this focus ends", systemImage: "lock.fill")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Toggle("Gate other apps during focus", isOn: browser.setting(\.focusGateApps))
+                .disabled(locked)
+            Picker("Time bank", selection: browser.setting(\.focusGatePercent)) {
+                ForEach([5, 10, 15, 20, 25], id: \.self) { Text("\($0) % of focus time").tag($0) }
+            }
+            .settingsPickerRow("Time bank")
+            .disabled(!browser.settings.focusGateApps || locked)
+            HStack(spacing: Theme.Spacing.m) {
+                Text("OpenAI key")
+                if gate.hasAgent {
+                    Label("Saved in the Keychain", systemImage: "checkmark.circle.fill")
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Button("Remove") { gate.deleteKey() }
+                } else {
+                    SecureField("OpenAI key", text: Bindable(gate.keyField).text, prompt: Text("sk-…"))
+                        .labelsHidden()
+                        .settingsField()
+                        .onSubmit { saveKey() }
+                    Button("Save") { saveKey() }
+                        .disabled(gate.keyField.text.trimmingCharacters(in: .whitespacesAndNewlines).count < 20)
+                }
+            }
+            let seen = browser.settings.focusSeenApps.sorted { $0.value.localizedCaseInsensitiveCompare($1.value) == .orderedAscending }
+            ForEach(seen, id: \.key) { item in
+                HStack(spacing: Theme.Spacing.m) {
+                    Picker(item.value, selection: groupBinding(item.key, name: item.value)) {
+                        ForEach(AppGroup.allCases) { Text($0.title).tag($0) }
+                    }
+                    .settingsPickerRow(item.value)
+                    Button {
+                        browser.settings.focusSeenApps[item.key] = nil
+                        browser.settings.focusAppGroups[item.key] = nil
+                        browser.markDirty()
+                    } label: {
+                        Image(systemName: "minus.circle.fill")
+                            .font(Theme.Icons.font)
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: FocusSettingsLayout.iconButton, height: FocusSettingsLayout.iconButton)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.hover)
+                    .help("Remove \(item.value) from the list (it goes back to Sail's default)")
+                    .accessibilityLabel("Remove \(item.value)")
+                }
+                .disabled(locked)
+            }
+            Button("Add App…") { addApps() }
+                .disabled(locked)
+        } header: {
+            Text("Other Apps")
+        } footer: {
+            Text("During focus blocks, apps that aren't for work are hidden when they come to the front. The bank starts with 2 minutes and fills with a share of your focus time. After a 5-second pause, Messages spends it at 1× and games at 2×. When it's empty, tell the agent (\(OpenAIGateJudge.model)) why you need the app; if it says no, the challenge can open it for 5 minutes. Other browsers open only through the challenge. Only the app's name, your focus and what you type go to OpenAI, and only when you press Ask. Apps appear below once the gate meets them; they can't be changed while a focus runs.")
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func saveKey() {
+        let gate = browser.appGate
+        guard gate.saveKey(gate.keyField.text) else { return }
+        gate.keyField.text = ""
+    }
+
+    /// Pick apps from /Applications to set their group before a focus. One Sail would let through
+    /// (Free) starts as Soft, since adding it means you want it gated; others start at their default.
+    private func addApps() {
+        let panel = NSOpenPanel()
+        panel.title = "Add Apps to Gate"
+        panel.prompt = "Add"
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            guard let app = AppGate.installedApp(at: url) else { continue }
+            browser.settings.focusSeenApps[app.bundleID] = app.name
+            if browser.settings.focusAppGroups[app.bundleID] == nil {
+                let group = AppGate.group(for: app)
+                browser.settings.focusAppGroups[app.bundleID] = group == .free ? .soft : group
+            }
+        }
+        browser.markDirty()
+    }
+
+    private func groupBinding(_ id: String, name: String) -> Binding<AppGroup> {
+        Binding {
+            AppGate.group(for: AppGate.installedApp(bundleID: id) ?? GateApp(bundleID: id, name: name, category: nil),
+                          overrides: browser.settings.focusAppGroups)
+        } set: { group in
+            guard browser.focus == nil else { return }  // locked during a focus
+            browser.settings.focusAppGroups[id] = group
+            browser.markDirty()
+        }
     }
 }
 

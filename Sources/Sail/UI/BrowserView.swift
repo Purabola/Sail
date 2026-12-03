@@ -88,6 +88,11 @@ struct BrowserView: View {
             .allowsHitTesting(browser.focusSetup != nil)
         }
         .animation(Theme.Motion.enter, value: browser.focusSetup != nil)
+        // Other apps (§70): the gate for an app that came forward during a focus block.
+        .overlay {
+            AppGateOverlay().focusPalette()
+        }
+        .animation(Theme.Motion.enter, value: browser.appGate.prompt.map(ObjectIdentifier.init))
         .overlay {
             FocusChallengeOverlay().focusPalette()
                 .transition(.opacity)

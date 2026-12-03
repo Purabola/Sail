@@ -2096,3 +2096,165 @@ failed (History open, no tab, no browser window); after, all passed. `SAIL_CONTR
 by a link with the window in front, and the friends DMG itself (SHAKEDOWN.md "Links from other
 apps (§69)").
 
+
+## 70. Focus beyond Sail: the app gate, the time bank and the friction ladder (draft, branch only)
+
+**Why.** Focus (§42) rests sites inside Sail, but Messages, games or another browser are one ⌘-Tab
+away. This extends a running focus to the whole Mac without taking other apps away: every app
+stays reachable, each step just costs a little more than the one before.
+
+**Out:** Apple Screen Time / FamilyControls (owner decision), a hosts-file or Network Extension
+web filter (other browsers are gated as apps instead), and a login item (the watcher below runs
+only while a focus does).
+
+**App gate** (`FocusMode/AppGate.swift`, pure; `Browser+AppGate.swift`; `UI/AppGateView.swift`).
+- Sail watches `NSWorkspace.didActivateApplicationNotification`. No timer, no permission: the
+  notification says which app came to the front.
+- Every app falls into a group, decided by bundle ID, then by the app's own
+  `LSApplicationCategoryType`, then by a default. Overrides live in Settings › Focus.
+  - *Free*: Sail, Finder, System Settings, Activity Monitor, Calendar, Notes, Reminders,
+    Preview, Xcode, Terminal, iTerm, VS Code, Claude, Pages/Numbers/Keynote, Word/Excel/PowerPoint,
+    and any app in the developer-tools, productivity, education, utilities or reference categories.
+  - *Soft*: messaging and mail (Messages, Discord, Slack, WhatsApp, Mail, Telegram, FaceTime).
+    The bank drains at 1×.
+  - *Hard*: games (Steam, any `public.app-category.*-games`), entertainment, social networking,
+    Music/Spotify/TV, video. The bank drains at 2×.
+  - *Browsers* (Safari, Chrome, Arc, Firefox, Edge, Brave, Opera, Orion, Zen, Vivaldi,
+    DuckDuckGo, Chromium, Dia): **blocked outright** during focus blocks. No bank, no agent;
+    only the appeal can open one, for 5 minutes.
+  - *Unknown* (no known bundle ID, no category): soft.
+- Only during focus blocks. Planned and unplanned breaks gate nothing.
+- When a gated app comes forward, Sail hides it (`NSRunningApplication.hide()`) and shows the
+  gate: a small panel centered on the screen, which takes the keyboard so you can type a reason.
+  A pass unhides and activates the app. "Back" leaves it hidden and returns to the last free app.
+- An app already in front when a focus starts, or when a break ends, is gated at that moment.
+- *Memory cost*: one notification observer and one lazily created panel. The 1 s focus timer
+  that already runs checks pass expiry. No new process, no new timer.
+
+**Time bank** (`FocusAllowance`, saved inside `FocusSession`, so a relaunch keeps it).
+- You earn **15 %** of focus time that has passed, and a focus starts with **2 minutes** that count
+  against it (the bank is `max(2 min, 15 % of focus so far)`, never more than 15 % of the whole
+  focus). A 60-minute focus earns 9 minutes in all.
+- Earned time is worked out from the session's own dates, so it never ticks in the saved state.
+  Spending is stored as spans (`app`, `start`, `end`, `rate`).
+- The bank drains only while a soft or hard app with a bank pass is in front, at that app's rate.
+- At 0 the app is hidden again and the gate comes back at step 2.
+- No carry-over between focuses (prototype).
+
+**Friction ladder** (what the gate offers, in order):
+1. *Bank has time*: a 5-second pause ("Opening Discord uses your bank: 4:30 left") with a ring
+   counting down, then the app opens and drains the bank. Back is always offered.
+2. *Bank empty*: **Ask**. You type why you need the app; the agent answers with a pass of 1–5
+   minutes for that one app, or a no with a short reason.
+3. *Agent says no*: **Appeal** through the existing challenge (§42, the unplanned-break length
+   of stages), which grants a 5-minute pass for that app. Passes don't stack; one app at a time.
+- Every pause, request, verdict and appeal is kept in `FocusSession.gateLog` and shown in the
+  focus summary ("Discord 6 min from bank · 2 asks, 1 yes · 1 appeal").
+
+**The agent** (`FocusMode/GateAgent.swift`). OpenAI **`gpt-6-luna`** through
+`POST https://api.openai.com/v1/chat/completions` with a strict JSON schema
+(`verdict: allow|deny`, `minutes: 0–5`, `reason`).
+  focus, what you typed, and this focus's earlier asks with their verdicts.
+- Its rules: the reason must be specific and plausibly about the task or a real obligation.
+  Vague wants get a no. A repeat of an earlier reason gets a no. Each yes this focus halves the
+  next one's ceiling (5, 3, 2, 1). It never grants more than 5 minutes.
+- *Key*: an OpenAI API key that the owner pastes into Settings › Focus (SecureField). Sail stores
+  it in the Keychain (`com.example.sail.openai`) and never logs it. No key means no Ask step:
+  the ladder goes straight from the pause to the appeal.
+- *Failure*: a timeout (12 s), network error or unreadable reply is never a yes. The gate says
+  so and offers the appeal.
+- *Privacy*: only the task names, app name and your typed reason leave the Mac, and only when
+  you press Ask. Rule 4 ("no services") holds: nothing runs in the background.
+- *Friends edition*: hidden unless a key is set.
+
+**Settings › Focus › Other apps**: Gate other apps (on), bank % (15), the OpenAI key, and per-app
+group overrides (apps seen so far).
+
+**Self-test** `SAIL_APP_GATE_TEST` (fake clock, fake front app, fake agent, no Keychain, no
+network): grouping, bank earn and drain at 1× and 2×, relaunch keeps the bank, breaks gate
+nothing, browsers never pass, the ladder order, agent failure is a no, appeal grants 5 minutes,
+and a pass expiring hides the app.
+
+**The watcher** (`Sources/SailWatch`, a second executable in `Sail.app/Contents/MacOS`).
+Closes the "just quit Sail" hole without a login item.
+- Sail starts it when a focus starts or resumes, and stops it when the focus ends. No focus means
+  no watcher process.
+- It waits on Sail's process with a kqueue exit source, so nothing polls. If Sail exits while
+  focus.json still holds a focus that hasn't ended, it runs `open` on Sail's bundle. The new Sail
+  starts a new watcher, and the old one exits.
+- Sail watches the watcher the same way (`Process.terminationHandler`) and starts it again if it
+  is killed, at most 5 times a focus.
+- It stands down on logout, restart and shutdown (Sail stops it on
+  `NSWorkspace.willPowerOffNotification`), so it never fights a shutdown.
+- After 3 relaunches in 5 minutes it gives up and logs it, so a crash at launch can't loop.
+- It is never started against a test store, except in its own self-test, where `--dry-run`
+  writes "would relaunch" to a file instead of opening anything.
+- *Memory cost*: one Foundation-only process (a few MB), alive only during a focus. That is
+  rule 2's written reason: it exists only so that quitting Sail isn't a free way out.
+- Force Quit of both Sail and the watcher still works. The focus log notes the time Sail was
+  closed.
+
+### 70.1 Stress test (owner answers, 2026-12-02)
+- *Quitting Sail turns the gate off.* The fix is a watcher that runs only while focusing, with
+  no login item (above).
+- *Starting bank.* 2 minutes upfront, counted against the 15 %.
+- *Getting into a browser.* Appeal only.
+- *Unknown apps.* Soft gate. Mark them Free in Settings.
+- *Decided without asking* (owner can overturn):
+  - A no from the agent can be appealed. A yes from the appeal is 5 minutes.
+  - Coming back to the same app within 60 s of leaving it skips the 5 s pause.
+  - A failed agent call is a no, never a yes.
+  - The bank doesn't carry over between focuses.
+
+### 70.2 Review fixes (independent review, 2026-12-02)
+- *Leaving an app on the bank hides it.* Otherwise a video kept playing behind the next app for
+  free. ⌘-Tab back unhides it within the 60 s grace. A pass that runs out hides its app whether
+  or not it's in front. When a focus block starts, every gated app without a pass is hidden.
+- *Groups are copied at the start* (`FocusGate.overrides`), like the percent, so Settings
+  changes mid-focus can't let an app through. They apply from the next focus.
+- *Logout safety for every focus*, gate or not. Sail stands the watcher down on
+  `willPowerOff` and on a quit event whose reason is logout, restart or shutdown. A cancelled
+  logout re-arms it 90 s later.
+- *A plain ⌘Q always reopens.* Sail leaves `focus-watch-quit` and the watcher reads it, so only
+  exits without it (crashes) count toward the 3-in-5-minutes limit. Quitting 4 times is no longer
+  a way out. Plain quits are capped at 20 in 5 minutes as a sanity limit.
+- *The meter starts when the app is really in front*, not when Sail asks it to open. Quitting
+  or hiding the app on the meter stops it, and a span left open by a crash is charged only up
+  to focus.json's last write.
+- *Menu-bar and background apps are never gated*, and never become "Back".
+- *Apps without a bundle ID* are keyed by executable path, hidden by pid, and not remembered in
+  Settings. Sail recognises itself by pid.
+- *Any app registered for https links is a browser*, so an unlisted browser can't pass as Free.
+- *OpenAI's error text is never kept.* A 401 quotes part of the key. Only Sail's own wording
+  goes in the log.
+- *Other self-tests leave real apps alone.* The gate is inert in a test store unless
+  `SAIL_APP_GATE_TEST` is set: it hides nothing, opens nothing and never reads the Keychain.
+- *Self-test* `SAIL_APP_GATE_TEST`: 74 checks, all pass. `SAIL_FOCUS_TEST` still passes.
+- *Accepted*:
+  - Force-quitting both Sail and the watcher, or killing the watcher 6 times from Terminal,
+    turns the gate off until Sail opens again.
+  - The agent can be talked into a yes. The 5, 3, 2, 1 minute ceiling limits that.
+  - A game in exclusive full screen hasn't been tested.
+
+### 70.3 Owner feedback, round 1 (2026-12-02)
+- *Safari came back with a Dock click.* Clicking a hidden app's Dock icon unhides and activates
+  it in one step. macOS can drop a hide made in the middle of that, and it refused Sail's
+  polite `activate()` right after the click. Now:
+  - Sail takes the front with `activate(ignoringOtherApps:)`.
+  - Each gate checks again at 0.3 s and 1 s and hides again if needed.
+  - The focus's 1 s tick checks the app really in front, and gates any gated app that has no
+    pass, no meter and no pending opening.
+- *The floating timer shows the bank* while a gated app is in front: an hourglass, the bank
+  counting down at that app's rate ("Bank · Discord", "2×" for games), turning amber under 30 s.
+  On a pass it shows the pass's time left ("Discord pass").
+- *The sidebar card shows the bank* under the timeline: "Bank 3:12", a bar, and "of 9:00",
+  filling as you focus.
+- *Settings › Focus › Other Apps is locked while a focus runs.* The gate already used the groups
+  copied at the start (§70.2); the locked menus stop it looking like a way out.
+- *Add App…* (Settings › Focus › Other Apps) picks apps from /Applications to gate before a
+  focus. One Sail would let through starts as Soft; others start at their default. Each row has a
+  remove button, which sends the app back to Sail's default. The menus now show each app's real
+  default (category and web links read from its bundle). Locked during a focus like the rest.
+  There's deliberately no list of every installed app, since most are irrelevant to focus.
+- *Self-test*: 80 checks, adding Dock re-entry, Add App, the pill's bank and pass meters, and the
+  card's bank.

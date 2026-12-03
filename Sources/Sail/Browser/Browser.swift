@@ -216,6 +216,8 @@ final class Browser {
     /// "Now" for focus. Tests move it; `SAIL_FOCUS_NOW_OFFSET=<seconds>` shifts it for a whole run.
     @ObservationIgnored var focusClock: () -> Date = { Date.now }
     @ObservationIgnored var focusPanel: FocusPanel?
+    /// Other apps during focus: the gate, the bank and the watcher (Browser+AppGate.swift, §70).
+    let appGate = AppGateController()
     /// The focus card's ••• menu is open (the peeked sidebar stays out meanwhile).
     @ObservationIgnored var focusMenuOpen = false
     @ObservationIgnored var focusSoundsEnabled = true

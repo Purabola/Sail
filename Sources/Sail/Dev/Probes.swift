@@ -78,6 +78,7 @@ import PDFKit
 //   SAIL_RENDER_REDESIGN=<dir> draw every UI surface from made-up data into <dir> as PNGs, light and dark, 2×, then
 //                          quit (for redesign before/after; needs SAIL_STATE_DIR; Dev/RedesignRenders.swift)
 //   SAIL_FOCUS_TEST=1      only the focus part of the self-test (quicker), then quit
+//   SAIL_APP_GATE_TEST=1   only the app gate, time bank, ladder, agent and watcher checks (PLAN.md 70)
 //   SAIL_FILES_TEST=1      only the local files checks (address bar paths, drops, Finder's open event;
 //                          SAIL_FILES_ICLOUD=<file>: also a file iCloud moved off the Mac)
 //   SAIL_PDF_TEST=1        only the PDF checks (Go to Page, find, print, Export as PDF, zoom; also run
@@ -372,6 +373,18 @@ extension Browser {
                 }
                 if env["SAIL_CLASSES_RELAUNCH"] != nil { runClassesRelaunchCheck(check) }
                 else { await runClassesSelfTest(check, keepForRelaunch: true) }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_APP_GATE_TEST"] != nil {
+            Task { @MainActor in
+                var failures = 0
+                await runAppGateSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
                 print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
                 fflush(stdout)
                 exit(failures == 0 ? 0 : 1)

@@ -6,6 +6,35 @@ import WebKit
 enum FocusChallengeKind: Equatable {
     case unplannedBreak
     case endEarly
+    /// The appeal at the app gate (PLAN.md section 70): passing it opens that app for 5 minutes.
+    case appAppeal(app: String, name: String)
+
+    /// The challenge card's title.
+    var title: String {
+        switch self {
+        case .unplannedBreak: "Before your break"
+        case .endEarly: "Before you end this focus"
+        case .appAppeal(_, let name): "Before you open \(name)"
+        }
+    }
+
+    /// The breathing stage's line under its title.
+    var decideDetail: String {
+        switch self {
+        case .unplannedBreak: "Then decide: take the break, or keep going."
+        case .endEarly: "Then decide: end this focus, or keep going."
+        case .appAppeal(_, let name): "Then decide: open \(name), or keep going."
+        }
+    }
+
+    /// The button that does what the challenge was for.
+    func finishLabel(breakMinutes: Int) -> String {
+        switch self {
+        case .unplannedBreak: "Take my \(breakMinutes) minutes"
+        case .endEarly: "End my focus"
+        case .appAppeal(_, let name): "Open \(name) for \(AppGate.appealMinutes) minutes"
+        }
+    }
 }
 
 /// Settings › Focus "add a site" field.
@@ -28,6 +57,7 @@ extension Browser {
         }
         focusSoundsEnabled = env["SAIL_SELFTEST"] == nil && env["SAIL_RENDER_FOCUS"] == nil
         focusLog = store.loadFocusLog()
+        appGate.attach(self, env: env)
         if let session = store.loadFocus() { resumeFocus(session) }
         // Launched behind another app (at login, say) with a focus running: float the timer once
         // Sail is up, since no "Sail went to the background" will come.
@@ -84,7 +114,11 @@ extension Browser {
         guard focus == nil else { return }
         screenTime?.update()  // time until now is before the focus, not in it
         var draft = draft
-        let session = draft.session(start: focusClock())
+        var session = draft.session(start: focusClock())
+        // Other apps (§70): the bank's share is copied now, so Settings can't change a running focus.
+        if settings.focusGateApps {
+            session.gate = FocusGate(percent: settings.focusGatePercent, overrides: settings.focusAppGroups)
+        }
         // The next focus starts the same way.
         settings.focusMinutes = session.focusMinutes
         settings.focusBreakEvery = session.breakEvery ?? 0
@@ -124,6 +158,7 @@ extension Browser {
         switch focusChallenge {
         case .unplannedBreak: takeUnplannedBreak()
         case .endEarly: endFocusEarly()
+        case .appAppeal(let app, let name): appGate.grantAppeal(app: app, name: name)
         case nil: break
         }
     }
@@ -178,6 +213,7 @@ extension Browser {
         let now = focusClock()
         var entry = FocusLog.entry(for: session, at: min(now, session.end()))
         entry.screenTime = screenTime?.takeFocusSummary(for: session, end: entry.end)
+        entry.gateSummary = session.gate?.summary(at: min(now, session.end()))
         focusLog.append(entry)
         if focusLog.count > FocusLog.limit { focusLog.removeFirst(focusLog.count - FocusLog.limit) }
         store.saveFocusLog(focusLog)
@@ -210,6 +246,7 @@ extension Browser {
             focusTimer = nil
         }
         focusTick(announce: announce)
+        appGate.focusChanged()
         // Not while Sail is still starting up (not active yet, but about to be).
         if NSApp?.isRunning == true { updateFocusPanel(appIsActive: NSApp.isActive) }
     }
@@ -217,6 +254,7 @@ extension Browser {
     /// Every second while a focus runs: notices a new phase (break time, back to focus, done) and
     /// applies it. Nothing changes between phases, so most ticks do nothing.
     func focusTick(announce: Bool = true) {
+        defer { appGate.tick() }  // other apps (§70): bank, passes, the pause
         guard let session = focus else {
             if focusPhase != nil { focusPhase = nil }
             applyFocusBlocking()
@@ -308,7 +346,7 @@ extension Browser {
 
     /// The Start Focus sheet or the challenge covers the window: Sail's own bars (⌘T, ⌘L, ⌘F…)
     /// would open under it and take the keyboard unseen.
-    var focusOverlayOpen: Bool { focusSetup != nil || focusChallenge != nil }
+    var focusOverlayOpen: Bool { focusSetup != nil || focusChallenge != nil || appGate.prompt != nil }
 
     /// A refused navigation: a tab with nothing on it shows the resting page; a tab already on a
     /// page stays there, with a note. A covered page (already under the resting page) is refused

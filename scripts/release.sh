@@ -54,6 +54,8 @@ if [[ $UNIVERSAL == 1 ]]; then
     INTEL="$(swift build -c release --triple "x86_64-apple-macosx$MIN_MACOS" --scratch-path .build-x86 --show-bin-path)/Sail"
     lipo -create "$APP/Contents/MacOS/Sail" "$INTEL" -output "$APP/Contents/MacOS/Sail.universal"
     mv "$APP/Contents/MacOS/Sail.universal" "$APP/Contents/MacOS/Sail"
+    lipo -create "$APP/Contents/MacOS/SailWatch" "$(dirname "$INTEL")/SailWatch" -output "$APP/Contents/MacOS/SailWatch.universal"
+    mv "$APP/Contents/MacOS/SailWatch.universal" "$APP/Contents/MacOS/SailWatch"
 fi
 ARCHS="$(lipo -archs "$APP/Contents/MacOS/Sail")"
 case "$ARCHS" in
@@ -83,6 +85,7 @@ fi
 # 3. Sign (codesign rejects Finder metadata; the File Provider daemon sometimes puts it back).
 for attempt in 1 2 3; do
     xattr -cr "$APP"
+    codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID.watch" --timestamp=none "$APP/Contents/MacOS/SailWatch" 2>/dev/null || true
     if codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" --timestamp=none "$APP" 2>/dev/null; then break; fi
     [[ $attempt == 3 ]] && { codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" --timestamp=none "$APP"; exit 1; }
 done

@@ -585,6 +585,7 @@ final class FocusGauntlet {
         switch kind {
         case .unplannedBreak: browser.takeUnplannedBreak()
         case .endEarly: browser.endFocusEarly()
+        case .appAppeal(let app, let name): browser.appGate.grantAppeal(app: app, name: name)
         }
     }
 

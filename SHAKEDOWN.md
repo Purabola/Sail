@@ -192,5 +192,26 @@ Run these in Terminal with Sail open and another app (Terminal) in front.
 - [ ] Video plays (YouTube); a tab playing audio isn't put to sleep while in the background.
 - [ ] Dark and light mode both look right (System Settings → Appearance).
 
+## Focus beyond Sail (§70)
+- [ ] Settings › Focus › Other Apps: "Gate other apps" is on and the time bank is 15 %. Paste the OpenAI key and press Save: it shows "Saved in the Keychain" and the field empties.
+- [ ] Start a 25-minute focus, then ⌘-Tab to Messages or Discord. It hides, and Sail comes forward with "… is resting", a 5-second ring and the bank at 2:00. After 5 s the app opens.
+- [ ] Stay in it past the bank: it hides again, and the card asks why you need it.
+- [ ] Type a vague reason ("just checking"): the agent says no and quotes its reason. Type a specific one: it opens for a few minutes, with a toast.
+- [ ] After a no, "Take the challenge…" opens the challenge titled "Before you open …". Finishing it opens the app for 5 minutes.
+- [ ] ⌘-Tab to Safari or Chrome: "Safari stays closed", with only Back and the challenge.
+- [ ] Xcode, Finder, Terminal and Notes open with no gate. A game (Steam) drains the bank at 2×.
+- [ ] Open an app in full screen on its own Space, then switch to it during a focus: it hides and you land in Sail.
+- [ ] During a planned break nothing is gated. When the break ends, the app in front is gated.
+- [ ] Quit Sail (⌘Q) during a focus: it reopens within a couple of seconds. Quit again twice more: the third reopening is the last one within 5 minutes.
+- [ ] End the focus, then quit Sail: it stays closed. `pgrep SailWatch` shows nothing.
+- [ ] Log out or restart during a focus: nothing reopens Sail mid-logout, and the restart isn't held up.
+- [ ] The focus summary card shows "Other apps: … from the bank · N asks, N yes · N appeals".
+- [ ] Turn off Wi-Fi and press Ask: "That's not a yes" appears, and only the challenge remains.
+- [ ] Safari refused, press Back, then click Safari in the Dock (several times): it's hidden again within a second, every time.
+- [ ] In Discord with bank time, the floating timer shows an hourglass and "Bank · Discord" counting down (amber under 30 s). On an agent or appeal pass it shows "Discord pass".
+- [ ] The sidebar card shows "Bank m:ss" with a bar filling as you focus.
+- [ ] With no focus running, Settings › Focus › Other Apps › Add App… opens /Applications. Pick a couple of apps (a work app like Xcode too): they're listed, the work app as Soft. The minus button removes one. Start a focus: the added apps are gated as set.
+- [ ] During a focus, Settings › Focus › Other Apps says "Locked until this focus ends" and its menus are greyed out.
+
 ## Not built yet (known)
 - See AUDIT.md "Remaining".
