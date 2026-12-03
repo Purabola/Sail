@@ -83,6 +83,7 @@ Run these in Terminal with Sail open and another app (Terminal) in front.
 
 ## Round 6: since November (PLAN.md §42–52)
 - [ ] Focus: Start Focus (sidebar card or ⌘T "focus") with a task and minutes; resting sites show the resting page; a planned break opens them; the summary shows where the time went.
+- [ ] Closing Start Focus never freezes clicks: open it, tick a couple of tasks, set the time and break, press Esc; tabs, Tasks and sidebar buttons respond straight away. Repeat a few times, and once closing by a click outside the card.
 - [ ] Screen Time (Window › Screen Time): today's time by site and Space looks right.
 - [ ] Uploads: a page's file button first offers the clipboard and the newest files (1–3), and Return opens Finder.
 - [ ] Downloads: a file shows as "name.crdownload" until done; Reddit and other pages no longer save files when you open them; a Schoology assignment PDF opens in the tab (no new copy in Downloads).

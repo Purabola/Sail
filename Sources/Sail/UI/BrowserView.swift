@@ -76,10 +76,16 @@ struct BrowserView: View {
         .animation(Theme.Motion.enter, value: browser.commandBar)
         // Focus: the Start Focus sheet, then the challenge over everything.
         .overlay {
-            if browser.focusSetup != nil {
-                FocusSetupOverlay().focusPalette()
-                    .transition(.opacity)
+            ZStack {
+                if browser.focusSetup != nil {
+                    FocusSetupOverlay().focusPalette()
+                        .transition(.opacity)
+                }
             }
+            // Once closed, the sheet's fading copy must not catch clicks: a stalled fade-out
+            // left an invisible full-window backdrop eating every click. On the container,
+            // since a view being removed is frozen at its last state.
+            .allowsHitTesting(browser.focusSetup != nil)
         }
         .animation(Theme.Motion.enter, value: browser.focusSetup != nil)
         .overlay {
