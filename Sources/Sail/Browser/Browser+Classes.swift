@@ -142,7 +142,7 @@ extension Browser {
         guard !space.classes.isEmpty || space.classSchedule != ClassSchedule() else { return nil }
         return ClassesRecord(schedule: space.classSchedule, classes: space.classes.map { item in
             ClassRecord(id: item.id, name: item.name, icon: item.icon, colorHex: item.colorHex, periodID: item.periodID,
-                        meetings: item.meetings, sites: item.tabs.map(\.record))
+                        meetings: item.meetings, sites: item.tabs.map { $0.record(history: false) })
         })
     }
 

@@ -3,7 +3,10 @@ import WebKit
 import Observation
 
 /// Site icons, one 32×32 PNG per site in `Application Support/Sail/Favicons`.
-/// All of them are loaded at launch (a few KB each); new ones are fetched after a page loads.
+/// Each file is read the first time a view asks for it (launch only lists the folder), and files
+/// not rewritten for 180 days are deleted at launch (a site still in use fetches its icon again).
+/// Each icon is observed on its own, so a new icon redraws only the views that show it (PLAN.md §71).
+/// New ones are fetched after a page loads.
 ///
 /// Some sites use a different icon per section on one host (docs.google.com: Docs, Sheets,
 /// Slides, Forms). So each page's icon address is compared with the site's: when it differs, the
@@ -11,7 +14,16 @@ import Observation
 /// pages there. Sites with one icon still store one file.
 @MainActor @Observable
 final class FaviconStore {
-    private var images: [String: NSImage] = [:]
+    /// One icon, observed on its own: a new icon redraws the rows that show it, not every icon.
+    @MainActor @Observable
+    final class Slot {
+        var image: NSImage?
+        init(_ image: NSImage?) { self.image = image }
+    }
+
+    /// Icons with a file on disk (keys, "host" or "host/section"). Nothing decoded until asked for.
+    @ObservationIgnored private var known: Set<String> = []
+    @ObservationIgnored private var slots: [String: Slot] = [:]
     /// Where each stored icon came from, to tell whether a page's icon differs from its site's.
     @ObservationIgnored private var sources: [String: String] = [:]
     /// Site sections already checked this session (one small script per section, not per page).
@@ -25,23 +37,48 @@ final class FaviconStore {
     init(directory: URL) {
         self.directory = directory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let oldest = Date.now.addingTimeInterval(-Self.keepDays * 24 * 3600)
+        var pruned: [String] = []
         for file in files where file.pathExtension == "png" {
-            if let image = NSImage(contentsOf: file) {
-                images[file.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "@", with: "/")] = image
+            let key = file.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "@", with: "/")
+            if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, modified < oldest {
+                try? FileManager.default.removeItem(at: file)
+                pruned.append(key)
+            } else {
+                known.insert(key)
             }
         }
         if let data = try? Data(contentsOf: sourcesFile),
            let saved = try? JSONDecoder().decode([String: String].self, from: data) {
             sources = saved
         }
+        if !pruned.isEmpty {
+            for key in pruned { sources[key] = nil }
+            saveSources()
+        }
     }
+
+    /// Icon files older than this are deleted at launch.
+    static let keepDays: Double = 180
 
     func image(for url: URL?) -> NSImage? {
         guard let host = Self.key(for: url) else { return nil }
-        if let section = Self.sectionKey(for: url, host: host), let image = images[section] { return image }
-        return images[host]
+        // Both slots are read, so a section icon that arrives later still redraws the view.
+        if let section = Self.sectionKey(for: url, host: host), let image = slot(section).image { return image }
+        return slot(host).image
     }
+
+    /// The slot for `key`, created (and its file read, if there is one) on first use. Creating it
+    /// changes nothing observed, so this is safe inside a view's body.
+    private func slot(_ key: String) -> Slot {
+        if let slot = slots[key] { return slot }
+        let slot = Slot(known.contains(key) ? NSImage(contentsOf: file(for: key)) : nil)
+        slots[key] = slot
+        return slot
+    }
+
+    private func has(_ key: String) -> Bool { known.contains(key) }
 
     /// Called when a page finishes loading. Asks the page for its icon and downloads it when the
     /// site (or this section of it) doesn't have that icon yet.
@@ -66,25 +103,27 @@ final class FaviconStore {
             // Where this icon belongs: the site itself (first icon seen, or the same as the site's),
             // or just this section when it differs.
             let key: String
-            if images[host] == nil || sources[host] == nil || sources[host] == href || section == nil {
+            if !has(host) || sources[host] == nil || sources[host] == href || section == nil {
                 key = host
-                if let section, images[section] != nil { remove(section) }  // section now matches the site
+                if let section, has(section) { remove(section) }  // section now matches the site
             } else {
                 key = section!
             }
-            guard images[key] == nil || sources[key] != href, let iconURL = URL(string: href),
+            guard !has(key) || sources[key] != href, let iconURL = URL(string: href),
                   let (data, _) = try? await session.data(from: iconURL),
                   let source = NSImage(data: data), source.isValid,
                   let png = Self.resized(source, to: 32) else { return }
             try? png.write(to: file(for: key))
-            images[key] = NSImage(data: png)
+            known.insert(key)
+            slot(key).image = NSImage(data: png)
             sources[key] = href
             saveSources()
         }
     }
 
     private func remove(_ key: String) {
-        images[key] = nil
+        known.remove(key)
+        slots[key]?.image = nil
         sources[key] = nil
         try? FileManager.default.removeItem(at: file(for: key))
         saveSources()

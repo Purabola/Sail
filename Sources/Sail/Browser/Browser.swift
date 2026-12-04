@@ -38,7 +38,20 @@ final class Browser {
             commandModel.reset(text: commandBar == .editCurrent ? (selectedTab?.url?.absoluteString ?? "") : "")
         }
     }
-    var hoveredTabID: Tab.ID?
+    /// The sidebar row under the pointer. Not observed: rows read `Tab.isHovered` (and the New Tab
+    /// row `isNewTabRowHovered`), so a hover redraws only the old and the new row (PLAN.md §71).
+    @ObservationIgnored var hoveredTabID: Tab.ID? {
+        didSet {
+            guard oldValue != hoveredTabID else { return }
+            hoveredTab?.isHovered = false
+            hoveredTab = hoveredTabID.flatMap { id in space.allTabs.first { $0.id == id } }
+            hoveredTab?.isHovered = true
+            let newTabRow = hoveredTabID == todayStartID
+            if isNewTabRowHovered != newTabRow { isNewTabRowHovered = newTabRow }
+        }
+    }
+    @ObservationIgnored private weak var hoveredTab: Tab?
+    var isNewTabRowHovered = false
     /// Tab or folder whose title is being edited inline in the sidebar.
     var renamingID: UUID? = nil {
         didSet { if renamingID == nil && oldValue != nil { focusPage() } }
@@ -192,7 +205,7 @@ final class Browser {
     /// The focus running now, if any. Saved in focus.json the moment it changes.
     var focus: FocusSession?
     /// Where the running focus is (a focus block, a break…). Written only when that changes, not
-    /// every second: views count down themselves (TimelineView).
+    /// every second: views count down from `focusNow`.
     var focusPhase: FocusPhase?
     /// The "Start Focus" sheet, while it's open.
     var focusSetup: FocusDraft? {
@@ -213,6 +226,9 @@ final class Browser {
     @ObservationIgnored var focusTimer: Timer?
     /// Ticks since focus.json was last checked against the running focus.
     @ObservationIgnored var focusFileCheck = 0
+    /// The focus clock, set by focusTick once a second while a focus runs. The sidebar card and
+    /// the floating pill redraw from this one value instead of timers of their own (PLAN.md §71).
+    var focusNow: Date = .now
     /// "Now" for focus. Tests move it; `SAIL_FOCUS_NOW_OFFSET=<seconds>` shifts it for a whole run.
     @ObservationIgnored var focusClock: () -> Date = { Date.now }
     @ObservationIgnored var focusPanel: FocusPanel?
@@ -259,6 +275,7 @@ final class Browser {
         extensions.attach(to: self)
         SiteNotifications.install(for: self)  // website notifications, before any web view exists
         restore(state)
+        pruneTabHistories()
         // Before restoring the focus: one that ended while Sail was closed gets its summary.
         screenTime = ScreenTimeTracker(browser: self, log: isBenchmark ? ScreenTimeLog() : store.loadScreenTime())
         if isBenchmark { screenTime.savesToDisk = false }
@@ -756,6 +773,7 @@ final class Browser {
 
     func saveNow() {
         store.saveNow(snapshot())
+        saveTabHistories(awakeOnly: false)
         if let focus { store.ensureFocusSaved(focus) }  // even if focus.json was deleted or edited meanwhile
         histories.values.forEach { $0.saveNow() }
         History.flush()
@@ -769,7 +787,7 @@ final class Browser {
             spaces: spaces.map { space in
                 SpaceRecord(id: space.id, name: space.name, icon: space.icon, colorHex: space.colorHex,
                             profileID: space.profile.id, archiveAfter: space.archiveAfter,
-                            pinned: space.pinned.map(Self.record(for:)), today: space.today.map(\.record),
+                            pinned: space.pinned.map(Self.record(for:)), today: space.today.map { $0.record(history: false) },
                             selectedTabID: space.selectedTabID,
                             splits: space.splits.map { SplitRecord(id: $0.id, tabIDs: $0.tabIDs, layout: $0.layout) },
                             showsFocusStart: space.showsFocusStart, classes: classesRecord(for: space))
@@ -781,7 +799,7 @@ final class Browser {
     private static func record(for node: PinnedNode) -> PinnedRecord {
         switch node {
         case .tab(let tab):
-            .tab(tab.record)
+            .tab(tab.record(history: false))  // histories have their own files (TabHistories.swift)
         case .folder(let folder):
             .folder(FolderRecord(id: folder.id, name: folder.name, isExpanded: folder.isExpanded,
                                  items: folder.items.map(record(for:))))

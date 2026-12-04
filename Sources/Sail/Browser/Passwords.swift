@@ -150,13 +150,26 @@ enum Passwords {
           if (document.activeElement === field) { lastCodeField = field; post({ type: 'code' }); }
         }
       };
-      // Often at first (pages draw their forms late), then every few seconds.
-      let checks = 0;
+      // Often for the first 30 s (pages draw their forms late), only while the
+      // page is shown. After that, scan when an input gets focus (at most every
+      // 500 ms) or when the page is shown again, so idle tabs cost nothing.
+      let checks = 0, timer = null, lastFocusScan = 0, focusTimer = null;
       const tick = () => {
+        timer = null;
+        if (document.hidden) return;
         scan();
         checks += 1;
-        setTimeout(tick, checks < 20 ? 1500 : 4000);
+        if (checks < 20) timer = setTimeout(tick, 1500);
       };
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && timer === null) tick();
+      }, true);
+      document.addEventListener('focusin', (event) => {
+        const target = event.target;
+        if (!target || target.tagName !== 'INPUT' || focusTimer !== null) return;
+        const wait = Math.max(0, lastFocusScan + 500 - Date.now());
+        focusTimer = setTimeout(() => { focusTimer = null; lastFocusScan = Date.now(); scan(); }, wait);
+      }, true);
       tick();
     })();
     """, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient)

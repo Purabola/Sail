@@ -130,11 +130,12 @@ final class History {
         saveNow()
     }
 
-    /// History writes are batched: at most one every 10 seconds.
+    /// History writes are batched: at most one a minute, and only after a change (the whole list
+    /// is rewritten each time; PLAN.md §71). Quit writes at once.
     private func scheduleSave() {
         guard pendingSave == nil else { return }
         pendingSave = Task {
-            try? await Task.sleep(for: .seconds(10))
+            try? await Task.sleep(for: .seconds(60))
             saveNow()
         }
     }
@@ -143,6 +144,12 @@ final class History {
         pendingSave?.cancel()
         pendingSave = nil
         guard enabled else { return }
+        // The file keeps the newest 5,000; so does memory (a little over, to sort only now and then).
+        if entries.count > Self.maxEntries + 500 {
+            let keep = entries.values.sorted { $0.lastVisit > $1.lastVisit }.prefix(Self.maxEntries)
+            entries = Dictionary(keep.map { ($0.url.absoluteString, $0) }, uniquingKeysWith: { a, _ in a })
+            completionCache = [:]
+        }
         // Sorting and encoding up to 5,000 entries happens off the main thread (it showed up as
         // a hitch while typing or loading); writes stay in order.
         let values = Array(entries.values)

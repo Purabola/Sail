@@ -22,13 +22,37 @@ final class Tab: NSObject, Identifiable {
     var pinnedURL: URL?
     /// When the tab was last on screen; the sleep timer and auto-archive count from here.
     var lastActive: Date
+    /// The pointer is over this tab's sidebar row (set through Browser.hoveredTabID). Per tab, so
+    /// a hover redraws two rows, not all of them (PLAN.md §71).
+    var isHovered = false
 
     private(set) var webView: WKWebView?
     /// The view the web view lives in for as long as it lives (see PageHolder): the holders on
     /// screen show this, never the web view directly.
     @ObservationIgnored private(set) var pageHolder: PageHolder?
     var isAwake: Bool { webView != nil }
-    var isLoading = false
+    var isLoading = false {
+        didSet {
+            guard isLoading != oldValue else { return }
+            loadingSince = isLoading ? .now : nil
+            stuckCheck?.cancel()
+            stuckCheck = nil
+            if isLoadingStuck { isLoadingStuck = false }
+            guard isLoading else { return }
+            // One check at 10 s, no repeating timer: nothing ticks while the page loads.
+            stuckCheck = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(Self.stuckAfter))
+                guard let self, !Task.isCancelled, self.isLoading else { return }
+                self.isLoadingStuck = true
+            }
+        }
+    }
+    /// When the current load started (nil while not loading).
+    @ObservationIgnored private(set) var loadingSince: Date?
+    /// Still loading after `stuckAfter` seconds: the sidebar shows a still hourglass, not the spinner.
+    private(set) var isLoadingStuck = false
+    @ObservationIgnored private var stuckCheck: Task<Void, Never>?
+    static let stuckAfter: Double = 10
     /// Showing a PDF in WebKit's viewer (Go to Page works then).
     var isPDF = false
     /// A PDF that finished loading outside the window (a background tab) is laid out as a sliver
@@ -127,6 +151,8 @@ final class Tab: NSObject, Identifiable {
         pinnedURL = record.pinnedURL
         lastActive = record.lastActive
         savedState = record.interactionState
+        // An older state.json (or a reopened tab) carries the history inline: give it its file.
+        if let inline = record.interactionState { browser.store.tabHistories.save(record.id, inline) }
         isMuted = record.muted ?? false
         self.browser = browser
         self.makeConfiguration = makeConfiguration
@@ -167,17 +193,25 @@ final class Tab: NSObject, Identifiable {
         self.init(record: record, browser: browser, makeConfiguration: makeConfiguration)
     }
 
-    var record: TabRecord {
+    var record: TabRecord { record(history: true) }
+
+    /// `history: false` for state.json: tab histories are saved in their own files (TabHistories.swift).
+    func record(history: Bool) -> TabRecord {
         TabRecord(id: id, url: url, title: title, customTitle: customTitle, pinnedURL: pinnedURL,
-                  lastActive: lastActive, interactionState: currentState, muted: isMuted ? true : nil,
+                  lastActive: lastActive, interactionState: history ? currentState : nil, muted: isMuted ? true : nil,
                   autoTitle: autoTitle, autoTitleSource: autoTitle == nil ? nil : autoTitleSource?.rawValue,
                   autoTitleURL: autoTitle == nil ? nil : autoTitleURL)
     }
 
     /// The live page's history/scroll if awake, otherwise what was saved when it fell asleep.
     private var currentState: Data? {
-        webView.flatMap(Self.history) ?? savedState  // savedState: still waiting for iCloud (see wake)
+        // savedState: still waiting for iCloud (see wake). A tab asleep since launch: its file.
+        webView.flatMap(Self.history) ?? savedState ?? browser?.store.tabHistories.load(id)
     }
+
+    /// What its history file should hold: the live page's history, or the one kept at sleep.
+    /// nil (asleep since launch, file not read) leaves the file as it is.
+    var historyForSaving: Data? { webView.flatMap(Self.history) ?? savedState }
 
     /// A web view's history, or nil when it has no current item (nothing loaded, or a refused
     /// first load): WebKit still hands back a small state then, and restoring it loads nothing,
@@ -192,6 +226,7 @@ final class Tab: NSObject, Identifiable {
         guard webView == nil else { return }
         FullscreenDiagnostics.shared.noteNearFullscreen("[sail] tab waking: \(FullscreenDiagnostics.host(self))")
         makeWebView(configuration: makeConfiguration())
+        if savedState == nil { savedState = browser?.store.tabHistories.load(id) }  // TabHistories.swift
         if let savedState {
             if let url, url.isFileURL, Browser.isEvicted(url) {
                 // A file iCloud moved off this Mac since: downloaded before its history comes back.
@@ -294,6 +329,8 @@ final class Tab: NSObject, Identifiable {
         guard let webView else { return }
         FullscreenDiagnostics.shared.noteNearFullscreen("[sail] tab going to sleep: \(FullscreenDiagnostics.host(self)) (\(FullscreenDiagnostics.describe(webView)))")
         savedState = Self.history(webView) ?? savedState  // savedState: history waiting for iCloud
+        FullscreenDiagnostics.shared.unwatch(webView)
+        browser?.store.tabHistories.save(id, savedState)
         removeMediaWatcher(from: webView)
         removePasswordWatcher(from: webView)
         observers = []
@@ -386,7 +423,9 @@ final class Tab: NSObject, Identifiable {
         // A Peek isn't a tab yet: extensions don't know it and nothing about it is saved.
         if browser?.linkPeek === self { return }
         browser?.extensions.controller.didChangeTabProperties(properties, for: self)
-        if properties != .loading { browser?.markDirty() }
+        // A title change alone isn't worth a state.json write (pages retitle often: unread counts,
+        // timers). The title is saved with the next real change, and at quit (PLAN.md §71).
+        if properties != .loading && properties != .title { browser?.markDirty() }
     }
 }
 

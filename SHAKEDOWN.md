@@ -215,5 +215,18 @@ Run these in Terminal with Sail open and another app (Terminal) in front.
 - [ ] With no focus running, Settings › Focus › Other Apps › Add App… opens /Applications. Pick a couple of apps (a work app like Xcode too): they're listed, the work app as Soft. The minus button removes one. Start a focus: the added apps are gated as set.
 - [ ] During a focus, Settings › Focus › Other Apps says "Locked until this focus ends" and its menus are greyed out.
 
+## Performance fixes (audit 2026-12-03, PLAN.md §71)
+- [ ] Open a login page more than 30 s after the tab opened (or click Sign In on a page you have read for a while): the password offer still appears when you click the field.
+- [ ] Open a login page in a background tab, wait a minute, then bring it forward: the password offer still appears.
+- [ ] A site that sends a code (bank, school sign-in): the one-time-code offer still appears when you click the code field.
+- [ ] Full-screen YouTube video plays normally for a few minutes (diagnostics are now off). Help › Mark Full-Screen Problem does not crash and turns the log on; Show Full-Screen Log opens Finder.
+- [ ] Move the pointer up and down the sidebar: the hover highlight follows the row under the pointer, also on the New Tab row and in a split row. No row stays highlighted.
+- [ ] During a focus, the sidebar card and the floating pill count down every second.
+- [ ] Download a large file: the progress bar moves smoothly and the item shows done at the end.
+- [ ] Favicons still show in the sidebar, the command bar and History. A site you have never opened gets its icon after the page loads.
+- [ ] Quit and reopen Sail: tabs come back with their back/forward history (press Back in a tab that had history). state.json is now small; tab histories are in the TabHistory folder.
+- [ ] A page that keeps loading (a slow or stuck site): the sidebar spinner turns into a still hourglass after 10 s. A normal load still shows the spinner. When the page finishes, its icon comes back.
+- [ ] YouTube: a video page opened from the home page still skips/mutes ads as before (signed out).
+
 ## Not built yet (known)
 - See AUDIT.md "Remaining".

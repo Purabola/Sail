@@ -1339,7 +1339,9 @@ extension Browser {
             check((savedSpace?.pinned.count ?? 0) >= 1, "pinned tab saved")
             check(savedSpace?.splits?.first?.tabIDs.count == 2, "split view saved")
             check(store.loadArchive().count == archive.count && !archive.isEmpty, "archive saved")
-            check(savedSpace?.today.first { $0.id == first.id }?.interactionState != nil, "tab history saved")
+            // Tab histories have their own files, not state.json (TabHistories.swift, PLAN.md §71).
+            check(savedSpace?.today.first { $0.id == first.id }?.interactionState == nil
+                  && store.tabHistories.load(first.id) != nil, "tab history saved (in its own file, not state.json)")
             check(resolve("sail boats")?.host() == "www.google.com", "search goes to Google")
             check(resolve("localhost:3000")?.absoluteString == "http://localhost:3000"
                   && resolve("192.168.1.1")?.absoluteString == "http://192.168.1.1"
@@ -1414,10 +1416,10 @@ extension Browser {
             let oddSettings = try? JSONDecoder().decode(Settings.self, from: Data(#"{"appearance":"purple","sleepAfterMinutes":"x","blockerEnabled":false}"#.utf8))
             check(oddSettings?.appearance == .system && oddSettings?.sleepAfterMinutes == 30 && oddSettings?.blockerEnabled == false,
                   "an unknown saved value falls back to its default instead of losing the save file")
-            // Changes every 200 ms for 2.5 s: a save must still land (it used to wait for a quiet second).
+            // Changes every 200 ms for 6 s: a save must still land within the 5 s throttle.
             let stateFile = store.directory.appendingPathComponent("state.json")
             let savedBefore = (try? FileManager.default.attributesOfItem(atPath: stateFile.path)[.modificationDate] as? Date) ?? .distantPast
-            for _ in 0..<12 {
+            for _ in 0..<30 {
                 markDirty()
                 try? await Task.sleep(for: .milliseconds(200))
             }

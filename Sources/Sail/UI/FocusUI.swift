@@ -71,9 +71,8 @@ struct FocusSidebarCard: View {
 
     var body: some View {
         if let session = browser.focus {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                FocusRunningCard(moment: FocusMoment(session, now: browser.focusClock()))
-            }
+            // browser.focusNow changes once a second (focusTick): the one clock for card and pill.
+            FocusRunningCard(moment: FocusMoment(session, now: browser.focusNow))
             .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if let entry = browser.focusSummary {
             FocusSummaryCard(entry: entry)
@@ -456,10 +455,9 @@ struct FocusPill: View {
 
     var body: some View {
         if let session = browser.focus {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                // In a gated app (§70): the bank draining, or its pass running down, instead.
-                FocusPillContent(moment: FocusMoment(session, now: browser.focusClock()), meter: browser.appGate.meter())
-            }
+            // In a gated app (§70): the bank draining, or its pass running down, instead.
+            // Redrawn each second through browser.focusNow (focusTick), not a timer of its own.
+            FocusPillContent(moment: FocusMoment(session, now: browser.focusNow), meter: browser.appGate.meter())
         }
     }
 }

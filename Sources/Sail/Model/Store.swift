@@ -13,6 +13,8 @@ final class Store {
     private var previousURL: URL { directory.appendingPathComponent("state.previous.json") }
     private var pendingSave: Task<Void, Never>?
     private let writer = DispatchQueue(label: "sail.store.writer")
+    /// Tab histories, kept out of state.json (TabHistories.swift, PLAN.md §71).
+    private(set) lazy var tabHistories = TabHistoryStore(directory: directory)
     /// Set when state.json existed but couldn't be read, and neither could the previous copy:
     /// Sail starts with defaults and says where the unreadable file was kept.
     private(set) var unreadableBackup: URL?
@@ -98,7 +100,8 @@ final class Store {
     func scheduleSave(_ snapshot: @escaping @MainActor () -> SavedState) {
         guard pendingSave == nil else { return }  // the pending save takes its snapshot when it runs
         pendingSave = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1))
+            // 5 s: a burst of changes becomes one write (PLAN.md §71). Quit saves at once (saveNow).
+            try? await Task.sleep(for: .seconds(5))
             pendingSave = nil
             guard !Task.isCancelled else { return }
             write(snapshot())

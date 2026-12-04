@@ -110,7 +110,10 @@ enum YouTubeAds {
             new MutationObserver(() => tick(player)).observe(player, { attributes: true, attributeFilter: ['class'] });
             tick(player);
           };
-          const look = setInterval(() => { watch(); if (watched) clearInterval(look); }, 500);
+          // Look for the player for 10 s (frames without one, like embeds' helpers, stop then);
+          // later pages are caught by 'yt-navigate-finish' (PLAN.md §71).
+          let tries = 0;
+          const look = setInterval(() => { watch(); tries += 1; if (watched || tries >= 20) clearInterval(look); }, 500);
           document.addEventListener('yt-navigate-finish', watch);
 
           // 3. Ad boxes and the anti-adblock dialog. If the dialog paused the video, play on.

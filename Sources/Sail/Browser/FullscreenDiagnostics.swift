@@ -14,13 +14,22 @@ import os
 /// - Help › Mark Full-Screen Problem (⌃⌥⌘M) writes a full dump right away, with a picture of
 ///   Sail's own windows on screen (anything of Sail's covering the video shows up in it; the
 ///   video itself doesn't: WebKit's video layer isn't in window captures). Last 20 kept.
-/// Off with `defaults write com.example.sail SailFullscreenDiagnostics -bool NO`.
+/// Off by default (the sampler and the page probe cost energy during every full-screen video;
+/// performance audit, PLAN.md §71). On with `defaults write com.example.sail SailFullscreenDiagnostics
+/// -bool YES`, or for the rest of the session by Help › Mark Full-Screen Problem. The page holder's
+/// repair (UI/BrowserView.swift) does not depend on this log and always runs.
 @MainActor
 final class FullscreenDiagnostics {
     static let shared = FullscreenDiagnostics()
     static let osLog = Logger(subsystem: "com.example.sail", category: "fullscreen")
 
-    let enabled = UserDefaults.standard.object(forKey: "SailFullscreenDiagnostics") as? Bool ?? true
+    private(set) var enabled: Bool = {
+        let env = ProcessInfo.processInfo.environment
+        if env["SAIL_FULLSCREEN_TEST"] != nil || env["SAIL_FULLSCREEN_EXPERIMENT"] != nil { return true }
+        return UserDefaults.standard.object(forKey: "SailFullscreenDiagnostics") as? Bool ?? false
+    }()
+    /// Set by start(browser:) even when off, so Mark can turn logging on later.
+    private weak var owner: Browser?
     private weak var browser: Browser?
     private var handle: FileHandle?
     private let directory: URL
@@ -93,6 +102,7 @@ final class FullscreenDiagnostics {
     // MARK: Setup
 
     func start(browser: Browser) {
+        owner = browser
         guard enabled, self.browser == nil else { return }
         self.browser = browser
         let info = ProcessInfo.processInfo
@@ -228,6 +238,15 @@ final class FullscreenDiagnostics {
 
     /// Help › Mark Full-Screen Problem: everything at once, and a screenshot.
     func mark() {
+        if !enabled {
+            // Logging was off: turn it on for the rest of this session, from now on.
+            enabled = true
+            if let owner {
+                start(browser: owner)
+                for tab in owner.allTabs { if let webView = tab.webView { watch(webView, tab: tab) } }
+            }
+            note("[MARK] diagnostics were off; on from now until Sail quits")
+        }
         note("[MARK] marked by you")
         dump(reason: "marked")
     }

@@ -498,7 +498,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         MainActor.assumeIsolated {
-            if webView.fullscreenState != .notInFullscreen || FullscreenDiagnostics.shared.isNearFullscreen {
+            if FullscreenDiagnostics.shared.enabled, webView.fullscreenState != .notInFullscreen || FullscreenDiagnostics.shared.isNearFullscreen {
                 FullscreenDiagnostics.shared.note("[page] navigation committed in \(FullscreenDiagnostics.host(tab)) (\(FullscreenDiagnostics.describe(webView)))")
             }
             tab?.httpFallbackHost = nil

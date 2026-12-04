@@ -437,13 +437,13 @@ extension Browser {
             check(focus?.task == "Again" && covered.focusBlockedURL != nil, "a saved focus resumes after a relaunch, sites resting")
             // Deleting or garbling focus.json while Sail runs doesn't end the focus at the next launch.
             try? FileManager.default.removeItem(at: store.focusURL)
-            for _ in 0..<5 { focusTick(announce: false) }
+            for _ in 0..<60 { focusTick(announce: false) }  // checked once a minute (PLAN.md §71)
             let afterDelete = Store().loadFocus()
             try? Data("garbage".utf8).write(to: store.focusURL)
             saveNow()
             let afterGarbage = Store().loadFocus()
             check(afterDelete == focus && afterGarbage == focus && focus != nil,
-                  "a deleted or garbled focus.json is written again (within 5 s, and on quit)")
+                  "a deleted or garbled focus.json is written again (within 60 s, and on quit)")
             endFocusEarly()
             dismissFocusSummary()
             let old = FocusSession(task: "Old", icon: "books.vertical", start: focusClock() - 3 * 3600, focusMinutes: 30,

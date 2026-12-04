@@ -260,13 +260,16 @@ extension Browser {
             applyFocusBlocking()
             return
         }
-        let phase = session.phase(at: focusClock())
+        let now = focusClock()
+        focusNow = now
+        let phase = session.phase(at: now)
         if phase == .finished {
             finishFocus(session, announce: announce)
             return
         }
+        // Once a minute (it reads and decodes the file): a focus.json deleted or edited meanwhile.
         focusFileCheck += 1
-        if focusFileCheck >= 5 {
+        if focusFileCheck >= 60 {
             focusFileCheck = 0
             store.ensureFocusSaved(session)
         }

@@ -51,7 +51,7 @@ extension Browser {
             check(window != nil && settings.onboardingDone, "onboarding: the window opens by itself and marks setup done (window \(window != nil), done \(settings.onboardingDone); windows \(NSApp.windows.map { "\($0.identifier?.rawValue ?? "-")/\($0.isVisible)" }))")
             check(NSApp.modalWindow == nil && window?.sheetParent == nil && NSWindow.browser != nil,
                   "onboarding: not modal, not a sheet; the browser window is still there")
-            try? await Task.sleep(for: .milliseconds(1500))  // the 1 s save throttle
+            try? await Task.sleep(for: .milliseconds(5500))  // the 5 s save throttle
             let saved = (try? Data(contentsOf: store.directory.appendingPathComponent("state.json")))
                 .flatMap { try? decoder.decode(SavedState.self, from: $0) }
             check(saved?.settings.onboardingDone == true, "onboarding: done is saved to state.json")

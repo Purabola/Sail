@@ -130,8 +130,12 @@ final class Downloads: NSObject, WKDownloadDelegate {
         let item = Item(filename: "Download")
         item.toClipboard = toClipboard
         item.download = download
+        // WebKit reports every chunk. Publish only steps of 1% (and the end), so the list redraws
+        // about 100 times per download, not thousands (PLAN.md §71).
+        let throttle = ProgressThrottle()
         item.observation = download.progress.observe(\.fractionCompleted) { [weak item] progress, _ in
             let value = progress.fractionCompleted
+            guard throttle.shouldPublish(value) else { return }
             Task { @MainActor in item?.progress = value }
         }
         items.insert(item, at: 0)
@@ -481,5 +485,19 @@ final class Downloads: NSObject, WKDownloadDelegate {
             n += 1
         }
         return candidate
+    }
+}
+
+/// The last progress value published for one download. KVO calls come on any thread.
+private final class ProgressThrottle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = -1.0
+
+    func shouldPublish(_ value: Double) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard value >= 1 || abs(value - last) >= 0.01 else { return false }
+        last = value
+        return true
     }
 }

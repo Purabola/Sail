@@ -78,7 +78,7 @@ struct TabRow: View {
     let dropTarget: () -> DropTarget
 
     private var isSelected: Bool { tab.id == browser.space.selectedTabID }
-    private var isHovering: Bool { browser.hoveredTabID == tab.id }
+    private var isHovering: Bool { tab.isHovered }
     /// A dragged tab can be dropped onto this one to split them (not onto itself or a tab already in a split).
     private var canOfferSplit: Bool {
         guard let dragging = browser.draggingTabID, dragging != tab.id else { return false }
@@ -87,7 +87,7 @@ struct TabRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            Favicon(url: tab.url, isLoading: tab.isLoading)
+            Favicon(url: tab.url, isLoading: tab.isLoading, isStuck: tab.isLoadingStuck)
                 // Faded while asleep, so you can see which tabs are using memory.
                 .opacity(tab.isAwake ? 1 : 0.5)
 
@@ -412,10 +412,18 @@ struct Favicon: View {
     @Environment(Browser.self) private var browser
     let url: URL?
     let isLoading: Bool
+    /// Still loading after 10 s (Tab.isLoadingStuck): a still hourglass instead of the spinner,
+    /// which would otherwise animate (and wake Sail) for as long as a page never finishes (PLAN.md §71).
+    var isStuck = false
 
     var body: some View {
         ZStack {
-            if isLoading {
+            if isLoading && isStuck {
+                Image(systemName: "hourglass")
+                    .font(Theme.Icons.small)
+                    .foregroundStyle(Theme.textSecondary)
+                    .help("Still loading")
+            } else if isLoading {
                 ProgressView().controlSize(.mini)
             } else if let image = browser.favicons.image(for: url) {
                 Image(nsImage: image).resizable().interpolation(.high)

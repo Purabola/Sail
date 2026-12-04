@@ -185,7 +185,7 @@ private struct PinnedSection: View {
 
 /// Fixed IDs for the drop zones that aren't rows.
 private let pinnedEndID = UUID(uuidString: "00000000-0000-0000-0000-00000000E001")!
-private let todayStartID = UUID(uuidString: "00000000-0000-0000-0000-00000000E002")!
+let todayStartID = UUID(uuidString: "00000000-0000-0000-0000-00000000E002")!
 private let todayEndID = UUID(uuidString: "00000000-0000-0000-0000-00000000E003")!
 
 /// The line between Pinned and Today, with Arc's "Clear" button.
@@ -219,7 +219,7 @@ private struct NewTabRow: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        let hovering = browser.hoveredTabID == todayStartID
+        let hovering = browser.isNewTabRowHovered
         HStack(spacing: Theme.Spacing.m) {
             Image(systemName: "plus")
                 .font(Theme.Icons.font)
@@ -485,7 +485,7 @@ private struct SplitChip: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            Favicon(url: tab.url, isLoading: tab.isLoading)
+            Favicon(url: tab.url, isLoading: tab.isLoading, isStuck: tab.isLoadingStuck)
                 .opacity(tab.isAwake ? 1 : 0.5)
             if browser.renamingID == tab.id {
                 RenameField(id: tab.id) { browser.rename(tab, to: browser.renameText) }

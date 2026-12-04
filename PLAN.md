@@ -2272,3 +2272,18 @@ Closes the "just quit Sail" hole without a login item.
   There's deliberately no list of every installed app, since most are irrelevant to focus.
 - *Self-test*: 80 checks, adding Dock re-entry, Add App, the pill's bank and pass meters, and the
   card's bank.
+
+## 71. Performance audit fixes (2026-12-03)
+
+From the CPU/memory audit and a bmon measurement (state.json, 8.8 MB, was written every 2–8 s while in use).
+1. Password/code scan: every 1.5 s for the first 30 s only while the page is shown; later on input focus (max every 500 ms) and when the page is shown again (Passwords.swift).
+2. Full-screen diagnostics off by default; Help › Mark Full-Screen Problem turns them on for the session (FullscreenDiagnostics.swift).
+3. A title change alone no longer saves state.json; the save delay is 5 s (was 1 s). Tab histories (99% of state.json) moved to TabHistory/<tab id>.state, written at sleep, every 5 min for awake tabs when changed, and at quit (TabHistories.swift).
+4. Download progress is published in 1% steps (Downloads.swift).
+5. Sidebar hover is per tab (Tab.isHovered), so a hover redraws two rows, not all (Browser.hoveredTabID is no longer observed).
+6. Focus card and pill redraw from one per-second value (Browser.focusNow) instead of their own timers; focus.json is checked every 60 s (was 5 s).
+7. YouTube: the look-for-player timer stops after 10 s.
+8. Favicons: read on first use, not all at launch; each icon observed on its own; files older than 180 days removed at launch.
+9. Diagnostics unwatch a sleeping tab; History trims memory to 5,000 entries and writes at most once a minute; a memory pressure warning spares tabs used in the last 5 min (critical still sleeps all). The screen time 20 s check is kept: stopping it would change what is counted.
+10. Sidebar: a tab still loading after 10 s shows a still hourglass instead of the spinner (the spinner animated for as long as a page never finished loading).
+

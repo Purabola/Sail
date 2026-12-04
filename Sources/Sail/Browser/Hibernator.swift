@@ -20,7 +20,15 @@ final class Hibernator {
         }
         timer?.tolerance = 10  // let macOS batch the wakeup with others
         pressure.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.sleepAllBackground(reason: "memory pressure") }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // A warning (it can come again and again on a busy Mac) spares tabs you were on in
+                // the last 5 minutes, so tabs you flip between aren't closed and reloaded each
+                // time. Critical sleeps them all (PLAN.md §71).
+                let critical = self.pressure.data.contains(.critical)
+                self.sleepAllBackground(reason: critical ? "memory pressure (critical)" : "memory pressure",
+                                        sparingSince: critical ? nil : Date.now.addingTimeInterval(-Self.recentlyUsed))
+            }
         }
         pressure.activate()
     }
@@ -29,7 +37,12 @@ final class Hibernator {
     /// site you allowed to show notifications (Gmail, Calendar, Slack): sleeping closes its page,
     /// which takes its notifications out of Notification Center and stops new ones. Memory
     /// pressure still sleeps those too.
+    private var sweeps = 0
+
     func sweep() {
+        // Every 5 minutes: awake tabs' histories that changed (TabHistories.swift).
+        sweeps += 1
+        if sweeps % 5 == 0 { browser.saveTabHistories(awakeOnly: true) }
         let cutoff = Date.now.addingTimeInterval(-Double(browser.settings.sleepAfterMinutes) * 60)
         for tab in backgroundAwakeTabs() where tab.lastActive < cutoff && !mayNotify(tab) {
             sleepUnlessPlaying(tab)
@@ -40,8 +53,11 @@ final class Hibernator {
         SiteNotifications.origin(of: tab.url).map { browser.settings.notificationSites[$0] == true } ?? false
     }
 
-    func sleepAllBackground(reason: String) {
-        let tabs = backgroundAwakeTabs()
+    /// Tabs on screen within this many seconds are spared by a memory pressure warning.
+    static let recentlyUsed: TimeInterval = 5 * 60
+
+    func sleepAllBackground(reason: String, sparingSince: Date? = nil) {
+        let tabs = backgroundAwakeTabs().filter { tab in sparingSince.map { tab.lastActive < $0 } ?? true }
         guard !tabs.isEmpty else { return }
         print("[hibernator] \(reason): putting \(tabs.count) background tab(s) to sleep")
         FullscreenDiagnostics.shared.note("[sail] hibernator (\(reason)): \(tabs.count) background tab(s) to sleep")
