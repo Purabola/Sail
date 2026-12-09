@@ -93,25 +93,14 @@ extension Browser {
             }
 
             // The page side, in one throwaway tab (nothing loads from the network).
-            // Launched with `open -g`, Sail keeps no window and a page with no size (or behind
-            // another app) counts as hidden, and WebKit then skips the page script's scans. Ask
-            // for the window the way a link from another app does (shown, never activated), give
-            // the page a size, keep the window behind everything, and stop WebKit hiding a page
-            // that another app covers.
-            BrowserWindow.show(activate: false)
             let tab = open(URL(string: "about:blank")!)
             try? await Task.sleep(for: .milliseconds(400))
             tab.wake()
+            makeTestPagesVisible(tab)
             guard let webView = tab.webView else {
                 check(false, "page: the test tab has a page")
                 finish()
                 return
-            }
-            if webView.bounds.width < 100 || webView.bounds.height < 100 {
-                webView.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
-            }
-            if webView.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) {
-                WebKitInternals.set(webView, "_setWindowOcclusionDetectionEnabled:", false)
             }
             let spy = CardTestFrameSpy()
             let handler = CardTestFrameSpy.handlerName
@@ -203,13 +192,6 @@ extension Browser {
             }
             @MainActor func pay() async {
                 _ = await run("document.getElementById('paybutton').click(); return 1")
-            }
-
-            // The window lays out once it's on screen, and the page has no size before that.
-            let laidOut = Date.now.addingTimeInterval(5)
-            while Date.now < laidOut {
-                if await number("window.innerWidth > 0 && !document.hidden") == 1 { break }
-                try? await Task.sleep(for: .milliseconds(100))
             }
 
             // e + f. The page notices the card form, and a fill after the card authentication.

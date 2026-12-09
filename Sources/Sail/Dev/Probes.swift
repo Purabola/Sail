@@ -881,6 +881,7 @@ extension Browser {
             passwordsChanged()
 
             let tab = open(URL(string: "https://example.com/")!)
+            makeTestPagesVisible(tab)
             try? await Task.sleep(for: .seconds(2))
             let page = """
             <form id="f" onsubmit="event.preventDefault()">
@@ -896,6 +897,7 @@ extension Browser {
                   "saved login filled in automatically when the form appears")
             // A form on another subdomain of a saved site, redrawn by the page right after it appears.
             let spa = open(URL(string: "https://example.org/")!)
+            makeTestPagesVisible(spa)
             try? await Task.sleep(for: .seconds(2))
             spa.webView?.loadHTMLString("""
                 <div id="root"></div>
