@@ -42,11 +42,13 @@ struct BrowserView: View {
                 .animation(Theme.Motion.enter, value: browser.isGoingToPage)
                 .overlay { SplitDropZones() }
                 .overlay(alignment: .top) { SavePasswordBar() }
+                .overlay(alignment: .top) { SaveCardBar() }
                 .overlay(alignment: .bottomLeading) { LinkPreview() }
                 .overlay(alignment: .top) { SplitPickBanner() }
                 .overlay(alignment: .top) { CodePill() }
                 .animation(Theme.Motion.enter, value: browser.codeOffer)
                 .animation(Theme.Motion.enter, value: browser.pendingSave)
+                .animation(Theme.Motion.enter, value: browser.pendingCardSave?.id)
                 .padding(EdgeInsets(top: Theme.Spacing.m, leading: browser.sidebarVisible ? 0 : Theme.Spacing.m,
                                     bottom: Theme.Spacing.m, trailing: Theme.Spacing.m))
         }

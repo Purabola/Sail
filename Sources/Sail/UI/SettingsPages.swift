@@ -350,6 +350,8 @@ struct PasswordsSettings: View {
                     Button("Import Passwords…") { browser.importPasswordsFromFile() }
                 }
                 Toggle("Fill in saved passwords automatically", isOn: browser.setting(\.autofillPasswords))
+                Toggle("Offer to save and fill payment cards", isOn: browser.setting(\.saveAndFillCards))
+                    .help("Click a card number field to pick a saved card. Touch ID is asked every time.")
                 Toggle("Offer verification codes from Messages and Mail", isOn: browser.setting(\.verificationCodes))
                     .help("Needs Full Disk Access for Sail. Only messages from the last 3 minutes are read; nothing is stored.")
             } footer: {
@@ -367,6 +369,22 @@ struct PasswordsSettings: View {
                             Spacer()
                             Button("Ask Again") {
                                 browser.settings.neverSavePasswordSites.remove(site)
+                                browser.markDirty()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+
+            if !browser.settings.neverSaveCardSites.isEmpty {
+                Section("Never Save Cards") {
+                    ForEach(browser.settings.neverSaveCardSites.sorted(), id: \.self) { site in
+                        HStack {
+                            Text(site)
+                            Spacer()
+                            Button("Ask Again") {
+                                browser.settings.neverSaveCardSites.remove(site)
                                 browser.markDirty()
                             }
                             .controlSize(.small)
