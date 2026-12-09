@@ -410,6 +410,14 @@ extension Browser {
             }
             runPasswordTest(csvPath: csv)
         }
+        if env["SAIL_CARD_TEST"] != nil {
+            // Saved cards end to end, in a throwaway keychain and state folder only.
+            guard env["SAIL_TEST_KEYCHAIN"] != nil else {
+                print("[cardtest] refusing to run without SAIL_TEST_KEYCHAIN")
+                exit(1)
+            }
+            runCardTest()
+        }
         if env["SAIL_CRASH_TEST"] != nil {
             Task { @MainActor in
                 let tab = open(URL(string: "https://example.com")!)
