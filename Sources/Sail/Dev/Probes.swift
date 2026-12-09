@@ -410,6 +410,14 @@ extension Browser {
             }
             runPasswordTest(csvPath: csv)
         }
+        if env["SAIL_CARD_TEST"] != nil {
+            // Saved cards end to end, in a throwaway keychain and state folder only.
+            guard env["SAIL_TEST_KEYCHAIN"] != nil else {
+                print("[cardtest] refusing to run without SAIL_TEST_KEYCHAIN")
+                exit(1)
+            }
+            runCardTest()
+        }
         if env["SAIL_CRASH_TEST"] != nil {
             Task { @MainActor in
                 let tab = open(URL(string: "https://example.com")!)
@@ -873,6 +881,7 @@ extension Browser {
             passwordsChanged()
 
             let tab = open(URL(string: "https://example.com/")!)
+            makeTestPagesVisible(tab)
             try? await Task.sleep(for: .seconds(2))
             let page = """
             <form id="f" onsubmit="event.preventDefault()">
@@ -888,6 +897,7 @@ extension Browser {
                   "saved login filled in automatically when the form appears")
             // A form on another subdomain of a saved site, redrawn by the page right after it appears.
             let spa = open(URL(string: "https://example.org/")!)
+            makeTestPagesVisible(spa)
             try? await Task.sleep(for: .seconds(2))
             spa.webView?.loadHTMLString("""
                 <div id="root"></div>
