@@ -87,6 +87,12 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var autofilledSites: Set<String> = []
     /// The frame whose verification-code field was last focused.
     @ObservationIgnored var codeFrame: WKFrameInfo?
+    /// A card a payment form in this page was filled in with, kept in memory only until the form
+    /// is submitted or the page changes and Sail offers to save it (Cards.swift).
+    @ObservationIgnored var enteredCard: (site: String, card: CardStore.Card, at: Date)?
+    /// Frames in this page that hold some of a card form (Stripe puts the number, expiry and CVC
+    /// in frames of their own), so one pick can fill them all. Cleared with the page.
+    @ObservationIgnored var cardFrames: [WKFrameInfo] = []
     /// When this tab was last on screen (this session), for "back to the tab you were on".
     @ObservationIgnored var lastShown: Date?
     /// When Sail itself last took this tab's video out of picture in picture (vs. you pressing the
@@ -392,8 +398,12 @@ final class Tab: NSObject, Identifiable {
             webView.observe(\.url) { [weak self] wv, _ in
                 MainActor.assumeIsolated {
                     guard let self, let url = wv.url else { return }
+                    // Another page (or another path) here: a card typed into the old one gets its
+                    // save offer now (a Stripe frame's Pay button lives in the page around it).
+                    let moved = self.url.map { Self.normalized($0) != Self.normalized(url) } ?? true
                     self.url = url
                     self.changed(.URL)
+                    if moved { self.browser?.tabURLChanged(self) }
                 }
             },
             webView.observe(\.isLoading) { [weak self] wv, _ in
