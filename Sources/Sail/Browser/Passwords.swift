@@ -131,6 +131,191 @@ enum Passwords {
         }
       };
 
+      // Payment cards (see Cards.swift). A card number field is recognised by what the page says
+      // it is; the fields around it are read from its own form (or the page, when it has none).
+      // Listeners go only on those fields and that form (PLAN.md 38), and only a click on the
+      // number field asks Sail for the card menu. A frame holding just part of a card form
+      // (Stripe's expiry or CVC frame) reports its own fields.
+      const cardNumberWords = /card.?num|cc.?num|cardnumber|ccnum|credit.?card|card.?no/i;
+      const cardFieldHint = 'input[autocomplete*="cc-" i], select[autocomplete*="cc-" i], ' +
+        'input[name*="card" i], input[id*="card" i], input[placeholder*="card" i], ' +
+        'input[aria-label*="card" i], input[name*="cc-" i], input[id*="cc-" i], ' +
+        'input[name*="cvv" i], input[name*="cvc" i], input[name*="csc" i], ' +
+        'input[id*="cvv" i], input[id*="cvc" i], input[id*="csc" i], ' +
+        'input[placeholder*="cvv" i], input[placeholder*="cvc" i], input[placeholder*="csc" i], ' +
+        'input[name*="exp" i], input[id*="exp" i], input[placeholder*="exp" i]';
+      const cardHints = (el) => [el.name, el.id, el.placeholder, el.getAttribute('aria-label'),
+                                 el.getAttribute('autocomplete')].join(' ');
+      const autocompleteOf = (el) => (el.getAttribute('autocomplete') || '').toLowerCase();
+      const notCardNumberTypes = ['password', 'hidden', 'checkbox', 'radio', 'submit', 'button',
+                                  'image', 'file', 'reset'];
+      const isCardNumberField = (el) => {
+        if (!(el instanceof HTMLInputElement) || !visible(el)) return false;
+        if (notCardNumberTypes.includes((el.getAttribute('type') || '').toLowerCase())) return false;
+        if (autocompleteOf(el).includes('cc-number')) return true;
+        const label = cardHints(el);
+        // A CVV or expiry field can say "credit card" too, and it isn't a number.
+        if (/cvv|cvc|csc|security.?code/.test(label) || /exp|mm.?yy/i.test(label)) return false;
+        return cardNumberWords.test(label);
+      };
+      // Any field of a card form (a frame with no number field still has some). "exp" alone
+      // matches only as a whole word, so a field called "expand" isn't one.
+      const isCardField = (el) => {
+        if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement) || !visible(el)) return false;
+        if (el.tagName === 'INPUT' && notCardNumberTypes.includes((el.getAttribute('type') || '').toLowerCase())) return false;
+        return /cc-|card|expir|expires|(^| )exp( |$)|exp.?date|exp.?month|exp.?year|cvv|cvc|csc|security.?code|mm.?yy/i.test(cardHints(el));
+      };
+      const cardDigits = (s) => (s || '').replace(/[^0-9]/g, '');
+      const pad2 = (n) => (n < 10 ? '0' : '') + n;
+
+      // The fields of a card form in `scope`: each name claimed once, most specific first.
+      const cardFields = (scope, number) => {
+        const others = [...scope.querySelectorAll('input, select')].filter(el => el !== number && visible(el));
+        const used = new Set();
+        const take = (autocomplete, pattern) => {
+          const found = others.find(el => {
+            if (used.has(el)) return false;
+            if (autocomplete && autocompleteOf(el).includes(autocomplete)) return true;
+            return pattern.test(cardHints(el));
+          });
+          if (found) used.add(found);
+          return found || null;
+        };
+        return {
+          number: number || null,
+          holder: take('cc-name', /name.?on.?card|card.?holder|cardholder|cc.?name/i),
+          month: take('cc-exp-month', /exp.?month|cc.?month|expires?.?month/i),
+          year: take('cc-exp-year', /exp.?year|cc.?year|expires?.?year/i),
+          cvv: take('cc-csc', /cvv|cvc|csc|security.?code|card.?code/i),
+          combined: take('cc-exp', /exp|mm.?yy|valid.?thru|valid.?until/i)
+        };
+      };
+      const cardGroupOf = (number) => cardFields(number.form || document, number);
+      const cardGroupWithoutNumber = () => cardFields(document, null);
+
+      // A select or a text field is empty when nothing has been chosen or typed in it yet.
+      const cardEmpty = (el) => {
+        if (!el) return false;
+        if (el.tagName === 'SELECT') return !el.value || el.selectedIndex <= 0;
+        return !el.value;
+      };
+      const setChoice = (el, primary, alternatives) => {
+        if (el.tagName !== 'SELECT') {
+          setValue(el, primary);
+          return true;
+        }
+        const wanted = [primary, ...(alternatives || [])].map(v => String(v).trim().toLowerCase());
+        const options = [...el.options];
+        const match = options.find(o => wanted.includes((o.value || '').trim().toLowerCase()))
+          || options.find(o => wanted.includes((o.text || '').trim().toLowerCase()));
+        if (!match) return false;
+        el.value = match.value;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      };
+      // "04/29", "04 / 29", or "04 / 2029" when the field wants the long year.
+      const cardExpiryText = (el, month, year) => {
+        const hint = (el.placeholder || '') + ' ' + (el.getAttribute('aria-label') || '');
+        const long = /yyyy/i.test(hint) || el.maxLength >= 7;
+        const separator = (el.placeholder || '').indexOf(' / ') >= 0 ? ' / ' : '/';
+        return pad2(month) + separator + (long ? String(year) : pad2(year % 100));
+      };
+
+      // The number field a fill belongs to: the one last clicked, else the focused one.
+      let lastCardNumber = null;
+      const cardNumberForFill = () => {
+        if (lastCardNumber && lastCardNumber.isConnected && visible(lastCardNumber)) return lastCardNumber;
+        const active = document.activeElement;
+        if (active && isCardNumberField(active)) return active;
+        return [...document.querySelectorAll(cardFieldHint)].find(isCardNumberField) || null;
+      };
+      const monthNames = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
+                          'august', 'september', 'october', 'november', 'december'];
+      // Fills only what's still empty in a group of card fields; returns how many took it.
+      const fillCardGroup = (group, c) => {
+        const month = +c.expMonth;
+        const year = +c.expYear;
+        let count = 0;
+        const digits = cardDigits(c.number);
+        if (group.number && digits && cardEmpty(group.number)) { setValue(group.number, digits); count += 1; }
+        if (group.holder && c.holder && cardEmpty(group.holder)) { setValue(group.holder, c.holder); count += 1; }
+        if (group.month && cardEmpty(group.month) && month >= 1 && month <= 12) {
+          const name = monthNames[month - 1];
+          const typed = group.month.maxLength === 1 ? String(month) : pad2(month);
+          if (setChoice(group.month, typed, [month, pad2(month), name, name.slice(0, 3)])) count += 1;
+        }
+        if (group.year && cardEmpty(group.year) && year > 0) {
+          const typed = group.year.maxLength && group.year.maxLength <= 2 ? pad2(year % 100) : String(year);
+          if (setChoice(group.year, typed, [String(year), pad2(year % 100)])) count += 1;
+        }
+        if (group.combined && cardEmpty(group.combined) && month >= 1 && year > 0) {
+          setValue(group.combined, cardExpiryText(group.combined, month, year));
+          count += 1;
+        }
+        if (group.cvv && c.cvv && cardEmpty(group.cvv)) { setValue(group.cvv, c.cvv); count += 1; }
+        return count;
+      };
+      // The clicked number field's group; a frame with no number field fills what it has (the
+      // expiry or the CVC of a split card form).
+      window.__sailFillCard = (c) => {
+        const number = cardNumberForFill();
+        return fillCardGroup(number ? cardGroupOf(number) : cardGroupWithoutNumber(), c);
+      };
+
+      // What a card form holds, as the raw strings Sail parses. Anything worth knowing is sent,
+      // the number or not (a split card form reports its fields from its own frame).
+      const reportCard = (number) => {
+        const group = number ? cardGroupOf(number) : cardGroupWithoutNumber();
+        // A month field left on its placeholder isn't a month, so a combined "MM/YY" field is
+        // used instead; it arrives as the month and Sail splits it.
+        const month = group.month && group.month.value ? group.month : (group.combined || group.month);
+        const holder = group.holder ? group.holder.value : '';
+        const expMonth = month ? month.value : '';
+        const expYear = group.year ? group.year.value : '';
+        const cvv = group.cvv ? group.cvv.value : '';
+        const digits = cardDigits(number ? number.value : '');
+        if (digits.length && digits.length < 12) return false;  // still being typed
+        if (!digits.length && !holder && !expMonth && !expYear && !cvv) return false;
+        post({ type: 'cardEntered', number: number ? number.value : '', holder: holder,
+               expMonth: expMonth, expYear: expYear, cvv: cvv });
+        return true;
+      };
+      const submitCard = (number) => { if (reportCard(number)) post({ type: 'cardSubmit' }); };
+      // Wires a card form once: a number field (with the menu on click) or, in a frame that has
+      // no number field, the fields it does have.
+      let cardFramesPosted = false;
+      const watchCardGroup = (number) => {
+        if (number && !number.dataset.sailCardNumber) {
+          number.dataset.sailCardNumber = '1';
+          // A click into the number field asks Sail for the menu of saved cards.
+          number.addEventListener('mousedown', () => { lastCardNumber = number; post({ type: 'cardPick' }); });
+        }
+        const group = number ? cardGroupOf(number) : cardGroupWithoutNumber();
+        let wired = 0;
+        for (const field of [number, group.holder, group.combined, group.month, group.year, group.cvv]) {
+          if (!field || field.dataset.sailCardField) continue;
+          field.dataset.sailCardField = '1';
+          wired += 1;
+          field.addEventListener('change', () => reportCard(number));
+          field.addEventListener('blur', () => reportCard(number));
+          field.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCard(number); });
+        }
+        // A frame with card fields tells Sail so once: a pick in one frame of a split card form
+        // fills the others too.
+        if (wired && !cardFramesPosted) { cardFramesPosted = true; post({ type: 'cardFields' }); }
+        const anchor = number || group.month || group.cvv || group.combined || group.holder;
+        const form = anchor ? anchor.form : null;
+        if (form && !form.dataset.sailCardForm) {
+          // The Pay button, or Enter left to the form itself.
+          form.dataset.sailCardForm = '1';
+          form.addEventListener('submit', () => submitCard(number), true);
+          form.addEventListener('click', (e) => {
+            const button = e.target.closest && e.target.closest('button, input[type=submit], [role=button]');
+            if (button) submitCard(number);
+          }, true);
+        }
+      };
+
       const scan = () => {
         const passwords = document.querySelectorAll('input[type=password]');
         const named = document.querySelector('input[autocomplete~="username"]');
@@ -149,6 +334,17 @@ enum Passwords {
           field.addEventListener('focus', () => { lastCodeField = field; post({ type: 'code' }); });
           if (document.activeElement === field) { lastCodeField = field; post({ type: 'code' }); }
         }
+        let cardNumbers = 0, looseField = null;
+        for (const field of document.querySelectorAll(cardFieldHint)) {
+          if (isCardNumberField(field)) {
+            cardNumbers += 1;
+            watchCardGroup(field);
+          } else if (!looseField && isCardField(field)) {
+            looseField = field;
+          }
+        }
+        // A frame with only part of a card form (Stripe's expiry or CVC frame): its own group.
+        if (!cardNumbers && looseField) watchCardGroup(null);
       };
       // Often for the first 30 s (pages draw their forms late), only while the
       // page is shown. After that, scan when an input gets focus (at most every
@@ -191,6 +387,24 @@ enum Passwords {
             guard PasswordStore.allowsPasswords(scheme: origin.protocol, host: origin.host) else { return }
             let port = origin.port == 0 ? "" : ":\(origin.port)"
             guard let site = PasswordStore.site(for: URL(string: "\(origin.protocol)://\(origin.host)\(port)")) else { return }
+            // Payment cards (Cards.swift): same site rules, and only while cards are turned on.
+            if type.hasPrefix("card") {
+                MainActor.assumeIsolated {
+                    guard let tab, let browser = tab.browser, browser.settings.saveAndFillCards else { return }
+                    // A card frame inside another site's page (Stripe in a shop): the shop's own
+                    // site answers the save prompt and the never-save list; the card itself still
+                    // goes only into this frame.
+                    let topSite = PasswordStore.site(for: tab.url) ?? site
+                    switch type {
+                    case "cardPick": browser.showCardMenu(frame: frame, tab: tab)
+                    case "cardFields": browser.cardFrameReported(frame: frame, tab: tab)
+                    case "cardEntered": browser.cardEntered(body, tab: tab, site: topSite)
+                    case "cardSubmit": browser.cardSubmitted(tab: tab, site: topSite)
+                    default: break
+                    }
+                }
+                return
+            }
             let username = body["username"] as? String ?? ""
             let password = body["password"] as? String ?? ""
             MainActor.assumeIsolated {
@@ -243,6 +457,7 @@ extension Tab {
         loginFrames = [:]
         loginSites = []
         autofilledSites = []
+        cardFrames = []
     }
 
     /// Fills automatically (only empty fields), in a frame belonging to the login's site.
