@@ -40,6 +40,10 @@ struct Settings: Codable {
     var autofillPasswords = true
     /// Sites where you chose "Never" when asked to save a password.
     var neverSavePasswordSites: Set<String> = []
+    /// Fill in and offer to save payment cards (each fill still asks for Touch ID).
+    var saveAndFillCards = true
+    /// Sites where you chose "Never for This Site" when asked to save a card.
+    var neverSaveCardSites: Set<String> = []
     /// Sidebar width in points (drag its right edge to change it).
     var sidebarWidth: Double = 250
     /// Site-search keywords you added or changed, and built-in ones you deleted. Only the
@@ -133,6 +137,8 @@ struct Settings: Codable {
         gmailClientID = (try? c.decodeIfPresent(String.self, forKey: .gmailClientID)) ?? ""
         gmailAccount = (try? c.decodeIfPresent(String.self, forKey: .gmailAccount)) ?? ""
         neverSavePasswordSites = (try? c.decodeIfPresent(Set<String>.self, forKey: .neverSavePasswordSites)) ?? []
+        saveAndFillCards = (try? c.decodeIfPresent(Bool.self, forKey: .saveAndFillCards)) ?? defaults.saveAndFillCards
+        neverSaveCardSites = (try? c.decodeIfPresent(Set<String>.self, forKey: .neverSaveCardSites)) ?? defaults.neverSaveCardSites
         sidebarWidth = (try? c.decodeIfPresent(Double.self, forKey: .sidebarWidth)) ?? defaults.sidebarWidth
         customKeywords = (try? c.decodeIfPresent([String: Lenient<KeywordSite>].self, forKey: .customKeywords))?
             .compactMapValues(\.value) ?? defaults.customKeywords

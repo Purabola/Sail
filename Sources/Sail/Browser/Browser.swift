@@ -136,6 +136,13 @@ final class Browser {
     var passwordsRevision = 0
     @ObservationIgnored var loginsCache: [String: [PasswordStore.Login]] = [:]
     @ObservationIgnored var passwordsUnlockedAt: Date?
+    /// Saved payment cards, in their own vault sealed with the password vault's key (CardStore).
+    @ObservationIgnored let cards: CardStore
+    /// A card from a payment form waiting for "Save card?" in the bar above the page.
+    var pendingCardSave: Cards.PendingSave?
+    var cardsRevision = 0
+    /// Self-test only: answers the card authentication instead of Touch ID (throwaway stores only).
+    @ObservationIgnored var cardAuthOverride: (() -> Bool)?
     var passwordsQuery = ""
     /// A short confirmation shown at the bottom of the window ("Link copied").
     var toast: String?
@@ -253,6 +260,7 @@ final class Browser {
     init() {
         let env = ProcessInfo.processInfo.environment
         let isBenchmark = env["SAIL_BENCH_URLS"] != nil
+        cards = CardStore(passwords: passwords)
         let saved = isBenchmark ? nil : store.load()
         var state = saved ?? Self.defaultState()
         // A state file that couldn't be read is an existing user's: no first-run setup (PLAN.md §68).
