@@ -89,17 +89,36 @@ struct SavePasswordBar: View {
 }
 
 /// The Passwords window: search, copy, delete, import. Revealing or copying a password asks for
-/// Touch ID or your Mac password first.
+/// Touch ID or your Mac password first. The same window shows the saved payment cards.
 struct PasswordsView: View {
     @Environment(Browser.self) private var browser
+
+    private var model: CardsWindowModel { .shared }
 
     var body: some View {
         let _ = browser.passwordsRevision
         let query = browser.passwordsQuery.trimmingCharacters(in: .whitespaces).lowercased()
-        let logins = browser.passwords.allLogins().filter {
-            query.isEmpty || $0.site.contains(query) || $0.username.lowercased().contains(query)
-        }
         VStack(spacing: 0) {
+            HStack(spacing: Theme.Spacing.m) {
+                Picker("Show", selection: segment) {
+                    Text("Passwords").tag(false)
+                    Text("Cards").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 200)
+                .accessibilityLabel("Passwords or cards")
+                Spacer()
+                if model.showsCards {
+                    Button("Add Card…") { model.openEditor(nil) }
+                        .buttonStyle(.key)
+                } else {
+                    Button("Import…") { browser.importPasswordsFromFile() }
+                        .buttonStyle(.key)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.top, Theme.Spacing.l)
             HStack(spacing: Theme.Spacing.m) {
                 // The search field, set into the desk.
                 HStack(spacing: Theme.Spacing.s) {
@@ -107,7 +126,8 @@ struct PasswordsView: View {
                         .font(Theme.Icons.font)
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityHidden(true)
-                    TextField("Search passwords", text: Bindable(browser).passwordsQuery)
+                    TextField(model.showsCards ? "Search cards" : "Search passwords",
+                              text: Bindable(browser).passwordsQuery)
                         .textFieldStyle(.plain)
                         .font(Theme.Fonts.body)
                         .foregroundStyle(Theme.text)
@@ -115,64 +135,86 @@ struct PasswordsView: View {
                 .padding(.horizontal, Theme.Spacing.m)
                 .frame(height: Theme.Icons.button)
                 .wellSurface()
-                Button("Import…") { browser.importPasswordsFromFile() }
-                    .buttonStyle(.key)
             }
             .padding(Theme.Spacing.l)
             Rectangle().fill(Theme.hairline).frame(height: 1)
-            let legacy = browser.passwords.legacyCount()
-            if legacy > 0 {
-                HStack(spacing: Theme.Spacing.l) {
-                    Image(systemName: "key.horizontal")
-                        .font(Theme.Icons.font)
-                        .foregroundStyle(Theme.warning)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text("\(legacy) password\(legacy == 1 ? "" : "s") still in the old format")
-                            .font(Theme.Fonts.rowEmphasis)
-                            .foregroundStyle(Theme.text)
-                            .monospacedDigit()
-                        Text("Move them into Sail's vault and macOS stops asking for each site. It may ask once per password while moving — choose Allow.")
-                            .font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
-                    }
-                    Spacer()
-                    Button("Move") {
-                        let result = browser.passwords.moveLegacyIntoVault()
-                        browser.passwordsChanged()
-                        browser.showToast(result.left == 0 ? "Moved \(result.moved) passwords" : "Moved \(result.moved), \(result.left) left")
-                    }
-                    .buttonStyle(.key)
-                }
-                .padding(Theme.Spacing.l)
-                .background(Theme.warning.opacity(0.1))
-                Rectangle().fill(Theme.hairline).frame(height: 1)
-            }
-            if logins.isEmpty {
-                VStack(spacing: Theme.Spacing.s) {
-                    Text(query.isEmpty ? "No saved passwords" : "No matches")
-                        .font(Theme.Fonts.heading)
-                        .foregroundStyle(Theme.text)
-                    Text("Import the passwords you exported from Arc, or sign in to a site and choose Save.")
-                        .font(Theme.Fonts.body).foregroundStyle(Theme.textSecondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if model.showsCards {
+                CardsSection(query: query)
             } else {
-                // The logins as a List on the tray colour, a hairline between rows (as History does).
-                List(logins) { login in
-                    row(login)
-                        .listRowBackground(Theme.tray)
-                        .listRowSeparatorTint(Theme.hairline)
-                }
-                .listStyle(.inset)
-                .scrollContentBackground(.hidden)
+                passwords(query)
             }
             Rectangle().fill(Theme.hairline).frame(height: 1)
-            Text("Saved in your Mac's Keychain. Copying a password asks for Touch ID or your Mac password.")
+            Text(model.showsCards
+                 ? "Saved encrypted on this Mac. Touch ID is asked before every fill."
+                 : "Saved in your Mac's Keychain. Copying a password asks for Touch ID or your Mac password.")
                 .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                 .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 560, minHeight: 380)
         .background(Theme.desk)
+    }
+
+    /// The Passwords half: the legacy banner, then the logins.
+    @ViewBuilder private func passwords(_ query: String) -> some View {
+        let logins = browser.passwords.allLogins().filter {
+            query.isEmpty || $0.site.contains(query) || $0.username.lowercased().contains(query)
+        }
+        let legacy = browser.passwords.legacyCount()
+        if legacy > 0 {
+            HStack(spacing: Theme.Spacing.l) {
+                Image(systemName: "key.horizontal")
+                    .font(Theme.Icons.font)
+                    .foregroundStyle(Theme.warning)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                    Text("\(legacy) password\(legacy == 1 ? "" : "s") still in the old format")
+                        .font(Theme.Fonts.rowEmphasis)
+                        .foregroundStyle(Theme.text)
+                        .monospacedDigit()
+                    Text("Move them into Sail's vault and macOS stops asking for each site. It may ask once per password while moving — choose Allow.")
+                        .font(Theme.Fonts.detail).foregroundStyle(Theme.textSecondary)
+                }
+                Spacer()
+                Button("Move") {
+                    let result = browser.passwords.moveLegacyIntoVault()
+                    browser.passwordsChanged()
+                    browser.showToast(result.left == 0 ? "Moved \(result.moved) passwords" : "Moved \(result.moved), \(result.left) left")
+                }
+                .buttonStyle(.key)
+            }
+            .padding(Theme.Spacing.l)
+            .background(Theme.warning.opacity(0.1))
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
+        if logins.isEmpty {
+            VStack(spacing: Theme.Spacing.s) {
+                Text(query.isEmpty ? "No saved passwords" : "No matches")
+                    .font(Theme.Fonts.heading)
+                    .foregroundStyle(Theme.text)
+                Text("Import the passwords you exported from Arc, or sign in to a site and choose Save.")
+                    .font(Theme.Fonts.body).foregroundStyle(Theme.textSecondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            // The logins as a List on the tray colour, a hairline between rows (as History does).
+            List(logins) { login in
+                row(login)
+                    .listRowBackground(Theme.tray)
+                    .listRowSeparatorTint(Theme.hairline)
+            }
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    /// Passwords or cards: one search field, cleared when the other list opens.
+    private var segment: Binding<Bool> {
+        Binding(get: { model.showsCards },
+                set: { showsCards in
+                    guard showsCards != model.showsCards else { return }
+                    model.showsCards = showsCards
+                    browser.passwordsQuery = ""
+                })
     }
 
     private func row(_ login: PasswordStore.Login) -> some View {
