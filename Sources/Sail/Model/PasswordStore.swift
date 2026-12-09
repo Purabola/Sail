@@ -69,6 +69,12 @@ final class PasswordStore {
 
     // MARK: The vault
 
+    /// The folder the vaults live in (`passwords.vault`, and `cards.vault` from `CardStore`).
+    var directory: URL { vaultURL.deletingLastPathComponent() }
+
+    /// False in a throwaway store without a test keychain: nothing here may touch the real one.
+    var hasVaultKeyAccess: Bool { !noKeychain }
+
     private func keychainQuery(_ base: [String: Any]) -> [String: Any] {
         var query = base
         if let keychain {
@@ -78,8 +84,9 @@ final class PasswordStore {
         return query
     }
 
-    /// The vault key from the Keychain, created on first use.
-    private func vaultKey() -> SymmetricKey? {
+    /// The vault key from the Keychain, created on first use. `CardStore` uses this same key, so
+    /// cards ask macOS for nothing of their own.
+    func vaultKey() -> SymmetricKey? {
         if let key { return key }
         guard !noKeychain else { return nil }
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
