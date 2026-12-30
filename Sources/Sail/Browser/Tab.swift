@@ -301,13 +301,7 @@ final class Tab: NSObject, Identifiable {
         hasCommittedPage = false
         if isMuted { WebKitInternals.set(webView, "_setPageMuted:", UInt(1)) }
         webView.appearance = browser?.siteAppearance
-        // Before a page paints (and when scrolling past its edges): the window's color, not white
-        // (a white flash before dark pages, in dark mode).
         webView.underPageBackgroundColor = .windowBackgroundColor
-        // A new web view paints white before the site's first frame: keep it invisible until
-        // WebKit reports its first paint (TabDelegate), so the window color shows meanwhile.
-        webView.alphaValue = 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak webView] in webView?.alphaValue = 1 }
         // Right-click → Inspect Element, and Safari's Develop menu. Costs nothing until opened.
         if ProcessInfo.processInfo.environment["SAIL_NO_INSPECT"] == nil {  // performance experiment switch
             webView.isInspectable = true
@@ -324,6 +318,7 @@ final class Tab: NSObject, Identifiable {
         }
         let holder = PageHolder(webView)
         webView.holder = holder
+        webView.pageReveal.created()
         pageHolder = holder
         self.webView = webView
         observe(webView)
@@ -340,6 +335,7 @@ final class Tab: NSObject, Identifiable {
         removeMediaWatcher(from: webView)
         removePasswordWatcher(from: webView)
         observers = []
+        (webView as? SailWebView)?.pageReveal.show()
         webView.stopLoading()
         // WebKit keeps a released page's process running for 10–20 s, so sound would carry on
         // after the tab is gone. Stop all media now, then close the page (as Safari does).
@@ -410,7 +406,10 @@ final class Tab: NSObject, Identifiable {
                 MainActor.assumeIsolated {
                     self?.isLoading = wv.isLoading
                     self?.changed(.loading)
-                    if !wv.isLoading { self?.browser?.favicons.update(from: wv) }
+                    if !wv.isLoading {
+                        (wv as? SailWebView)?.pageReveal.stoppedLoading()
+                        self?.browser?.favicons.update(from: wv)
+                    }
                 }
             },
             webView.observe(\.canGoBack) { [weak self] wv, _ in
@@ -495,6 +494,7 @@ extension LoadError {
 /// and "Download to Clipboard" (PLAN.md 64).
 /// Also remembers when you last clicked or typed in the page: only then may it start a download.
 final class SailWebView: WKWebView {
+    lazy var pageReveal = PageReveal(self)
     weak var tab: Tab?
     /// The tab's PageHolder (the tab keeps it).
     weak var holder: PageHolder?
@@ -503,10 +503,18 @@ final class SailWebView: WKWebView {
 
     func noteUserIntent() { lastUserInput = .now }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        pageReveal.guarding ? nil : super.hitTest(point)
+    }
+
     override func mouseDown(with event: NSEvent) { noteUserIntent(); super.mouseDown(with: event) }
     override func rightMouseDown(with event: NSEvent) { noteUserIntent(); super.rightMouseDown(with: event) }
     override func otherMouseDown(with event: NSEvent) { noteUserIntent(); super.otherMouseDown(with: event) }
-    override func keyDown(with event: NSEvent) { noteUserIntent(); super.keyDown(with: event) }
+    override func keyDown(with event: NSEvent) {
+        guard !pageReveal.guarding || event.keyCode == 53 else { return }
+        noteUserIntent()
+        super.keyDown(with: event)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

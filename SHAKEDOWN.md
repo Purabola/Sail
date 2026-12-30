@@ -228,5 +228,11 @@ Run these in Terminal with Sail open and another app (Terminal) in front.
 - [ ] A page that keeps loading (a slow or stuck site): the sidebar spinner turns into a still hourglass after 10 s. A normal load still shows the spinner. When the page finishes, its icon comes back.
 - [ ] YouTube: a video page opened from the home page still skips/mutes ads as before (signed out).
 
+## Dark website loads
+
+- [ ] With View → Prevent White Flashes on, compare Instagram and Reddit in new tabs, follow a link, reload, and use Back and Forward. Compare the same pages with it off.
+- [ ] Check that a light page becomes visible promptly, with no stuck blank tab. In a new tab, stop a slow load after 2 seconds, then navigate again. Try a failed request and two quick navigations.
+- [ ] Try waking a tab and switching panes in a split. Check typing and clicking after each load. Repeat with Reduce Motion on and with Websites set to Light. Check a PDF, a background tab and swipe Back. History navigation keeps WebKit’s own transition. A page that has to reload from the network can still flash.
+
 ## Not built yet (known)
 - See AUDIT.md "Remaining".

@@ -21,6 +21,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     var didFinish: ((WKWebView) -> Void)?
     /// The main frame's last response type ("application/pdf"…).
     var mainFrameMIME: String?
+    private var navigatingHistory = false
     /// The file name the main frame's server gave (Content-Disposition), for naming the tab.
     var mainFrameFilename: String?
     /// A download began; true when it goes to the clipboard (PLAN.md 64).
@@ -179,6 +180,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             printRequestedAt = .now
         }
         if navigationAction.targetFrame?.isMainFrame == true {
+            navigatingHistory = navigationAction.navigationType == .backForward
             printRequestedAt = nil  // a print that never came back doesn't carry over to the next page
             navigationLog.log("load \(navigationAction.request.httpMethod ?? "GET", privacy: .public) \(logged(navigationAction.request.url), privacy: .public)")
             willNavigateMainFrame?(navigationAction.request.url, webView)
@@ -511,6 +513,8 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
             }
         }
         dialogsSuppressed = false
+        (webView as? SailWebView)?.pageReveal.committed(navigation, mime: mainFrameMIME, history: navigatingHistory)
+        navigatingHistory = false
         didCommit?(webView)
     }
 
@@ -519,7 +523,7 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        Self.reveal(webView)
+        navigatingHistory = false
         let nsError = error as NSError
         // A typed domain whose https doesn't work (no https server, or a bad certificate): try http.
         let httpsFailures: Set<Int> = [NSURLErrorCannotConnectToHost, NSURLErrorSecureConnectionFailed,
@@ -538,6 +542,13 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
                 return
             }
         }
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            // A replacement load can cancel the initial request. Let it start
+            // before deciding that the user pressed Stop.
+            (webView as? SailWebView)?.pageReveal.stoppedLoading()
+        } else {
+            (webView as? SailWebView)?.pageReveal.failed(navigation)
+        }
         let refused = refusedResponseError
         refusedResponseError = nil
         MainActor.assumeIsolated {
@@ -548,25 +559,20 @@ final class TabDelegate: NSObject, WKUIDelegate, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigatingHistory = false
+        (webView as? SailWebView)?.pageReveal.failed(navigation)
         navigationLog.error("page failed \(logged(webView.url), privacy: .public): \(error.localizedDescription, privacy: .public) (\((error as NSError).domain, privacy: .public) \((error as NSError).code))")
     }
 
-    /// WebKit's first-paint signal: show a new web view now (it starts invisible, see Tab.makeWebView).
+    // This can fire before commit. Only a committed document can start the dark-mode check.
     @objc(_webView:renderingProgressDidChange:)
     func webView(_ webView: WKWebView, renderingProgressDidChange progress: UInt) {
-        Self.reveal(webView)
-    }
-
-    private static func reveal(_ webView: WKWebView) {
-        guard webView.alphaValue < 1 else { return }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.08
-            webView.animator().alphaValue = 1
-        }
+        guard progress & PageReveal.paintEvents != 0 else { return }
+        (webView as? SailWebView)?.pageReveal.progress()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        Self.reveal(webView)
+        (webView as? SailWebView)?.pageReveal.progress(finished: navigation)
         didFinish?(webView)
     }
 

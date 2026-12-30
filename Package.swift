@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .executableTarget(name: "Sail", path: "Sources/Sail"),
         // Reopens Sail if it quits during a focus (PLAN.md section 70). Foundation only.
-        .executableTarget(name: "SailWatch", path: "Sources/SailWatch")
+        .executableTarget(name: "SailWatch", path: "Sources/SailWatch"),
+        .testTarget(name: "SailTests", dependencies: ["Sail"], path: "Tests/SailTests")
     ]
 )

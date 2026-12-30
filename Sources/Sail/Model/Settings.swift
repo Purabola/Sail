@@ -24,6 +24,8 @@ struct Settings: Codable {
     /// Light or dark for Sail itself, and separately for web pages (sites with a dark theme use it).
     var appearance = Appearance.system
     var siteAppearance = SiteAppearance.matchSail
+    /// In dark website mode, wait briefly for a bright loading screen to clear.
+    var preventWhiteFlashes = true
     /// How strongly the current Space's colour tints the browser window (PLAN.md §66).
     var spaceTint = SpaceTint.medium
     /// Your own colours for Sail's palette (Settings › General › Colours); empty = Sail's own.
@@ -130,6 +132,8 @@ struct Settings: Codable {
             ?? defaults.preventCrossSiteTracking
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? defaults.appearance
         siteAppearance = (try? c.decodeIfPresent(SiteAppearance.self, forKey: .siteAppearance)) ?? defaults.siteAppearance
+        preventWhiteFlashes = (try? c.decodeIfPresent(Bool.self, forKey: .preventWhiteFlashes))
+            ?? defaults.preventWhiteFlashes
         spaceTint = (try? c.decodeIfPresent(SpaceTint.self, forKey: .spaceTint)) ?? defaults.spaceTint
         palette = (try? c.decodeIfPresent(CustomPalette.self, forKey: .palette)) ?? defaults.palette
         verificationCodes = (try? c.decodeIfPresent(Bool.self, forKey: .verificationCodes)) ?? defaults.verificationCodes

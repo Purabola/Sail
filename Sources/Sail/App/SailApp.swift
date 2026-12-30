@@ -153,6 +153,7 @@ struct SailApp: App {
                 MenuButton(.actualSize, browser) { browser.zoom(step: 0) }
                 Divider()
                 MenuButton(.toggleDarkMode, browser) { browser.toggleDarkMode() }
+                Toggle("Prevent White Flashes", isOn: browser.setting(\.preventWhiteFlashes))
                 MenuButton(.webInspector, browser) { browser.showWebInspector() }
                 Divider()
             }
