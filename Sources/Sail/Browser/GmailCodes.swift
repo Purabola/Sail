@@ -50,7 +50,7 @@ final class GmailCodes {
 
         static let keychain: Store = {
             let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                       kSecAttrService as String: "com.example.sail.gmail",
+                                       kSecAttrService as String: "io.github.purabola.sail.gmail",
                                        kSecAttrAccount as String: "oauth"]
             return Store(load: {
                 var query = base

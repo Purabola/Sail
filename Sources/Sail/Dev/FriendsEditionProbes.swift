@@ -1,6 +1,8 @@
 import AppKit
 
 // The friends build (PLAN.md §67): SAIL_FRIENDS_EDITION_TEST=1 forces the friends edition (Edition.current),
+// checks that Gmail codes, Claude in Focus (without a CLI) and sail:// commands are off,
+// checks Report a Problem's scrubbing, then quits. Needs SAIL_STATE_DIR.
 // Claude is only ever a stub in the state folder; no network, no Keychain.
 extension Browser {
     func runFriendsEditionSelfTest(_ check: (Bool, String) -> Void) async {
@@ -8,14 +10,16 @@ extension Browser {
             check(false, "friends edition: needs SAIL_STATE_DIR (a throwaway state folder)")
             return
         }
+        check(Edition.current == .friends && Edition.isFriends && !Edition.hasGmailCodes && !Edition.hasControlURLs,
+              "friends edition: forced on, Gmail codes and sail:// commands off")
 
-        // 2. Gmail codes: never a source, even with an account left in the settings.
+        // 1. Gmail codes: never a source, even with an account left in the settings.
         let account = settings.gmailAccount
         settings.gmailAccount = "someone@example.com"
         check(!gmailConnected, "friends edition: Gmail is never used for codes, even with an account saved")
         settings.gmailAccount = account
 
-        // 3. Claude in Focus: shown only with a CLI found (a stub here).
+        // 2. Claude in Focus: shown only with a CLI found (a stub here).
         let oldPath = ProcessInfo.processInfo.environment["SAIL_CLAUDE_PATH"]
         setenv("SAIL_CLAUDE_PATH", (state as NSString).appendingPathComponent("no-such-claude"), 1)
         ClaudeCLI.resetCache()
@@ -30,13 +34,13 @@ extension Browser {
         ClaudeCLI.resetCache()
         check(hiddenWithout && shownWith, "friends edition: Focus's Claude row is hidden without a Claude CLI, shown with one")
 
-        // 4. sail:// does nothing.
+        // 3. sail:// does nothing.
         let before = allTabs.count
         handleControlURL(URL(string: "sail://new-tab")!)
         handleControlURL(URL(string: "sail://open?url=https%3A%2F%2Fexample.com&background=1")!)
         check(allTabs.count == before, "friends edition: sail:// commands do nothing")
 
-        // 5. Report a Problem: details, scrubbing, the menu item without an address.
+        // 4. Report a Problem: details and scrubbing.
         let details = ProblemReport.details()
         check(details.contains("friends edition") && details.contains("macOS ") && details.contains("Mac "),
               "report: version, edition, macOS, model and chip (got \(details.replacingOccurrences(of: "\n", with: " | ")))")
@@ -59,7 +63,5 @@ extension Browser {
               "report: ordinary log lines stay readable")
         let lines = ProblemReport.collectLog(fullscreenLog: URL(fileURLWithPath: state).appendingPathComponent("fullscreen.log"), limit: ProblemReport.maxLogLines)
         check(lines.count <= ProblemReport.maxLogLines + 1, "report: at most \(ProblemReport.maxLogLines) log lines (got \(lines.count))")
-        check(Edition.reportAddress != nil || ProblemReport.menuTitle.contains("no address"),
-              "report: without an address the menu item says so (\(ProblemReport.menuTitle))")
     }
 }

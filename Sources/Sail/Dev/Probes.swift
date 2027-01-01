@@ -24,6 +24,8 @@ import PDFKit
 //                          sail:// refused; never `open sail://…`; needs SAIL_STATE_DIR; Dev/ControlURLProbes.swift), then quit
 //   SAIL_LINK_ROUTING_TEST=1  links from other apps reach the browser window, never History (macOS's link event sent
 //                          to this process only; needs SAIL_STATE_DIR; Dev/LinkRoutingProbes.swift), then quit
+//   SAIL_FRIENDS_EDITION_TEST=1  the friends build (PLAN.md §67) forced: Gmail codes, Claude without a CLI
+//                          and sail:// off, report scrubbing (Dev/FriendsEditionProbes.swift), then quit
 //   SAIL_ONBOARDING_TEST=1  only the first-run setup checks (stand-ins for every macOS step, a stand-in Ollama on a
 //                          loopback port; needs SAIL_STATE_DIR; with SAIL_ONBOARDING=1 also the window; Dev/OnboardingProbes.swift)
 //   SAIL_FULLSCREEN_TEST=1 only the video full-screen checks (enter/exit loops, Esc, tab switch, ⌘W,
@@ -85,7 +87,6 @@ import PDFKit
 //                          by SAIL_FILES_TEST and the full self-test)
 //   SAIL_FILES_LAUNCHED=<name> after a launch with a file (`open -n -a build/Sail.app --env … file`):
 //                          check a tab shows a file of that name, then quit
-//                          title would open (read-only: Spotlight and the Drive id attribute), then quit
 //   SAIL_CLASSES_TEST=1    only the classes checks (fake clock; Dev/ClassProbes.swift), then quit;
 //                          SAIL_CLASSES_RELAUNCH=1 on the same state dir checks what it left after a relaunch
 //   SAIL_FOCUS_NOW_OFFSET=<seconds>  shift focus time (try a break without waiting)
@@ -768,7 +769,6 @@ extension Browser {
     /// optionally puts the background ones to sleep, then prints "[bench] ready" for the script.
     func runBenchmark(urls: [URL], sleepAfter: Bool) {
         Task { @MainActor in
-            // The Tasks section with a realistic, generous load (no server in benchmark mode).
             for url in urls {
                 open(url)
                 try? await Task.sleep(for: .seconds(5))
@@ -1887,7 +1887,6 @@ extension Browser {
             await runEmbedSignInSelfTest(check)
             await runFileSelfTest(check)
             await runSitePermissionsSelfTest(check)
-            await runPlannerSelfTest(check)
             // The Memory window (Dev/MemoryProbes.swift).
             await runMemorySelfTest(check)
             // Classes (Dev/ClassProbes.swift).

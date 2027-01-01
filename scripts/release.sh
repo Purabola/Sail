@@ -4,12 +4,14 @@
 #   scripts/release.sh                  universal (Apple Silicon + Intel, joined with lipo; ~2 more minutes)
 #   scripts/release.sh --apple-silicon  Apple Silicon only
 #
-# What makes it the friends build: Info.plist gets SailEdition = friends (Edition.swift), so the
+# What makes it the friends build: Info.plist gets SailEdition = friends (Edition.swift), so
+# Gmail codes, Claude in Focus without a CLI and sail:// commands are off, and the sail://
 # scheme is left out of the plist. scripts/bundle.sh is unchanged and still makes the owner's build.
 #
 # Help › Report a Problem… writes to SAIL_REPORT_ADDRESS, from the environment or from
 # scripts/release.local (gitignored), e.g.  SAIL_REPORT_ADDRESS="you@example.com"
-# It goes into the app's Info.plist only; this script never prints it.
+# It goes into the app's Info.plist only; this script never prints it. Without one (the published
+# build) the menu item and its part of the guide are left out.
 #
 # Signed with "Sail Local Signing" (the same identity as bundle.sh, made by
 # scripts/make-signing-cert.sh): a stable identity keeps testers' Keychain approvals across DMGs.
@@ -18,9 +20,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.1.0"
+VERSION="0.2.0"
 BUILD="${SAIL_BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
-BUNDLE_ID="com.example.sail"
+BUNDLE_ID="io.github.purabola.sail"
 SIGN_ID="Sail Local Signing"
 MIN_MACOS="15.4"
 UNIVERSAL=1
@@ -50,13 +52,15 @@ mkdir -p "$OUT"
 cp -R build/Sail.app "$APP"
 
 if [[ $UNIVERSAL == 1 ]]; then
-    swift build -c release --triple "x86_64-apple-macosx$MIN_MACOS" --scratch-path .build-x86
+    swift build -c release --triple "x86_64-apple-macosx$MIN_MACOS" --scratch-path .build-x86 -Xswiftc -file-prefix-map -Xswiftc "$PWD=."
     INTEL="$(swift build -c release --triple "x86_64-apple-macosx$MIN_MACOS" --scratch-path .build-x86 --show-bin-path)/Sail"
     lipo -create "$APP/Contents/MacOS/Sail" "$INTEL" -output "$APP/Contents/MacOS/Sail.universal"
     mv "$APP/Contents/MacOS/Sail.universal" "$APP/Contents/MacOS/Sail"
     lipo -create "$APP/Contents/MacOS/SailWatch" "$(dirname "$INTEL")/SailWatch" -output "$APP/Contents/MacOS/SailWatch.universal"
     mv "$APP/Contents/MacOS/SailWatch.universal" "$APP/Contents/MacOS/SailWatch"
 fi
+# Debug symbols name the build folder: out.
+strip -S "$APP/Contents/MacOS/Sail" "$APP/Contents/MacOS/SailWatch"
 ARCHS="$(lipo -archs "$APP/Contents/MacOS/Sail")"
 case "$ARCHS" in
     *x86_64*arm64*|*arm64*x86_64*) CHIP="any Mac with macOS $MIN_MACOS or later (Apple Silicon or Intel)" ;;
@@ -78,8 +82,15 @@ done
 if [[ -n "${SAIL_REPORT_ADDRESS:-}" ]]; then
     $PB -c "Add :SailReportAddress string $SAIL_REPORT_ADDRESS" "$PLIST" >/dev/null
     REPORT="set"
+    REPORT_GUIDE="Something wrong? Help › Report a Problem… in Sail opens an email with Sail's version, your
+macOS version and Mac model, and the end of Sail's log with web addresses and anything that
+looks like a password or code removed. Nothing is sent until you press Send, so read it first
+and add what happened.
+
+"
 else
-    REPORT="NOT SET (Help › Report a Problem says so; set SAIL_REPORT_ADDRESS or scripts/release.local)"
+    REPORT="not set (no Report a Problem item)"
+    REPORT_GUIDE=""
 fi
 
 # 3. Sign (codesign rejects Finder metadata; the File Provider daemon sometimes puts it back).
@@ -106,21 +117,15 @@ Sail runs on $CHIP.
    (not Move to Trash).
 3. Open System Settings › Privacy & Security. Scroll down to "Sail was blocked to protect your
    Mac" and click Open Anyway, then confirm with your password or Touch ID.
-   (On macOS 14 and earlier you could instead right-click Sail › Open › Open. On macOS 15 and
-   later that no longer works, so use Open Anyway.)
 4. Sail opens. Each new Sail DMG needs steps 2 and 3 once more the first time you open it
    (macOS checks every new download); after that it opens normally.
 
 The first time Sail saves a password, macOS asks to let Sail use your keychain: click Always
 Allow. Later Sail DMGs are signed the same way, so the keychain won't ask again.
 
-Something wrong? Help › Report a Problem… in Sail opens an email with Sail's version, your
-macOS version and Mac model, and the end of Sail's log with web addresses and anything that
-looks like a password or code removed. Nothing is sent until you press Send, so read it first
-and add what happened.
-
-Updates: a new DMG replaces this one. Quit Sail, drag the new Sail onto Applications, Replace,
-then open it with steps 2 and 3 again. Your tabs, Spaces and passwords stay.
+${REPORT_GUIDE}Updates: get the new DMG from https://github.com/Purabola/Sail/releases. Quit Sail, drag the new
+Sail onto Applications, choose Replace, then open it with steps 2 and 3 again. Your tabs, Spaces
+and passwords stay.
 GUIDE
 rm -f "$DMG"
 for attempt in 1 2 3; do

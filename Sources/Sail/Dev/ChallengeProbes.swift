@@ -344,7 +344,7 @@ extension Browser {
         j.claudeEnvironment = missing
         j.start()
         for _ in 0..<50 where j.writingPrompt == nil { try? await Task.sleep(for: .milliseconds(100)) }
-        check(j.writingPrompt != nil && !j.writingFromClaude && j.claudeDown, "no Claude: a question from the bank")
+        check(j.writingPrompt != nil && !j.writingFromClaude && (j.claudeDown || Edition.isFriends), "no Claude: a question from the bank")
 
         // Claude off in Settings: the stub is never asked.
         settings.focusUseClaude = false

@@ -5,12 +5,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.1.0"
-BUNDLE_ID="com.example.sail"
+VERSION="0.2.0"
+BUNDLE_ID="io.github.purabola.sail"
 APP="build/Sail.app"
 
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/Sail"
+# No build folder (and so no account name) in the binary.
+FLAGS=(-Xswiftc -file-prefix-map -Xswiftc "$PWD=.")
+swift build -c release "${FLAGS[@]}"
+BIN="$(swift build -c release "${FLAGS[@]}" --show-bin-path)/Sail"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

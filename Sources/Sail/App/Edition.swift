@@ -2,7 +2,7 @@ import Foundation
 
 /// Which build this is (PLAN.md §67). `scripts/release.sh` writes `SailEdition` = `friends` into
 /// the DMG build's Info.plist; `scripts/bundle.sh` writes nothing, so the owner's build is `.owner`.
-/// server, Cloudflare token and Drive list), Gmail codes (the owner's own Google OAuth client),
+/// The friends build hides and turns off what only works on the owner's Mac: Gmail codes (the owner's own Google OAuth client),
 /// Claude in Focus unless a Claude CLI is found, and the `sail://` voice commands. The code stays;
 /// only the entry points (menus, settings rows, startup tasks) check here.
 enum Edition: String {
@@ -23,7 +23,7 @@ enum Edition: String {
     static var hasControlURLs: Bool { !isFriends }
 
     /// Where Help › Report a Problem… writes to: `SailReportAddress`, set by release.sh from the
-    /// owner's local, uncommitted setting. nil when missing (the item says so).
+    /// owner's local, uncommitted setting. nil when missing (no such item).
     static var reportAddress: String? {
         let value = (Bundle.main.object(forInfoDictionaryKey: "SailReportAddress") as? String ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)

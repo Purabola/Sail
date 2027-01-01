@@ -143,9 +143,6 @@ extension Browser {
             let whole = text.lowercased().split(separator: " ").first == "focus"
             results.insert(contentsOf: focusRows, at: whole ? 0 : min(1, results.count))
         }
-        // "add task …" can only mean a task; "task …" might be a search, so it goes second.
-            results.insert(task, at: text.lowercased().hasPrefix("add task ") ? 0 : min(1, results.count))
-        }
         guard commandBar != .editCurrent else {
             return results + suggestionResults()
         }
@@ -234,6 +231,7 @@ extension Browser {
             action("Reopen Closed Tab", "arrow.uturn.backward") { [unowned self] in reopenClosedTab() },
             action("Screen Time", "hourglass") { [unowned self] in windowToOpen = "screen-time" },
             action("Memory", "memorychip") { [unowned self] in windowToOpen = MemoryMonitor.windowID },
+        ] + focusActions() + classActions()
         if let tab = selectedTab {
             list += [
                 action("Copy URL", "link") { [unowned self] in copyCurrentURL() },

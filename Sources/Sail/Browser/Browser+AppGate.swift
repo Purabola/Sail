@@ -510,7 +510,7 @@ final class AppGateController {
         return browser?.settings.focusSeenApps[bundleID].map { GateApp(bundleID: bundleID, name: $0, category: nil) }
     }
 
-    static let sailID = "com.example.sail"
+    static let sailID = "io.github.purabola.sail"
 
     /// What the gate needs to know about a running app.
     func describe(_ app: NSRunningApplication) -> GateApp {

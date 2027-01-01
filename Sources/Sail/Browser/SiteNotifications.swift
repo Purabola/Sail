@@ -5,7 +5,7 @@ import os
 
 /// Website notifications (Gmail, Calendar, Schoology, Slack), in the system log. Only the site is
 /// logged, never a notification's text.
-let notificationLog = Logger(subsystem: "com.example.sail", category: "notifications")
+let notificationLog = Logger(subsystem: "io.github.purabola.sail", category: "notifications")
 
 /// Website notifications in Notification Center.
 ///

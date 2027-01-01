@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// "Start Focus" (⇧⌘F, the Focus menu, or "focus" in ⌘T): a card over the window. Pick an icon
+/// and a task, how long, the breaks, and
 /// which sites rest; the timeline shows the plan as you go. Return starts, Esc (or a click outside) closes.
 struct FocusSetupOverlay: View {
     @Environment(Browser.self) private var browser
@@ -32,7 +33,6 @@ struct FocusSetupCard: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl + Theme.Spacing.xs) {
             header(hue: hue)
             taskSection(draft, hue: hue)
-            plannerSection(draft, hue: hue)
             durationSection(draft, hue: hue)
             breaksSection(draft, hue: hue)
             preview(draft, hue: hue)
@@ -44,6 +44,7 @@ struct FocusSetupCard: View {
         // A floating sheet: the shadow is on the panel's shape only (on the whole card, every chip would get one).
         .panelSurface(radius: Theme.Radius.sheet, elevation: 2)
         // Sections opening and closing ease in; typing doesn't animate.
+        .animation(FocusStyle.spring, value: [draft.customMinutes, draft.breakEvery > 0, draft.showsSites])
         .animation(FocusStyle.spring, value: draft.icon)
         .onAppear { if !snapshot { focusTask() } }
     }
@@ -95,8 +96,7 @@ struct FocusSetupCard: View {
                 Image(systemName: draft.icon)
                     .font(Theme.Fonts.input)
                     .foregroundStyle(hue.accent(scheme))
-                // With tasks ticked and nothing typed, they're the focus: the placeholder says so.
-                let placeholder = draft.tasks.isEmpty ? "What are you focusing on?" : FocusSession.label(typed: "", tasks: draft.tasks)
+                let placeholder = "What are you focusing on?"
                 if snapshot {
                     Text(draft.task.isEmpty ? placeholder : draft.task)
                         .foregroundStyle(draft.task.isEmpty ? Theme.textTertiary : Theme.text)
@@ -309,4 +309,3 @@ struct FocusSetupCard: View {
         }
     }
 }
-

@@ -1,7 +1,7 @@
 import AppKit
 import os
 
-let controlLog = Logger(subsystem: "com.example.sail", category: "control")
+let controlLog = Logger(subsystem: "io.github.purabola.sail", category: "control")
 
 /// `sail://` commands from outside Sail, for the owner's voice assistant (PLAN.md section 65).
 /// Any app, or a page in another browser, can fire one, so there are only a few, none reads

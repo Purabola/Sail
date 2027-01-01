@@ -16,14 +16,14 @@ extension Browser {
         let steam = GateApp(bundleID: "com.valvesoftware.steam", name: "Steam", category: nil)
         let safari = GateApp(bundleID: "com.apple.Safari", name: "Safari", category: nil)
         let xcode = GateApp(bundleID: "com.apple.dt.Xcode", name: "Xcode", category: "public.app-category.developer-tools")
-        let sail = GateApp(bundleID: "com.example.sail", name: "Sail", category: nil)
+        let sail = GateApp(bundleID: "io.github.purabola.sail", name: "Sail", category: nil)
 
         // Groups.
         check(AppGate.group(for: discord) == .soft, "group: Discord is soft (known ID beats its category)")
         check(AppGate.group(for: steam) == .hard, "group: Steam is hard")
         check(AppGate.group(for: safari) == .browser, "group: Safari is a browser")
         check(AppGate.group(for: xcode) == .free, "group: Xcode is free")
-        check(AppGate.group(for: sail, overrides: ["com.example.sail": .hard]) == .free, "group: Sail is never gated")
+        check(AppGate.group(for: sail, overrides: ["io.github.purabola.sail": .hard]) == .free, "group: Sail is never gated")
         check(AppGate.group(for: GateApp(bundleID: "x.y.unknown", name: "U", category: nil)) == .soft, "group: unknown app is soft (§70.1)")
         check(AppGate.group(for: GateApp(bundleID: "x.y.g", name: "G", category: "public.app-category.puzzle-games")) == .hard, "group: a games category is hard")
         check(AppGate.group(for: GateApp(bundleID: "x.y.p", name: "P", category: "public.app-category.productivity")) == .free, "group: productivity is free")
@@ -100,6 +100,7 @@ extension Browser {
         // The agent's request and reply.
         do {
             let ask = GateAsk(app: "Discord", group: .soft, reason: "Lab partner sent the data table I need", task: "Physics lab",
+                              minutesLeft: 30, ceiling: 3, earlier: [("bored", "denied")])
             let body = OpenAIGateJudge.body(ask)
             let format = body["response_format"] as? [String: Any]
             let schema = format?["json_schema"] as? [String: Any]

@@ -6,11 +6,12 @@
 #   scripts/bundle-redesign.sh --install --fresh   and empty its test state first
 #
 # How it stays apart from the real Sail:
-# - Its own bundle id (com.example.sail.redesign): its own preferences, its own WebKit folders.
+# - Its own bundle id (io.github.purabola.sail.redesign): its own preferences, its own WebKit folders.
 # - No URL schemes and no document types: it can't become the default browser, and sail:// voice
 #   commands still go to the real Sail.
 # - SAIL_STATE_DIR (via LSEnvironment) points at its own empty folder, so it never reads
 #   ~/Library/Application Support/Sail. That also makes it a test store: no Keychain for the
+#   password vault, web data kept in memory only (sign-ins end when it quits), and
 #   downloads go into that folder instead of ~/Downloads.
 # - Browser.init gives this bundle id a memory-only Gmail sign-in and points the Messages/Mail code
 #   reader at the state folder, so it never reads the Keychain, Messages or Mail.
@@ -19,7 +20,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="0.1.0-redesign"
-BUNDLE_ID="com.example.sail.redesign"
+BUNDLE_ID="io.github.purabola.sail.redesign"
 NAME="Sail Redesign"
 APP="build/$NAME.app"
 STATE="$HOME/Library/Caches/$BUNDLE_ID/state"

@@ -179,8 +179,6 @@ struct FocusRunningCard: View {
                 Spacer(minLength: 0)
                 moreButton(hue: hue)
             }
-            if moment.session.listsTasks {
-            }
             HStack(alignment: .center, spacing: Theme.Spacing.s) {
                 Text(FocusStyle.countdown(moment.remaining))
                     .font(Theme.Fonts.display(30))
@@ -279,9 +277,7 @@ struct FocusSummaryCard: View {
                         .font(Theme.Fonts.rowEmphasis)
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
-                    // Not "· done" after tasks: it would read as the tasks being done, above the
-                    // checkboxes asking whether they are.
-                    Text(entry.endedEarly || !entry.tasks.isEmpty ? entry.task : "\(entry.task) · done")
+                    Text(entry.endedEarly ? entry.task : "\(entry.task) · done")
                         .font(Theme.Fonts.detail)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)

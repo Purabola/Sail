@@ -15,13 +15,13 @@ import os
 ///   Sail's own windows on screen (anything of Sail's covering the video shows up in it; the
 ///   video itself doesn't: WebKit's video layer isn't in window captures). Last 20 kept.
 /// Off by default (the sampler and the page probe cost energy during every full-screen video;
-/// performance audit, PLAN.md §71). On with `defaults write com.example.sail SailFullscreenDiagnostics
+/// performance audit, PLAN.md §71). On with `defaults write io.github.purabola.sail SailFullscreenDiagnostics
 /// -bool YES`, or for the rest of the session by Help › Mark Full-Screen Problem. The page holder's
 /// repair (UI/BrowserView.swift) does not depend on this log and always runs.
 @MainActor
 final class FullscreenDiagnostics {
     static let shared = FullscreenDiagnostics()
-    static let osLog = Logger(subsystem: "com.example.sail", category: "fullscreen")
+    static let osLog = Logger(subsystem: "io.github.purabola.sail", category: "fullscreen")
 
     private(set) var enabled: Bool = {
         let env = ProcessInfo.processInfo.environment

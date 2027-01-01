@@ -3,7 +3,7 @@ import OSLog
 
 /// Help › Report a Problem… (PLAN.md §67): a mail draft to the address the release build carries
 /// (`Edition.reportAddress`), with the Sail version and build, macOS, the Mac's model and chip,
-/// and the end of Sail's own log: this run's unified log (subsystem com.example.sail) and the tail
+/// and the end of Sail's own log: this run's unified log (subsystem io.github.purabola.sail) and the tail
 /// of ~/Library/Logs/Sail/fullscreen.log. Every log line goes through `scrub` first: web addresses,
 /// host names, email addresses, home folder names, anything shaped like a key, token or code are
 /// removed. Never page content, passwords or history. The full text also goes on the clipboard,
@@ -13,10 +13,6 @@ enum ProblemReport {
     nonisolated static let maxLogLines = 300
     /// Roughly what every mail app (and Gmail in a browser) takes in a mailto link.
     static let maxMailtoLength = 24_000
-
-    static var menuTitle: String {
-        Edition.reportAddress == nil ? "Report a Problem (no address in this build)" : "Report a Problem…"
-    }
 
     static func send(browser: Browser) {
         guard let address = Edition.reportAddress else { return }
@@ -75,7 +71,7 @@ enum ProblemReport {
         // This run's unified log, Sail's own subsystem only. Not the "fullscreen" category: those
         // lines are in fullscreen.log too (FullscreenDiagnostics.note writes both).
         if let store = try? OSLogStore(scope: .currentProcessIdentifier),
-           let entries = try? store.getEntries(matching: NSPredicate(format: "subsystem == %@ AND category != %@", "com.example.sail", "fullscreen")) {
+           let entries = try? store.getEntries(matching: NSPredicate(format: "subsystem == %@ AND category != %@", "io.github.purabola.sail", "fullscreen")) {
             let clock = DateFormatter()
             clock.dateFormat = "HH:mm:ss"
             for case let entry as OSLogEntryLog in entries {

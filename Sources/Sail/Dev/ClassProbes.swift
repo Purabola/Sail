@@ -268,16 +268,6 @@ extension Browser {
         tick(at("2026-11-04", 9))
         check(school.shownClassID == biology.id && biology.tabs.first === bioSite && biology.tabs.count == 2,
               "classes: Biology on Wednesday reuses the same tabs (none duplicated)")
-        // stays on Biology. One that is a shown class's site is reused.
-        let chemURL = URL(string: "https://example.org/chem")!
-        let todayBefore = school.today.count
-        let taskPage = showOrOpen(chemURL, in: school) { $0 == chemURL }
-        let bioReused = showOrOpen(bioSite.pinnedURL!, in: school) { $0 == bioSite.pinnedURL! }
-        check(taskPage !== chemistry.tabs[0] && school.today.last === taskPage && school.today.count == todayBefore + 1
-              && school.shownClassID == biology.id && school.classOverride == nil && bioReused === bioSite,
-              "classes: a task page matching a hidden class's site opens in Today, not switching the class section")
-        close(taskPage, discard: true)
-
         // Showing another class by hand.
         tick(at("2026-11-02", 10, 2))
         showClass(lit)

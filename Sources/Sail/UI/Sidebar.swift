@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Sidebar sizes shared by its rows (Sidebar, TabRow, ClassSection), built from the
 /// Theme tokens. Rows keep their old heights so nothing moves.
 enum SidebarMetrics {
     /// A row's leading and trailing inset (10 pt).

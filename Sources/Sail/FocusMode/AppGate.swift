@@ -57,7 +57,7 @@ struct GateApp: Equatable, Hashable {
 enum AppGate {
     /// Apps that always pass, whatever their category says.
     static let freeApps: Set<String> = [
-        "com.example.sail", "com.apple.finder", "com.apple.systempreferences", "com.apple.Settings",
+        "io.github.purabola.sail", "com.apple.finder", "com.apple.systempreferences", "com.apple.Settings",
         "com.apple.ActivityMonitor", "com.apple.iCal", "com.apple.Notes", "com.apple.reminders",
         "com.apple.Preview", "com.apple.dt.Xcode", "com.apple.Terminal", "com.googlecode.iterm2",
         "com.microsoft.VSCode", "com.anthropic.claudefordesktop", "com.apple.iWork.Pages",
@@ -100,7 +100,7 @@ enum AppGate {
     /// The group an app falls into: your override, then known apps, then its App Store category,
     /// then soft (owner decision, §70.1: unknown apps are soft).
     static func group(for app: GateApp, overrides: [String: AppGroup] = [:]) -> AppGroup {
-        if app.bundleID == "com.example.sail" { return .free }  // never gate Sail itself
+        if app.bundleID == "io.github.purabola.sail" { return .free }  // never gate Sail itself
         if let override = overrides[app.bundleID] { return override }
         if freeApps.contains(app.bundleID) { return .free }
         if browserApps.contains(app.bundleID) || app.opensWeb { return .browser }
@@ -121,7 +121,7 @@ enum AppGate {
     /// An installed app as the gate sees it (bundle ID, name, category, whether it opens web
     /// links), for Settings' Add App and its menus. Nil for Sail or a bundle without an ID.
     static func installedApp(at url: URL) -> GateApp? {
-        guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, id != "com.example.sail" else { return nil }
+        guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, id != "io.github.purabola.sail" else { return nil }
         var name = FileManager.default.displayName(atPath: url.path)
         if name.hasSuffix(".app") { name.removeLast(4) }
         let web = NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!)

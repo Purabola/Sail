@@ -40,6 +40,7 @@ struct GateAsk: Equatable {
 
     static func == (a: GateAsk, b: GateAsk) -> Bool {
         a.app == b.app && a.group == b.group && a.reason == b.reason && a.task == b.task
+            && a.minutesLeft == b.minutesLeft && a.ceiling == b.ceiling
             && a.earlier.map(\.reason) == b.earlier.map(\.reason) && a.earlier.map(\.verdict) == b.earlier.map(\.verdict)
     }
 }
@@ -181,7 +182,7 @@ struct OpenAIKeyStore {
 
     static let keychain: OpenAIKeyStore = {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                   kSecAttrService as String: "com.example.sail.openai",
+                                   kSecAttrService as String: "io.github.purabola.sail.openai",
                                    kSecAttrAccount as String: "api-key"]
         return OpenAIKeyStore(load: {
             var query = base

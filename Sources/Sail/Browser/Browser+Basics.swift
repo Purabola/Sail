@@ -92,6 +92,7 @@ extension Browser {
                 try? await Task.sleep(for: .milliseconds(delay))
                 // One of Sail's own text boxes is open: leave focus with it.
                 if commandBar != nil || renamingID != nil || isFinding || isGoingToPage || focusSetup != nil || focusChallenge != nil
+                    || appGate.prompt != nil { return }
                 // A resting site's page stays without the keyboard (Space would play its video).
                 if selectedTab?.focusBlockedURL != nil { return }
                 guard let webView = selectedTab?.webView, let window = webView.window else { continue }

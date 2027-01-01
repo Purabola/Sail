@@ -27,6 +27,7 @@ final class Browser {
     let keywordEditing = KeywordEditing()
     var sidebarVisible = true {
         // Rows vanish without telling SwiftUI the mouse left them; don't keep a stale hover.
+        didSet { if !sidebarVisible { hoveredTabID = nil } }
     }
     var commandBar: CommandBarMode? = nil {
         didSet {
@@ -164,9 +165,6 @@ final class Browser {
     @ObservationIgnored var tabDragMonitor: Any?
     @ObservationIgnored var shortcutMonitor: Any?
     let downloads: Downloads
-    /// self-test's own files instead.
-    /// The Attach Doc picker's search (Spotlight on the Drive folders; the self-test's own files).
-    /// The self-test drives the sheet's model without putting the window's sheet up.
     /// Find in page (⌘F).
     var isFinding = false
     var findText = ""
@@ -344,7 +342,7 @@ final class Browser {
         FocusStyle.tintAmount = { [weak self] in self?.settings.spaceTint.amount ?? 1 }
         // The "Sail Redesign" side-by-side copy (PLAN.md §66, scripts/bundle-redesign.sh) never reads
         // the real Keychain's Gmail sign-in or the Messages and Mail databases.
-        if Bundle.main.bundleIdentifier == "com.example.sail.redesign" {
+        if Bundle.main.bundleIdentifier == "io.github.purabola.sail.redesign" {
             gmail.store = .memory()
             OneTimeCodes.home = store.directory.path
         }

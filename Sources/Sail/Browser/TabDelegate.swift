@@ -2,9 +2,9 @@ import AppKit
 import WebKit
 import os
 
-/// Page loads, popups and load errors, in the system log (Console: subsystem com.example.sail).
+/// Page loads, popups and load errors, in the system log (Console: subsystem io.github.purabola.sail).
 /// Only the site and path are logged: never query strings, which can carry sign-in tokens.
-let navigationLog = Logger(subsystem: "com.example.sail", category: "navigation")
+let navigationLog = Logger(subsystem: "io.github.purabola.sail", category: "navigation")
 
 func logged(_ url: URL?) -> String {
     guard let url else { return "-" }

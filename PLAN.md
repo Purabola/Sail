@@ -197,7 +197,7 @@ Sleep rules: a background tab stays awake if the camera/mic is in use or a video
 
 Notes:
 - Extensions now load from `~/Library/Application Support/Sail/Extensions` (none by default). The project's `Extensions/uBOLite` copy is no longer used and can be deleted (still on disk 2026-11-10, untracked, 43 MB).
-- The packaged app stores website data under `~/Library/WebKit/com.example.sail`, so logins from the proof of concept (`~/Library/WebKit/Sail`) don't carry over.
+- The packaged app stores website data under `~/Library/WebKit/io.github.purabola.sail`, so logins from the proof of concept (`~/Library/WebKit/Sail`) don't carry over.
 
 ## 9. Phase 1 results
 
@@ -355,9 +355,9 @@ WebKit keeps a released page's process running for 10–20 s, so a closed video 
 
 ## 19. Sign-in popups: tracing (school-portal.example → Schoology → ClassLink)
 
-school-portal.example signs in with a popup: `school-portal.example/oauth` → `district.schoology.com/oauth/authorize` → Schoology's SAML login → ClassLink (`login.classlink.com/my/district`) → back through Schoology to `school-portal.example/callback`, which sets the session and tells the page via BroadcastChannel("auth"). In Sail, everything up to the ClassLink password form works, and the same round trip built locally (`SAIL_LOGIN_TEST`) works end to end. To find the failing step after real credentials, page loads, redirects, popups and load errors are now in the system log (subsystem `com.example.sail`, category `navigation`; site + path only, no query strings):
+school-portal.example signs in with a popup: `school-portal.example/oauth` → `district.schoology.com/oauth/authorize` → Schoology's SAML login → ClassLink (`login.classlink.com/my/district`) → back through Schoology to `school-portal.example/callback`, which sets the session and tells the page via BroadcastChannel("auth"). In Sail, everything up to the ClassLink password form works, and the same round trip built locally (`SAIL_LOGIN_TEST`) works end to end. To find the failing step after real credentials, page loads, redirects, popups and load errors are now in the system log (subsystem `io.github.purabola.sail`, category `navigation`; site + path only, no query strings):
 
-    /usr/bin/log show --predicate 'subsystem == "com.example.sail"' --last 10m --style compact
+    /usr/bin/log show --predicate 'subsystem == "io.github.purabola.sail"' --last 10m --style compact
 
 **Cause found:** Schoology returns to `http://school-portal.example/callback` (plain http), and macOS App Transport Security blocked it (`NSURLErrorDomain -1022`), so the popup stayed on the login page. Every plain-http page was blocked the same way. Info.plist now sets `NSAllowsArbitraryLoadsInWebContent` (web content only). `SAIL_HTTP_TEST=<url>` checks an http page loads.
 
@@ -427,7 +427,7 @@ A playing video you stop seeing floats in picture-in-picture whether you switch 
 
 ## 29. Leftover site data from deleted profiles and old test runs
 
-- `~/Library/WebKit/com.example.sail/WebsiteDataStore/` had ~31 stores for 3 profiles: profiles deleted while their store was still in use (WebKit refuses to remove a store in use, and the error was ignored) and test runs from before they used `.nonPersistent()` stores.
+- `~/Library/WebKit/io.github.purabola.sail/WebsiteDataStore/` had ~31 stores for 3 profiles: profiles deleted while their store was still in use (WebKit refuses to remove a store in use, and the error was ignored) and test runs from before they used `.nonPersistent()` stores.
 - **Deleting a profile** now retries removing its site data (1 s, 2 s, 3 s… six tries) until the pages that used it have gone; a final failure is logged.
 - **At launch** (10 s in), Sail removes stores whose identifier isn't a current profile (`WKWebsiteDataStore.allDataStoreIdentifiers`). Only when this launch read `state.json` itself: never in test runs (`SAIL_STATE_DIR`, `SAIL_TEST_STORE_ID`, benchmark), on first launch, from the `state.previous.json` fallback, or when state.json was unreadable, since the profile list could then be incomplete. A store still in use is left for next time.
 
@@ -487,7 +487,7 @@ When a page's code field gets focus (`autocomplete="one-time-code"`, a field nam
   - Open: whether macOS's own code AutoFill (all apps since macOS 26) appears in Sail's pages (needs a real code to check).
 - **Instant reads and Gmail (2026-11-13).**
   - *Instant Messages and Mail reads.* While a code is being looked for (field focused or pill up), kqueue sources (DispatchSource) watch `chat.db`, `chat.db-wal`, Mail's `Envelope Index` (+ `-wal`) and their folders (to pick up a new WAL); a write wakes the watch and the new row is read at once. Self-test: offered 11 ms after the write (10 ms test granularity), against up to 1 s before. A check every 5 s covers missed changes (self-test drops all events: found after 5.0 s). Nothing runs between watches (sources closed on fill/copy/✕/timeout/new page/2 min). FSEvents was tried first and reports nothing for SQLite's in-place writes to a file it keeps open.
-  - *Gmail API* (`GmailCodes.swift`). Settings › Passwords › "Email codes from Gmail": the owner's own OAuth client ID (Settings file) and secret, Connect Gmail… opens Google's sign-in in the default browser; Google answers to a one-time listener on `127.0.0.1:<random port>` (loopback redirect, PKCE S256, `state` checked); scope `gmail.readonly`; the client ID, secret, refresh token and address are kept in the login Keychain (`com.example.sail.gmail`), and `gmailAccount` in settings says "connected" without a Keychain read at launch. While a code field is focused: `users.messages.list` with `q=after:<epoch seconds>` (not `newer_than:10m`, which means ten months) every 2 s, each new message fetched once as `format=raw` and read by the same extraction as Mail (subject, snippet, then body), same 3-minute window by `internalDate`. Access tokens renewed with the refresh token (and once on a 401); `invalid_grant` says to connect again. Disconnect deletes the Keychain item and revokes the token. With Gmail connected Sail no longer starts Apple Mail; Mail's index is still read if present.
+  - *Gmail API* (`GmailCodes.swift`). Settings › Passwords › "Email codes from Gmail": the owner's own OAuth client ID (Settings file) and secret, Connect Gmail… opens Google's sign-in in the default browser; Google answers to a one-time listener on `127.0.0.1:<random port>` (loopback redirect, PKCE S256, `state` checked); scope `gmail.readonly`; the client ID, secret, refresh token and address are kept in the login Keychain (`io.github.purabola.sail.gmail`), and `gmailAccount` in settings says "connected" without a Keychain read at launch. While a code field is focused: `users.messages.list` with `q=after:<epoch seconds>` (not `newer_than:10m`, which means ten months) every 2 s, each new message fetched once as `format=raw` and read by the same extraction as Mail (subject, snippet, then body), same 3-minute window by `internalDate`. Access tokens renewed with the refresh token (and once on a 401); `invalid_grant` says to connect again. Disconnect deletes the Keychain item and revokes the token. With Gmail connected Sail no longer starts Apple Mail; Mail's index is still read if present.
   - Owner setup (also under "How to make your OAuth client" in Settings): console.cloud.google.com → new project → APIs & Services › Library › Gmail API › Enable → Google Auth Platform: Get started (app name Sail, External, your email) → Audience › Publish app ("In production", or the sign-in expires every 7 days) → Data Access › add `…/auth/gmail.readonly` → Clients › Create client › Desktop app → paste Client ID and secret in Settings › Passwords → Connect Gmail… → in Google's tab: Advanced › Go to Sail (unsafe) (it's your own unverified app) → allow.
   - Self-test (`SAIL_CODES_TEST`, 19 checks): adds the database-change read and fallback, nothing running after ✕, and Gmail against a local mock of Google's auth/token/revoke and Gmail API (PKCE verified by the mock, refresh token in an in-memory store, an expired access token renewed, an older email's code not offered, a new one offered "from Gmail" in ~1.5 s, Disconnect revokes). Never the real Google, Gmail or Keychain.
   - Not checked by hand: the Settings section's look, and a real Google sign-in (needs the owner's OAuth client). The Keychain may ask once per new build of Sail (ad-hoc signed), as with the password vault.
@@ -512,6 +512,7 @@ Speedometer 3.1 (user's runs): Sail ~41 vs Safari ~54. Experiments with launch s
 
 **Built since v1** (sections 14–39): passwords in an encrypted vault with one Keychain approval and Arc-style autofill (account menu, "Auto-filled" pill); verification codes from Messages and Mail; split view (side by side / stacked / grid, drag onto tabs or page edges, across Spaces and profiles, corner buttons); print and Export as PDF; light/dark for Sail and sites; Esc ×2 leaves full screen; downloads that always save, with history; error pages; tab actions (duplicate, move to Space, close below); search engines and keywords; app links (Zoom, Mail…); Web Inspector; data-safety work (state can't be wiped, throttled background saves); PiP only for videos with sound, PiP "back to tab", auto-PiP on Space/app switch; closing returns to the last tab; symbol Space icons; Make Default button; speed and flash fixes; leftover site data cleanup.
 
+**Built since (sections 41–52, to 2026-11-10):** YouTube ads blocked signed out (§41; off while signed in, §48); Settings tabs, editable shortcuts and keywords, and Focus mode (§42); Screen Time (§43); uploads offer the clipboard and recent files first (§44); downloads written as .crdownload until done (§45), and unwanted downloads stopped: a page can download only soon after you click or type in it, Reddit's empty rate-limit reply shows an error page, Schoology's assignment PDFs open in the tab (commit b6d947f, noted in §45); local files in tabs (§47); classes on the bell schedule below Pinned, with the Classes drawer (§49); sign-ins inside embeds such as FRCDesignApp in Onshape (§50); PDF tools, including the viewer's download button (§51); video full screen that always comes back (§52).
 
 **Known limits (need Apple entitlements; Safari stays the fallback):** passkeys/security keys, Apple Pay, iCloud Keychain / Passwords-app sync and its AutoFill.
 
@@ -1234,7 +1235,7 @@ Diagnostics (Browser/FullscreenDiagnostics.swift), on by default for now:
   ending with the reason via `_webView:webContentProcessDidTerminateWithReason:`).
 - Help › Mark Full-Screen Problem (⌃⌥⌘M, works from inside full screen): a dump of every window,
   the view chain, the page, and a picture of Sail's windows on screen (in `fullscreen-shots/`).
-- Off with `defaults write com.example.sail SailFullscreenDiagnostics -bool NO`.
+- Off with `defaults write io.github.purabola.sail SailFullscreenDiagnostics -bool NO`.
 
 For a future problem: press ⌃⌥⌘M when it happens, then read the log plus WebKit's unified log
 for that minute (`log show --start … --predicate 'process == "Sail" OR process CONTAINS "WebKit"'`).
@@ -1863,7 +1864,7 @@ Safety (any app, or a page in another browser, can open a `sail://` URL, so assu
   run (`lsregister -u <app>`); only /Applications/Sail.app should stay registered.
 - No command runs JavaScript, reads a page, history, passwords or settings, or deletes anything.
 - Unknown commands, missing or bad arguments, no match and ambiguous names do nothing; the reason is
-  logged (`log stream --predicate 'subsystem == "com.example.sail" && category == "control"'`).
+  logged (`log stream --predicate 'subsystem == "io.github.purabola.sail" && category == "control"'`).
 
 Where: `Browser/ControlURL.swift` (parser and dispatcher, reusing `open`, `close`, `activate`,
 `switchSpace`, `reopenClosedTab`), routed from `.onOpenURL` in `SailApp.swift`; the scheme is in
@@ -1913,8 +1914,9 @@ feature and shortcut where it was. Motto unchanged.
   convex leech and a grey triangular jib past a mast gap, a grey horizon bar with round ends, on a
   charcoal plate with a thin lighter rim. No shadows or gradients on the sails.
 - **Side-by-side copy**: `scripts/bundle-redesign.sh --install` makes `~/Applications/Sail Redesign.app`
-  (bundle id com.example.sail.redesign, no http/https/sail schemes or document types, ad-hoc signed,
+  (bundle id io.github.purabola.sail.redesign, no http/https/sail schemes or document types, ad-hoc signed,
   `SAIL_STATE_DIR` set through LSEnvironment to its own folder in ~/Library/Caches, so no Keychain,
+  in-memory web data, downloads in that folder; `Browser.init` also gives that bundle id
   an in-memory Gmail sign-in and keeps the code reader off Messages and Mail).
 - **Design renders**: `SAIL_RENDER_REDESIGN=<dir>` (Dev/RedesignRenders.swift) draws ~50 surfaces in
   light and dark from fake data in a throwaway state dir, through offscreen windows, then quits.
@@ -1939,14 +1941,12 @@ feature and shortcut where it was. Motto unchanged.
 ## 67. A DMG for friends and family
 
 Owner's choices: free signing (the self-made "Sail Local Signing" certificate, no Developer ID or
-notarization; testers use Open Anyway once), manual DMG updates (no Sparkle, nothing hosted), an
+notarization; testers use Open Anyway once), manual DMG updates from
+this repository's Releases page (no Sparkle), and an in-app report item when a build has an address.
 
 - **Friends edition**: `scripts/release.sh` writes `SailEdition` = `friends` into the DMG build's
   Info.plist; `scripts/bundle.sh` writes nothing and is unchanged. `App/Edition.swift` reads it once
   (`SAIL_FRIENDS_EDITION_TEST` forces it). Gated at entry points, no code deleted:
-    sync, the Drive "Shared with me" list and the Cloudflare Access token (Keychain) never run; the
-    sidebar's Tasks, the ⌘T task commands ("Add Task…", "Plan Tomorrow", "Show Recap", "task …") and
-    Start Focus's "From your tasks" are hidden. Task pages and task docs are only reachable from tasks.
   - *Gmail codes*: Settings › Passwords › Gmail hidden; `gmailConnected` is always false, so Gmail is
     never polled and its Keychain item never read. Codes from Messages and Mail stay (generic; they
     need Full Disk Access, which the tester grants or not).
@@ -1958,33 +1958,32 @@ notarization; testers use Open Anyway once), manual DMG updates (no Sparkle, not
     (typed by the user), the local model at 127.0.0.1:8000 (tab names, link previews; the onboarding
     session owns it, and it falls back when no server answers), downloads to ~/Downloads (the download
     sorter is the owner's, Sail never calls it), fullscreen diagnostics (generic; feeds the report),
-    in the friends build reaches it (no base URL, so no request is ever built).
+    Arc import, extensions.
 - **`scripts/release.sh`** (universal by default: an Intel slice built with `--triple x86_64-apple-macosx15.4`
   in `.build-x86`, ~1 m 45 s more with the Command Line Tools, joined with `lipo`; `--apple-silicon` skips it): runs `bundle.sh`, copies the app to `build/release/`, sets version 0.1.0
   with the commit count as build number (`SAIL_BUILD` overrides), adds `SailEdition`, drops the sail
   scheme, adds `SailReportAddress` from `SAIL_REPORT_ADDRESS` (environment or the gitignored
   `scripts/release.local`; never printed), signs with "Sail Local Signing" (refuses to build without
   it, so testers' Keychain approvals carry over between DMGs), and makes `build/Sail-0.1.0.dmg`
-  (Sail.app, an Applications link, "First open.txt": Open Anyway steps, the right-click › Open note for
-  macOS 14, a note that each new DMG needs Open Anyway again while the Keychain approval carries over, the minimum macOS and chip read from `lipo -archs`), then `hdiutil verify`.
+  (Sail.app, an Applications link, "First open.txt": Open Anyway steps, a note that each new DMG needs Open Anyway again while the Keychain approval carries over, the minimum macOS and chip read from `lipo -archs`), then `hdiutil verify`.
 - **Help › Report a Problem…** (`App/ProblemReport.swift`): a mailto draft to `SailReportAddress` with
   Sail's version and build, edition, macOS, Mac model (`hw.model`), chip (`machdep.cpu.brand_string`,
   Rosetta noted), memory, and the last 300 lines of Sail's own log (this run's unified log for
-  `com.example.sail`, then the tail of `fullscreen.log`). Every line is scrubbed: email addresses, URLs
+  `io.github.purabola.sail`, then the tail of `fullscreen.log`). Every line is scrubbed: email addresses, URLs
   with any scheme, query strings, host names, `/Users/<name>`, secret-shaped `key=value` pairs, Bearer
   tokens and 24+ character key-like runs. No page content, passwords or history. The full report goes
   on the clipboard too, and the link keeps only as many of the newest lines as fit (~24 KB). No mail
-  app: an alert says the report is on the clipboard. Without an address the item reads "Report a
-  Problem (no address in this build)", greyed out (the owner's normal build).
+  app: an alert says the report is on the clipboard. Without an address
+  (the published build) the item isn't in the menu.
 - **Self-test** `SAIL_FRIENDS_EDITION_TEST=1` (Dev/FriendsEditionProbes.swift): the edition forced,
-  the command bar, Gmail off with an account saved, Claude row hidden without a CLI and shown with a
+  Gmail off with an account saved, Claude row hidden without a CLI and shown with a
   stub, sail:// does nothing, report details and scrubbing. Hand checks: SHAKEDOWN "Friends DMG".
 - **Checked (2026-11-30, background `open -g`)**: `SAIL_FRIENDS_EDITION_TEST` 15/15 on the release
   app, arm64 and the x86_64 slice under Rosetta; `SAIL_TAB_NAMING_TEST` 18/18 and
   `SAIL_DOWNLOAD_POLICY_TEST` the same 3 window-dependent failures as main 16bbba4 (no new ones). DMG:
   `hdiutil verify` VALID; `codesign --verify --deep --strict` valid, designated requirement
-  `identifier "com.example.sail" and certificate leaf = H"3e0e…7433"` (the same as bundle.sh); `lipo`
-  x86_64 arm64; `spctl` rejects it, as expected without notarization (hence Open Anyway); `strings`
+  `identifier "io.github.purabola.sail" and certificate leaf = H"3e0e…7433"` (the same as bundle.sh); `lipo`
+  x86_64 arm64; `spctl` rejects it, as expected without notarization (hence Open Anyway).
   A review round (3 lenses + skeptics) found: Bearer tokens kept by the key=value rule, a TLD
   allowlist missing hosts and IPs, full-screen lines counted twice, and the guide wrongly calling
   Open Anyway one-time. All fixed before these runs. Not checked: a real clean install, a real email.
@@ -2168,12 +2167,13 @@ only while a focus does).
 **The agent** (`FocusMode/GateAgent.swift`). OpenAI **`gpt-6-luna`** through
 `POST https://api.openai.com/v1/chat/completions` with a strict JSON schema
 (`verdict: allow|deny`, `minutes: 0–5`, `reason`).
+- It is told: the focus task, the app and its group, time left in the
   focus, what you typed, and this focus's earlier asks with their verdicts.
 - Its rules: the reason must be specific and plausibly about the task or a real obligation.
   Vague wants get a no. A repeat of an earlier reason gets a no. Each yes this focus halves the
   next one's ceiling (5, 3, 2, 1). It never grants more than 5 minutes.
 - *Key*: an OpenAI API key that the owner pastes into Settings › Focus (SecureField). Sail stores
-  it in the Keychain (`com.example.sail.openai`) and never logs it. No key means no Ask step:
+  it in the Keychain (`io.github.purabola.sail.openai`) and never logs it. No key means no Ask step:
   the ladder goes straight from the pause to the appeal.
 - *Failure*: a timeout (12 s), network error or unreadable reply is never a yes. The gate says
   so and offers the appeal.

@@ -72,7 +72,7 @@ func reopen() {
     for attempt in 0..<4 {
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        open.arguments = FileManager.default.fileExists(atPath: appPath) ? [appPath] : ["-b", "com.example.sail"]
+        open.arguments = FileManager.default.fileExists(atPath: appPath) ? [appPath] : ["-b", "io.github.purabola.sail"]
         do {
             try open.run()
             open.waitUntilExit()

@@ -59,7 +59,10 @@ extension Browser {
         let alphaToday = tab("x", custom: "Reading List", in: alpha)
         let betaReading = tab("x", custom: "Reading List", in: beta)
         let shared1 = tab("x", custom: "Shared Notes", in: beta), shared2 = tab("x", custom: "Shared Notes", in: beta)
+        let plainCalendar = tab("Calendar", in: beta)
+        let customCalendar = tab("Something else", custom: "Calendar", in: beta)
         let catalog = tab("x", custom: "Catalog", in: beta), catVideos = tab("Cat videos", in: beta)
+        _ = (shared1, shared2, plainCalendar, catalog, tab("x", custom: "Start Here", in: beta))
         check(ControlCommand.match("art", "Start Here") == nil && ControlCommand.match("math", "Mathematics") == 2
               && ControlCommand.match("unit four", "Unit Four Review") == 1 && ControlCommand.match("Café", "cafe") == 0,
               "control URL: names match by whole words, then word starts, never the middle of a word")
@@ -86,6 +89,8 @@ extension Browser {
               "control URL: a name shared across Spaces picks the one in the Space you're in (\(String(describing: t3)))")
         let t4 = perform(.tab(title: "Reading list", space: "Beta"))
         check(t4 == nil && space === beta && selectedTab === betaReading, "control URL: tab with space= looks only there")
+        let t5 = perform(.tab(title: "calendar", space: nil))
+        check(t5 == nil && selectedTab === customCalendar,
               "control URL: a custom title beats a page title (picked \(selectedTab?.displayTitle ?? "none"))")
         let t8 = perform(.tab(title: "cat", space: nil)), t9 = perform(.tab(title: "art", space: "beta"))
         check(t8 == nil && selectedTab === catVideos && t9 != nil,

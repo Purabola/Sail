@@ -116,6 +116,7 @@ A switch marked with the owner's OK needs a window in front. Ask in chat before 
 | `SAIL_NOTIFICATIONS_TEST` | website notifications, their sheet, clicks and Settings | none |
 | `SAIL_EMBED_SIGNIN_TEST` | a sign-in inside an embedded frame | none |
 | `SAIL_ONBOARDING_TEST` | first-run setup, with stand-ins for every macOS step | `SAIL_STATE_DIR` |
+| `SAIL_FRIENDS_EDITION_TEST` | the friends build: Gmail and `sail://` off, report scrubbing | none |
 | `SAIL_SITE_PERMISSIONS_TEST` | screen sharing and location, with mock screens and a fake position | the window on screen, the owner's OK |
 | `SAIL_PIP_CRASH_TEST` | picture in picture cannot crash Sail | none |
 | `SAIL_PIP_FOCUS_TEST` | when auto picture-in-picture follows the window | the window on screen, the owner's OK |
