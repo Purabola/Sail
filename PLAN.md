@@ -1941,8 +1941,8 @@ feature and shortcut where it was. Motto unchanged.
 ## 67. A DMG for friends and family
 
 Owner's choices: free signing (the self-made "Sail Local Signing" certificate, no Developer ID or
-notarization; testers use Open Anyway once), manual DMG updates from
-this repository's Releases page (no Sparkle), and an in-app report item when a build has an address.
+notarization; testers use Open Anyway once), manual DMG updates (replaced by in-app updates, §72), and
+an in-app report item when a build has an address.
 
 - **Friends edition**: `scripts/release.sh` writes `SailEdition` = `friends` into the DMG build's
   Info.plist; `scripts/bundle.sh` writes nothing and is unchanged. `App/Edition.swift` reads it once
@@ -2287,3 +2287,31 @@ From the CPU/memory audit and a bmon measurement (state.json, 8.8 MB, was writte
 9. Diagnostics unwatch a sleeping tab; History trims memory to 5,000 entries and writes at most once a minute; a memory pressure warning spares tabs used in the last 5 min (critical still sleeps all). The screen time 20 s check is kept: stopping it would change what is counted.
 10. Sidebar: a tab still loading after 10 s shows a still hourglass instead of the spinner (the spinner animated for as long as a page never finished loading).
 
+## 72. In-app updates for the friends build (2027-01-01)
+
+Owner's request: friends get new versions inside Sail, not as a DMG each time. Replaces §67's manual updates.
+
+- **Sparkle 2.11.2** (pinned in Package.swift; a prebuilt framework, so no Xcode), with its standard windows. The
+  files are on GitHub Releases: the feed is `releases/latest/download/appcast.xml`, the download the versioned zip.
+- **Who updates**: only a friends build with `SUFeedURL` and `SUPublicEDKey` in Info.plist (`App/Updates.swift`).
+  The owner's build links the framework but never creates the updater: a friends update would remove its features.
+- **UI**: Sail › Check for Updates…, and two toggles in Settings › General. Daily checks are on. No system profile is sent.
+- **Focus (§70)**: scheduled checks wait for the end of a focus, and so does Install and Relaunch. If Sail quits
+  during a focus with an update ready, SailWatch waits (20 s at most) until the new build is in place.
+- **Keys**: an EdDSA signature on every update. The private key is in the owner's login Keychain (account
+  `sail-updates`); the public one is `scripts/update-public-key.txt`. Every release also keeps the "Sail Local
+  Signing" certificate. `SUVerifyUpdateBeforeExtraction` and `SURequireSignedFeed` stay off on purpose: with them, a
+  lost EdDSA key means a manual reinstall for everyone; without them, the same certificate can introduce a new key.
+- **Release**: raise VERSION in `scripts/app-info.sh`, commit, `scripts/release.sh`, then `scripts/appcast.sh <notes>`,
+  then the `gh` command it prints. Nothing is published by the scripts. Every release needs an `appcast.xml`, and a
+  higher build number than the last (`check-release-version.sh` refuses otherwise).
+- **Bundle id**: `appcast.sh` refuses an app whose id is not `PUBLISHED_BUNDLE_ID` (`scripts/app-info.sh`), because
+  macOS would treat the update as another app.
+- **Found while testing**: macOS can ask for the Keychain again after any new build, by DMG or update. Without an Apple
+  team, it lists approved apps by code hash. §67 said the approval carries over, which is wrong. Sparkle refuses to
+  update a Sail that runs from the DMG or outside Applications while quarantined (it says to move the app).
+- **Self-test** `SAIL_UPDATE_TEST=1` (Dev/UpdateProbes.swift): 27/27 on the owner's build, 30/30 on a friends build.
+- **Checked with real installs** (a patched copy of Sail, a feed on 127.0.0.1, background): install on quit, install and
+  relaunch, a relaunch held until a focus ended, and a quit during a focus that SailWatch reopened. Each ended on the
+  new build with its tab kept. Not checked: Sparkle's windows on screen, the real feed, a second Mac. Hand checks:
+  SHAKEDOWN "In-app updates".

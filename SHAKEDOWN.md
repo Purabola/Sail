@@ -8,9 +8,19 @@ Do this in a **fresh macOS user account** (System Settings › Users & Groups �
 - [ ] Drag Sail to Applications, double-click: macOS blocks it; System Settings › Privacy & Security › Open Anyway opens it, as the guide says.
 - [ ] Settings › Passwords has no Gmail section; Settings › Focus has no "Use Claude" row (unless that account has a Claude CLI).
 - [ ] `open 'sail://new-tab'` in Terminal does nothing (macOS may say no app opens it).
-- [ ] Save a password once: one keychain prompt; Always Allow. After installing a later DMG over it (Open Anyway again), macOS may ask once more; Always Allow again.
+- [ ] Save a password once: one keychain prompt; Always Allow. After installing a later version over it, macOS may ask once more (PLAN.md §72).
 - [ ] The Help menu has no Report a Problem item (the published build has no address).
-- [ ] About Sail shows 0.2.0 and the build number.
+- [ ] About Sail shows the version and build number of the release.
+
+## In-app updates (PLAN.md §72)
+In a **fresh macOS user account** or on a friend's Mac, with a friends build that has the updater, and a newer one published.
+- [ ] Your own Sail has no "Check for Updates…" in the Sail menu and no Updates section in Settings › General.
+- [ ] Install the older one from the DMG with Open Anyway. Sail › Check for Updates… shows the new version and its notes.
+- [ ] Install, then Install and Relaunch: Sail reopens as the new version (About Sail) with the same tabs. No Open Anyway.
+- [ ] Open a saved password: macOS asks for the Keychain at most once; Always Allow.
+- [ ] During a focus, Install and Relaunch waits, a message says so, and Sail relaunches when the focus ends.
+- [ ] Close the browser window while the update window is open, then Install: the download still finishes.
+- [ ] Settings › General › Updates: both toggles keep their state after a relaunch.
 
 ## Links from other apps (PLAN.md §69)
 On your own Mac with Sail as the default browser, and again in the friends DMG's test account.

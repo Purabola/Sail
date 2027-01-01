@@ -13,7 +13,11 @@ You need macOS 15.4 or later. Sail runs on Macs with Apple silicon and on Intel 
 
 Sail then opens with a short setup. You can import from Arc, make Sail your default browser and allow notifications. You can skip every step.
 
-To update, download the new `.dmg` and replace Sail in Applications. Your tabs, Spaces and passwords stay. macOS asks for Open Anyway again after each update.
+## Updates
+
+From version 0.2.1, Sail looks for new versions each day and offers to install them. To look now, choose Sail › Check for Updates… Your tabs, Spaces and passwords stay. macOS may ask once more to let Sail use your keychain. Click **Always Allow**.
+
+Version 0.2.0 and older can't update themselves. Download the newest `.dmg` once and replace Sail in Applications.
 
 ## What does not work
 

@@ -24,6 +24,7 @@ else {
 let dryRun = argument("--dry-run")
 let historyURL = URL(fileURLWithPath: stateDir).appendingPathComponent("focus-watch.json")
 let cleanQuitURL = URL(fileURLWithPath: stateDir).appendingPathComponent("focus-watch-quit")
+let updateURL = URL(fileURLWithPath: stateDir).appendingPathComponent("focus-watch-update")
 
 func note(_ line: String) {
     guard let dryRun else { return }
@@ -67,6 +68,25 @@ func allowedToReopen(onPurpose: Bool) -> Bool {
     return true
 }
 
+/// Sail left the update note (Sail's App/Updates.swift): an update was ready to install when it
+/// exited, and the installer is replacing the app right now. Wait until the app is another build than
+/// the one in the note, so a half-replaced or old one isn't opened; after 20 s, go on anyway.
+func waitForUpdate() {
+    guard let old = try? String(contentsOf: updateURL, encoding: .utf8) else { return }
+    try? FileManager.default.removeItem(at: updateURL)
+    let plist = URL(fileURLWithPath: appPath).appendingPathComponent("Contents/Info.plist")
+    for _ in 0..<80 {
+        let info = (try? Data(contentsOf: plist)).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: Any]
+        if let build = info?["CFBundleVersion"] as? String, build != old {
+            Thread.sleep(forTimeInterval: 0.5)
+            note("update installed")
+            return
+        }
+        Thread.sleep(forTimeInterval: 0.25)
+    }
+    note("update not installed after 20 s")
+}
+
 func reopen() {
     // An update in progress may have the bundle missing for a moment: try a few times, then by ID.
     for attempt in 0..<4 {
@@ -93,6 +113,7 @@ func sailExited() {
         exit(0)
     }
     note(onPurpose ? "quit on purpose" : "exited without quitting")
+    waitForUpdate()
     if dryRun != nil {
         note("would relaunch \(appPath)")
     } else {

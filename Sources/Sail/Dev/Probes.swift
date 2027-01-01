@@ -26,6 +26,10 @@ import PDFKit
 //                          to this process only; needs SAIL_STATE_DIR; Dev/LinkRoutingProbes.swift), then quit
 //   SAIL_FRIENDS_EDITION_TEST=1  the friends build (PLAN.md §67) forced: Gmail codes, Claude without a CLI
 //                          and sail:// off, report scrubbing (Dev/FriendsEditionProbes.swift), then quit
+//   SAIL_UPDATE_TEST=1     in-app updates (PLAN.md §72): who gets them, the menu item, the wait for a focus to end, SailWatch
+//                          during an install; the updater is never started, no network (needs SAIL_STATE_DIR;
+//                          Dev/UpdateProbes.swift), then quit. =start: no checks, really start it in a friends build
+//                          (a hand test with a feed on 127.0.0.1)
 //   SAIL_ONBOARDING_TEST=1  only the first-run setup checks (stand-ins for every macOS step, a stand-in Ollama on a
 //                          loopback port; needs SAIL_STATE_DIR; with SAIL_ONBOARDING=1 also the window; Dev/OnboardingProbes.swift)
 //   SAIL_FULLSCREEN_TEST=1 only the video full-screen checks (enter/exit loops, Esc, tab switch, ⌘W,
@@ -173,6 +177,18 @@ extension Browser {
             Task { @MainActor in
                 var failures = 0
                 await runFriendsEditionSelfTest { ok, name in
+                    print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
+                    if !ok { failures += 1 }
+                }
+                print("[selftest] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+        if env["SAIL_UPDATE_TEST"] == "1" {  // in-app updates (Dev/UpdateProbes.swift)
+            Task { @MainActor in
+                var failures = 0
+                await runUpdateSelfTest { ok, name in
                     print("[selftest] \(ok ? "PASS" : "FAIL") \(name)")
                     if !ok { failures += 1 }
                 }

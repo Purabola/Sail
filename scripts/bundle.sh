@@ -5,8 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.2.0"
-BUNDLE_ID="io.github.purabola.sail"
+source scripts/app-info.sh    # VERSION, BUNDLE_ID
+source scripts/app-common.sh  # embed_sparkle, sign_app
 APP="build/Sail.app"
 
 # No build folder (and so no account name) in the binary.
@@ -19,6 +19,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Sail"
 cp "$(dirname "$BIN")/SailWatch" "$APP/Contents/MacOS/SailWatch"  # focus watcher (PLAN.md 70)
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"  # made by scripts/make-icon.swift
+embed_sparkle "$APP" .build   # linked, so needed to launch; this build has no updater keys, so it never updates itself
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -103,10 +104,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Signing. macOS ties keychain "Always Allow" answers to the app's signing identity.
-# - With the self-signed certificate "Sail Local Signing" in your login keychain (see PLAN.md),
-#   the identity stays the same across rebuilds, so keychain approvals stick.
-# - Without it, an ad-hoc signature is used: it changes on every build, so macOS asks again.
+# Signing. With the self-signed certificate "Sail Local Signing" in your login keychain (see PLAN.md),
+# every build counts as the same app. Without it, an ad-hoc signature is used, which changes on every
+# build. Either way macOS may ask for the keychain again after a new build (PLAN.md §72).
 SIGN_ID="Sail Local Signing"
 if security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
     IDENTITY="$SIGN_ID"
@@ -114,17 +114,7 @@ else
     echo "Note: '$SIGN_ID' certificate not found; using ad-hoc signing (keychain prompts will repeat after each build)."
     IDENTITY="-"
 fi
-# codesign rejects Finder metadata/extended attributes. The project lives in iCloud's Documents
-# folder (.nosync keeps it from uploading), and the File Provider daemon sometimes puts them back
-# between clearing and signing, so try a few times.
-for attempt in 1 2 3; do
-    xattr -cr "$APP"
-    # Nested code is signed first, or the app's signature doesn't cover it.
-    codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID.watch" --timestamp=none "$APP/Contents/MacOS/SailWatch" 2>/dev/null || true
-    if codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP" 2>/dev/null; then break; fi
-    [[ $attempt == 3 ]] && { codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP"; exit 1; }
-done
-codesign --verify "$APP"
+sign_app "$APP" "$IDENTITY" "$BUNDLE_ID"
 
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 

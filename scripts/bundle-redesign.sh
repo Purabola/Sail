@@ -6,7 +6,7 @@
 #   scripts/bundle-redesign.sh --install --fresh   and empty its test state first
 #
 # How it stays apart from the real Sail:
-# - Its own bundle id (io.github.purabola.sail.redesign): its own preferences, its own WebKit folders.
+# - Its own bundle id (Sail's plus .redesign): its own preferences, its own WebKit folders.
 # - No URL schemes and no document types: it can't become the default browser, and sail:// voice
 #   commands still go to the real Sail.
 # - SAIL_STATE_DIR (via LSEnvironment) points at its own empty folder, so it never reads
@@ -19,8 +19,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.1.0-redesign"
-BUNDLE_ID="io.github.purabola.sail.redesign"
+source scripts/app-info.sh    # VERSION, BUNDLE_ID
+source scripts/app-common.sh  # embed_sparkle, sign_app
+VERSION="$VERSION-redesign"
+BUNDLE_ID="$BUNDLE_ID.redesign"   # Browser.init looks for this id
 NAME="Sail Redesign"
 APP="build/$NAME.app"
 STATE="$HOME/Library/Caches/$BUNDLE_ID/state"
@@ -34,6 +36,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Sail"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+embed_sparkle "$APP" "$SCRATCH"   # linked, so needed to launch; no updater keys, so it never updates itself
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -65,12 +68,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-for attempt in 1 2 3; do
-    xattr -cr "$APP"
-    if codesign --force --sign - --identifier "$BUNDLE_ID" --timestamp=none "$APP" 2>/dev/null; then break; fi
-    [[ $attempt == 3 ]] && { codesign --force --sign - --identifier "$BUNDLE_ID" --timestamp=none "$APP"; exit 1; }
-done
-codesign --verify "$APP"
+sign_app "$APP" - "$BUNDLE_ID"
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 
 if [[ " $* " == *" --install "* ]]; then

@@ -99,6 +99,8 @@ struct GeneralSettings: View {
                     .foregroundStyle(Theme.textSecondary)
             }
 
+            if Edition.hasUpdates { UpdatesSection() }
+
             Section {  // the first-run setup window (PLAN.md §68)
                 HStack {
                     Text("Arc import, default browser, permissions, passwords, local model")
@@ -110,6 +112,18 @@ struct GeneralSettings: View {
             }
         }
         .settingsPage()
+    }
+}
+
+/// Settings › General, in a build that updates itself (App/Updates.swift).
+struct UpdatesSection: View {
+    var body: some View {
+        let updates = Bindable(Updates.shared)
+        Section("Updates") {
+            Toggle("Check for updates automatically", isOn: updates.checksAutomatically)
+            Toggle("Install updates automatically", isOn: updates.installsAutomatically)
+                .disabled(!Updates.shared.checksAutomatically)
+        }
     }
 }
 

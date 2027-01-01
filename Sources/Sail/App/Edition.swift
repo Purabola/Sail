@@ -21,6 +21,9 @@ enum Edition: String {
     static var hasClaude: Bool { !isFriends || ClaudeCLI.locate() != nil }
     /// `sail://` commands from the owner's voice assistant (PLAN.md 65).
     static var hasControlURLs: Bool { !isFriends }
+    /// In-app updates (App/Updates.swift): the friends build only, and only with a feed and its key in Info.plist.
+    static let hasUpdates = Updates.allowed(edition: current, info: Bundle.main.infoDictionary ?? [:],
+                                            env: ProcessInfo.processInfo.environment)
 
     /// Where Help › Report a Problem… writes to: `SailReportAddress`, set by release.sh from the
     /// owner's local, uncommitted setting. nil when missing (no such item).

@@ -19,9 +19,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["SAIL_NO_ACTIVATE"] == nil { NSApp.activate(ignoringOtherApps: true) }
         handleOpenDocuments()
         handleGetURL()
+        Self.launched?()
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Runs once Sail has launched (set by SailApp).
+    @MainActor static var launched: (() -> Void)?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        Updates.shared.mayQuitWithoutWindows()  // true, but for an update you're installing
+    }
 
     // MARK: Files from Finder
 
@@ -80,6 +86,7 @@ struct SailApp: App {
             BrowserWindow.show(activate: true)
         }
         AppDelegate.openURL = { [browser] url in Self.openLink(url, in: browser) }
+        AppDelegate.launched = { [browser] in Updates.shared.start(browser) }  // the friends build only
     }
 
     /// A link from another app. sail://… : the voice assistant's commands (PLAN.md 65,
@@ -114,6 +121,7 @@ struct SailApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
+            CommandGroup(after: .appInfo) { CheckForUpdatesItem() }
             // Items with a ShortcutID take their keys from Settings › Shortcuts (see MenuButton).
             CommandGroup(after: .windowArrangement) {
                 OpenWindowButton(id: .archive, window: "archive", browser: browser)
@@ -307,6 +315,16 @@ struct MenuButton: View {
     var body: some View {
         Button(title ?? id.title, action: action)
             .keyboardShortcut(browser.shortcut(id))
+    }
+}
+
+/// Sail › Check for Updates…, in a build that updates itself (App/Updates.swift).
+private struct CheckForUpdatesItem: View {
+    var body: some View {
+        if Edition.hasUpdates {
+            Button("Check for Updates…") { Updates.shared.check() }
+                .disabled(!Updates.shared.canCheck)
+        }
     }
 }
 
