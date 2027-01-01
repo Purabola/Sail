@@ -88,7 +88,7 @@ Run these in Terminal with Sail open and another app (Terminal) in front.
 - [ ] Screen Time (Window › Screen Time): today's time by site and Space looks right.
 - [ ] Uploads: a page's file button first offers the clipboard and the newest files (1–3), and Return opens Finder.
 - [ ] Downloads: a file shows as "name.crdownload" until done; Reddit and other pages no longer save files when you open them; a Schoology assignment PDF opens in the tab (no new copy in Downloads).
-- [ ] Classes: during a class its sites show below Pinned and switch at the bell; between classes the "Next:" row; the Classes › drawer lists the other classes' sites; Edit Space › Classes… edits periods and sites.
+- [ ] Classes: during a class its sites show below Pinned and switch at the bell; between classes the "Next:" row; the Classes › drawer lists the other classes' sites; Edit Space › Classes… edits periods and sites. A new Space has no periods; Add Period and Add Break make them, and their names, days and times can be changed.
 - [ ] Local files: dragging a PDF from Finder onto the sidebar opens it as a tab; Finder › Open With › Sail works.
 - [ ] PDF: ⌥⌘G goes to a page; the viewer's download button saves the PDF; ⌘+ / ⌘− zoom a local PDF.
 - [ ] YouTube full screen: in and out several times; switching tabs, ⌘W or Esc during full screen never leaves a gray page.

@@ -902,21 +902,21 @@ period changes the section switches by itself.
   other tab packs it up (`Space.selectedTabID` didSet → `packUpClassDrawer`). Not saved: it
   starts packed up. A tab dropped on a folder joins that class; right-click a folder for Show Now
   and Edit, a link for Remove from Class.
-- *Bell schedule* (`ClassSchedule.periods`, `BellPeriod`). The school's block schedule, where each
-  period meets at different times on Monday, Tuesday/Thursday and Wednesday/Friday, is built in
-  (`BellPeriod.school`, fixed ids): periods 1–7, plus Tutorial, Brunch and Lunch as breaks.
+- *Bell schedule* (`ClassSchedule.periods`, `BellPeriod`). Your school's periods and breaks,
+  each with its own times on each kind of day. A new Space has none: add them on the Bell Schedule
+  page, or give each class its own times. Add Period (`addPeriod`) starts Monday to Friday, right
+  after the period before it.
   - A class picks its period (class page › Period) and meets whenever the period does, plus any
     "Also meets" times of its own (a lab after school). `Space.meetings(of:)` / `classTimes`
     combine the two, so the clock, ⌘T, the timetable and the overlap warnings all follow.
   - Add Class (same-every-week schedules) takes the next free period and is named for it
-    ("Period 3") to rename; with no classes, "Add Period 1–7" makes one per period.
+    ("Period 3") to rename; with no classes, "Add Period 1–N" makes one per period.
   - Setting a class to None keeps its period's times as its own; setting it back doesn't double
-    them. Removing a period does the same for its class. "Use School Bell Schedule" restores it.
+    them. Removing a period does the same for its class.
   - Breaks no class takes are named between classes ("Lunch · until 2:10 PM" above "Next: …"),
     but only once a class uses a period, so hand-timed classes never see them. They never show
     or hide anything; their start and end only wake the clock.
-  - A file saved before bell schedules gets the school's; one saved with every period removed
-    stays empty.
+  - A file saved before bell schedules has no periods.
 - *Rules from review* (a design review and an adversarial review of the code, each finding checked):
   - A class picked during the next class's lead gives way when that class starts.
   - A passing period is measured to the next class's start, not its lead, so a 25-minute lunch
@@ -954,10 +954,10 @@ period changes the section switches by itself.
   classes, a split with a class site and the selected class site came back. Renders
   (`SAIL_RENDER_FOCUS`): `classes-section`, `-selected`, `-picked`, `classes-next`,
   `classes-tomorrow`, `classes-off-schedule`, `classes-editor-week`, `-class`, `-rotating`, and by
-  period: `classes-tutorial`, `classes-lunch`, `classes-drawer`, `classes-editor-week-bells`, `-bells`, `-period`.
-  The bell checks: the preset's minutes match the table, periods 4/5 on each day, Monday's
-  5-minute passing, Tutorial and Brunch on Wednesday, Monday lunch, breaks only once used, saving;
-  live, Add Class by period, Brunch on Tuesday, None and back, removing a period, the reset.
+  period: `classes-advisory`, `classes-lunch`, `classes-drawer`, `classes-editor-week-bells`, `-bells`, `-period`.
+  The bell checks: (on a made-up schedule) none at first, periods 4/5 on each day, Friday's
+  5-minute passing, Advisory and Snack on Wednesday, Friday lunch, breaks only once used, saving;
+  live, Add Period, Add Class by period, lunch on Tuesday, None and back, removing a period.
 
 ## 50. Sign-ins inside embeds (FRCDesignApp in Onshape)
 

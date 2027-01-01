@@ -25,6 +25,26 @@ extension Browser {
         return calendar.date(from: parts)!
     }
 
+    /// A made-up bell schedule for the checks and renders: blocks Monday/Wednesday and
+    /// Tuesday/Thursday, every period short on Friday.
+    static let exampleBells: [BellPeriod] = {
+        func t(_ hour: Int, _ minute: Int) -> Int { hour * 60 + minute }
+        let monWed: Set<Int> = [2, 4], tueThu: Set<Int> = [3, 5], fri: Set<Int> = [6]
+        func on(_ days: Set<Int>, _ start: Int, _ end: Int) -> ClassMeeting { ClassMeeting(weekdays: days, start: start, end: end) }
+        return [
+            BellPeriod(name: "1", meetings: [on(tueThu, t(8, 0), t(9, 30)), on(fri, t(8, 0), t(8, 45))]),
+            BellPeriod(name: "2", meetings: [on(tueThu, t(9, 40), t(11, 10)), on(fri, t(8, 50), t(9, 35))]),
+            BellPeriod(name: "3", meetings: [on(tueThu, t(12, 0), t(13, 30)), on(fri, t(9, 40), t(10, 25))]),
+            BellPeriod(name: "4", meetings: [on(monWed, t(8, 0), t(9, 30)), on(fri, t(10, 45), t(11, 30))]),
+            BellPeriod(name: "5", meetings: [on(monWed, t(10, 30), t(12, 0)), on(fri, t(11, 35), t(12, 20))]),
+            BellPeriod(name: "6", meetings: [on(monWed, t(12, 50), t(14, 20)), on(fri, t(13, 10), t(13, 55))]),
+            BellPeriod(name: "Advisory", isBreak: true, meetings: [on(monWed, t(9, 35), t(10, 5))]),
+            BellPeriod(name: "Snack", isBreak: true, meetings: [on(monWed, t(10, 5), t(10, 20)), on(fri, t(10, 25), t(10, 40))]),
+            BellPeriod(name: "Lunch", isBreak: true, meetings: [on(tueThu, t(11, 10), t(11, 55)), on(monWed, t(12, 0), t(12, 45)),
+                                                               on(fri, t(12, 20), t(13, 5))]),
+        ]
+    }()
+
     // MARK: Self-test
 
     /// `keepForRelaunch`: leave the School Space (with a split and a class site selected) saved,
@@ -174,14 +194,12 @@ extension Browser {
                   "classes: unreadable classes never stop a Space loading; a file from before classes loads")
         }
 
-        // The bell schedule: the school's (Monday; Tuesday/Thursday; Wednesday/Friday), by period.
+        // The bell schedule, by period: none at first, then the made-up one.
         do {
-            let bells = ClassSchedule()
+            check(ClassSchedule().periods.isEmpty, "classes: a new Space starts with no bell schedule")
+            var bells = ClassSchedule()
+            bells.periods = Self.exampleBells
             let p = Dictionary(uniqueKeysWithValues: bells.periods.map { ($0.name, $0.id) })
-            let lengths = bells.periods.map { period in period.meetings.map { $0.end - $0.start } }
-            check(bells.periods.map(\.name) == ["1", "2", "3", "4", "5", "6", "7", "Tutorial", "Brunch", "Lunch"]
-                  && lengths == [[45, 90], [45, 90], [45, 90], [45, 95], [45, 90], [45, 90], [45, 90], [25, 40], [15, 15, 15], [45, 45, 45]],
-                  "classes: a new Space starts with the school's bell schedule, minutes as on the table (got \(lengths))")
             let physics = UUID(), precalc = UUID()
             let byPeriod: ClassSchedule.ClassTimes = [(physics, bells.meetings(period: p["4"], own: [])),
                                                       (precalc, bells.meetings(period: p["5"], own: []))]
@@ -195,22 +213,22 @@ extension Browser {
                 }
             }
             let week = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"].map { spans($0).joined(separator: ",") }
-            check(week == ["11:50-12:35,12:40-13:25", "", "8:30-10:05,11:15-12:45", "", "8:30-10:05,11:15-12:45"],
-                  "classes: periods 4 and 5 meet at Monday's times, not Tuesday/Thursday, and the block times Wednesday/Friday (got \(week))")
-            check(now(at("2026-11-02", 12, 37)).current?.classID == precalc && now(at("2026-11-02", 12, 34)).current?.classID == physics,
-                  "classes: Monday's 5-minute passing period goes straight from period 4 to period 5")
-            let tutorial = now(at("2026-11-04", 10, 20))
-            check(tutorial.current == nil && tutorial.breakName == "Tutorial" && tutorial.breakEnd == at("2026-11-04", 10, 50)
-                  && tutorial.next?.classID == precalc,
-                  "classes: Wednesday 10:20 is Tutorial until 10:50; next is period 5")
-            let brunch = now(at("2026-11-04", 10, 55))
-            check(brunch.breakName == "Brunch" && brunch.nextChange == at("2026-11-04", 11, 5)
-                  && now(at("2026-11-04", 11, 7)).breakName == nil && now(at("2026-11-04", 11, 11)).current?.classID == precalc,
-                  "classes: Brunch until 11:05 (the clock wakes then), then the passing period, then period 5's lead at 11:10")
-            check(now(at("2026-11-02", 13, 40)).breakName == "Lunch" && now(at("2026-11-02", 13, 40)).breakEnd == at("2026-11-02", 14, 10),
-                  "classes: Monday lunch is 1:25–2:10")
+            check(week == ["8:00-9:30,10:30-12:00", "", "8:00-9:30,10:30-12:00", "", "10:45-11:30,11:35-12:20"],
+                  "classes: periods 4 and 5 meet at the block times Monday/Wednesday, not Tuesday/Thursday, and at Friday's short times (got \(week))")
+            check(now(at("2026-11-06", 11, 32)).current?.classID == precalc && now(at("2026-11-06", 11, 29)).current?.classID == physics,
+                  "classes: Friday's 5-minute passing period goes straight from period 4 to period 5")
+            let advisory = now(at("2026-11-04", 9, 40))
+            check(advisory.current == nil && advisory.breakName == "Advisory" && advisory.breakEnd == at("2026-11-04", 10, 5)
+                  && advisory.next?.classID == precalc,
+                  "classes: Wednesday 9:40 is Advisory until 10:05; next is period 5")
+            let snack = now(at("2026-11-04", 10, 10))
+            check(snack.breakName == "Snack" && snack.nextChange == at("2026-11-04", 10, 20)
+                  && now(at("2026-11-04", 10, 22)).breakName == nil && now(at("2026-11-04", 10, 26)).current?.classID == precalc,
+                  "classes: Snack until 10:20 (the clock wakes then), then the passing period, then period 5's lead at 10:25")
+            check(now(at("2026-11-06", 12, 30)).breakName == "Lunch" && now(at("2026-11-06", 12, 30)).breakEnd == at("2026-11-06", 13, 5),
+                  "classes: Friday lunch is 12:20–1:05")
             check(bells.breakTimes(used: [nil, nil]).isEmpty
-                  && bells.breakTimes(used: [p["4"], p["Tutorial"]]).map(\.name) == ["Brunch", "Lunch"],
+                  && bells.breakTimes(used: [p["4"], p["Advisory"]]).map(\.name) == ["Snack", "Lunch"],
                   "classes: breaks are named only once a class uses the bell schedule, and not one a class is in")
             let saved = ClassesRecord(schedule: bells, classes: [ClassRecord(name: "Physics", icon: "atom", colorHex: "#30B0C7",
                                                                              periodID: p["4"], meetings: [], sites: [])])
@@ -220,9 +238,9 @@ extension Browser {
             let garbled = try? JSONDecoder().decode(ClassSchedule.self, from: Data(
                 #"{"periods": [{"name": "no id"}, {"id": "B0000000-0000-4000-8000-000000000099", "name": "8", "meetings": [7]}]}"#.utf8))
             check(back?.classes.first?.periodID == p["4"] && back?.schedule.periods == bells.periods
-                  && before?.periods == BellPeriod.school && emptied?.periods.isEmpty == true
+                  && before?.periods.isEmpty == true && emptied?.periods.isEmpty == true
                   && garbled?.periods.map(\.name) == ["8"] && garbled?.periods.first?.meetings.isEmpty == true,
-                  "classes: a class's period and the bell schedule are saved; older files get the school's; a removed one stays removed")
+                  "classes: a class's period and the bell schedule are saved; older files get none; a removed one stays removed")
         }
 
         // Live: a School Space with three classes, on a fake clock.
@@ -405,6 +423,17 @@ extension Browser {
         closeClassEditor()
 
         // Classes by period.
+        let noPeriod = addClass(in: school, nextPeriod: true)
+        check(school.classSchedule.periods.isEmpty && noPeriod.periodID == nil && noPeriod.meetings.count == 1,
+              "classes: with no bell schedule, a new class gets its own time to edit")
+        deleteClass(noPeriod, in: school)
+        let added1 = addPeriod(isBreak: false, in: school), added2 = addPeriod(isBreak: false, in: school)
+        let addedBreak = addPeriod(isBreak: true, in: school)
+        check([added1, added2, addedBreak].map(\.name) == ["1", "2", "Break"] && addedBreak.isBreak
+              && [added1, added2].flatMap(\.meetings) == [ClassMeeting(weekdays: [2, 3, 4, 5, 6], rotationDays: [0, 1], start: m(8, 30), end: m(9, 15)),
+                                                         ClassMeeting(weekdays: [2, 3, 4, 5, 6], rotationDays: [0, 1], start: m(9, 20), end: m(10, 5))],
+              "classes: Add Period makes 1, 2, … Monday to Friday, each after the one before")
+        school.classSchedule.periods = Self.exampleBells
         tick(at("2026-11-03", 9))
         let first = addClass(in: school, nextPeriod: true)
         let period1 = school.classSchedule.periods[0]
@@ -414,9 +443,9 @@ extension Browser {
         check(second.periodID == school.classSchedule.periods[1].id, "classes: the next new class takes period 2")
         deleteClass(second, in: school)
         tick(at("2026-11-03", 11, 40))
-        check(school.shownClassID == nil && classNow(in: school)?.breakName == "Brunch"
-              && classNow(in: school)?.breakEnd == at("2026-11-03", 11, 50),
-              "classes: Tuesday 11:40 the sidebar says Brunch until 11:50")
+        check(school.shownClassID == nil && classNow(in: school)?.breakName == "Lunch"
+              && classNow(in: school)?.breakEnd == at("2026-11-03", 11, 55),
+              "classes: Tuesday 11:40 the sidebar says Lunch until 11:55")
         setPeriod(nil, of: first, in: school)
         let kept = first.meetings == period1.meetings
         setPeriod(period1, of: first, in: school)
@@ -429,8 +458,6 @@ extension Browser {
         check(first.periodID == nil && first.meetings == zero.meetings && !school.classSchedule.periods.contains(zero),
               "classes: removing a period from the bell schedule leaves its class with those times")
         school.classSchedule.periods.removeAll()
-        resetBellSchedule(in: school)
-        check(school.classSchedule.periods == BellPeriod.school, "classes: Use School Bell Schedule puts it back")
         deleteClass(first, in: school)
 
         // Saved and read back.
@@ -578,19 +605,20 @@ extension Browser {
         render("classes-editor-rotating", ClassesEditor.width, nil, .none,
                AnyView(ClassesEditor(editing: editing, space: school)))
 
-        // By period, on the school's bell schedule.
+        // By period, on the made-up bell schedule.
         school.classSchedule = ClassSchedule()
+        school.classSchedule.periods = Self.exampleBells
         let periods = Dictionary(uniqueKeysWithValues: school.classSchedule.periods.map { ($0.name, $0.id) })
-        for (item, period) in zip(school.classes, ["1", "3", "5", "7", "4"]) {
+        for (item, period) in zip(school.classes, ["1", "3", "5", "6", "4"]) {
             item.periodID = periods[period]
             item.meetings = []
         }
         school.classes[0].meetings = [ClassMeeting(weekdays: [4], start: m(15, 15), end: m(16, 0))]
         editing.selection = nil
-        clock = Self.classTestDate("2026-11-02", 10, 20)
+        clock = Self.classTestDate("2026-11-02", 9, 50)
         refreshClasses()
-        render("classes-tutorial", 234, nil, .sidebar, sidebar(AnyView(ClassSection())))
-        clock = Self.classTestDate("2026-11-03", 13, 40)
+        render("classes-advisory", 234, nil, .sidebar, sidebar(AnyView(ClassSection())))
+        clock = Self.classTestDate("2026-11-03", 11, 40)
         refreshClasses()
         render("classes-lunch", 234, nil, .sidebar, sidebar(AnyView(ClassSection())))
         render("classes-editor-week-bells", ClassesEditor.width, nil, .none,

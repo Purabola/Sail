@@ -76,8 +76,8 @@ struct ClassRecord: Codable {
     }
 }
 
-/// One block of the school's bell schedule: a period ("1"…"7") or a break (Brunch, Lunch,
-/// Tutorial), with the times it meets on each kind of day. A class set to a period meets whenever
+/// One block of the school's bell schedule: a period ("1"…"7") or a break (Lunch,
+/// Advisory), with the times it meets on each kind of day. A class set to a period meets whenever
 /// the period does, so a new bell schedule is one edit, not one per class.
 struct BellPeriod: Codable, Hashable, Identifiable {
     var id: UUID
@@ -101,34 +101,8 @@ struct BellPeriod: Codable, Hashable, Identifiable {
         meetings = ((try? c.decodeIfPresent([Lenient<ClassMeeting>].self, forKey: .meetings)) ?? nil)?.compactMap(\.value) ?? []
     }
 
-    /// "Period 3" for a numbered period, else its name ("Tutorial").
+    /// "Period 3" for a numbered period, else its name ("Advisory").
     var title: String { Int(name) != nil ? "Period \(name)" : name }
-
-    /// The owner's bell schedule (Monday; Tuesday/Thursday; Wednesday/Friday), what a new Space
-    /// starts with. Fixed ids, so classes can name a period before anything is saved.
-    static let school: [BellPeriod] = {
-        func t(_ hour: Int, _ minute: Int) -> Int { hour * 60 + minute }
-        let mon: Set<Int> = [2], tueThu: Set<Int> = [3, 5], wedFri: Set<Int> = [4, 6]
-        func on(_ days: Set<Int>, _ start: Int, _ end: Int) -> ClassMeeting { ClassMeeting(weekdays: days, start: start, end: end) }
-        func period(_ n: Int, _ name: String, isBreak: Bool = false, _ meetings: [ClassMeeting]) -> BellPeriod {
-            BellPeriod(id: UUID(uuidString: String(format: "B0000000-0000-4000-8000-%012d", n))!, name: name, isBreak: isBreak,
-                       meetings: meetings)
-        }
-        return [
-            period(1, "1", [on(mon, t(8, 30), t(9, 15)), on(tueThu, t(8, 30), t(10, 0))]),
-            period(2, "2", [on(mon, t(9, 20), t(10, 5)), on(tueThu, t(10, 5), t(11, 35))]),
-            period(3, "3", [on(mon, t(10, 40), t(11, 25)), on(tueThu, t(12, 0), t(13, 30))]),
-            period(4, "4", [on(mon, t(11, 50), t(12, 35)), on(wedFri, t(8, 30), t(10, 5))]),
-            period(5, "5", [on(mon, t(12, 40), t(13, 25)), on(wedFri, t(11, 15), t(12, 45))]),
-            period(6, "6", [on(mon, t(14, 15), t(15, 0)), on(wedFri, t(13, 35), t(15, 5))]),
-            period(7, "7", [on(mon, t(15, 5), t(15, 50)), on(tueThu, t(14, 20), t(15, 50))]),
-            period(8, "Tutorial", isBreak: true, [on(mon, t(10, 10), t(10, 35)), on(wedFri, t(10, 10), t(10, 50))]),
-            period(9, "Brunch", isBreak: true, [on(mon, t(11, 25), t(11, 40)), on(tueThu, t(11, 35), t(11, 50)),
-                                                on(wedFri, t(10, 50), t(11, 5))]),
-            period(10, "Lunch", isBreak: true, [on(mon, t(13, 25), t(14, 10)), on(tueThu, t(13, 30), t(14, 15)),
-                                                on(wedFri, t(12, 45), t(13, 30))]),
-        ]
-    }()
 }
 
 /// How the days go: the same every week, or a rotation of school days (A/B, up to 6 letters), plus
@@ -155,8 +129,8 @@ struct ClassSchedule: Codable, Equatable {
     var offScheduleDays: Set<String> = []
     /// Off: the section stays out of the sidebar (summer); class sites are still in ⌘T.
     var paused = false
-    /// The bell schedule: periods classes can be set to, and breaks. Starts as the school's.
-    var periods = BellPeriod.school
+    /// The bell schedule: periods classes can be set to, and breaks. Starts empty: you add your school's.
+    var periods: [BellPeriod] = []
 
     static let leadChoices = [0, 2, 5, 10]
     static let maxRotation = 6
@@ -177,7 +151,7 @@ struct ClassSchedule: Codable, Equatable {
         offScheduleDays = Set(((try? c.decodeIfPresent([String].self, forKey: .offScheduleDays)) ?? nil ?? [])
             .filter { Self.parseDay($0) != nil })
         paused = (try? c.decodeIfPresent(Bool.self, forKey: .paused)) ?? nil ?? false
-        // Saved before bell schedules: the school's. Saved empty (all removed): stays empty.
+        // Saved before bell schedules: none.
         if c.contains(.periods) {
             periods = ((try? c.decode([Lenient<BellPeriod>].self, forKey: .periods)) ?? []).compactMap(\.value)
         }
@@ -193,7 +167,7 @@ struct ClassSchedule: Codable, Equatable {
     }
 
     /// Breaks to name between classes: only once some class uses the bell schedule, and only
-    /// breaks no class has taken (a class can meet in Tutorial).
+    /// breaks no class has taken (a class can meet in Advisory).
     func breakTimes(used: [UUID?]) -> [(name: String, meetings: [ClassMeeting])] {
         let taken = Set(used.compactMap { $0 })
         guard periods.contains(where: { taken.contains($0.id) }) else { return [] }

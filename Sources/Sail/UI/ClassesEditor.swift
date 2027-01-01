@@ -812,7 +812,7 @@ private struct BellPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             EditorSection("Bell schedule") {
-                Text("Set each class to its period (on its page) and it meets whenever that period does: Monday, Tuesday/Thursday and Wednesday/Friday all at once. If the bell schedule changes, change it here once.")
+                Text("Set each class to its period (on its page) and it meets whenever that period does. A period can have different times on different days: add a time for each. If the bell schedule changes, change it here once.")
                     .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Timetable(editing: editing, space: space, bells: true)
@@ -829,30 +829,16 @@ private struct BellPage: View {
                     }
                 }
                 if space.classSchedule.periods.isEmpty {
-                    Text("No bell schedule: classes use only their own times.")
+                    Text("No periods yet. Add your school's, or skip this and give each class its own times.")
                         .font(Theme.Fonts.caption).foregroundStyle(Theme.textSecondary)
                 }
                 HStack(spacing: Theme.Spacing.m) {
-                    EditorButton("Add Period", symbol: "plus") { addPeriod(isBreak: false) }
-                    EditorButton("Add Break", symbol: "plus") { addPeriod(isBreak: true) }
-                    Spacer()
-                    if space.classSchedule.periods != BellPeriod.school {
-                        EditorButton("Use School Bell Schedule") { browser.resetBellSchedule(in: space) }
-                            .help("Mon; Tue/Thu; Wed/Fri: periods 1–7, Tutorial, Brunch and Lunch")
-                    }
+                    EditorButton("Add Period", symbol: "plus") { browser.addPeriod(isBreak: false, in: space) }
+                    EditorButton("Add Break", symbol: "plus") { browser.addPeriod(isBreak: true, in: space) }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func addPeriod(isBreak: Bool) {
-        let names = Set(space.classSchedule.periods.map(\.name))
-        let name = isBreak ? ((1...).lazy.map { $0 == 1 ? "Break" : "Break \($0)" }.first { !names.contains($0) } ?? "Break")
-            : String((1...).first { !names.contains(String($0)) } ?? 1)
-        space.classSchedule.periods.append(BellPeriod(name: name, isBreak: isBreak,
-                                                      meetings: [ClassMeeting(start: 8 * 60 + 30, end: 9 * 60 + 15)]))
-        browser.classesChanged()
     }
 }
 
@@ -913,7 +899,7 @@ private struct PeriodRow: View {
             .padding(.horizontal, Theme.Spacing.s)
             .frame(width: 100, height: ClassLayout.fieldHeight)
             .wellSurface(radius: Theme.Radius.control)
-            .help("A number (“3”, shown as Period 3) or a name (Tutorial)")
+            .help("A number (“3”, shown as Period 3) or a name (Advisory)")
         }
     }
 

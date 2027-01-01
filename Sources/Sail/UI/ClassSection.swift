@@ -203,7 +203,7 @@ private struct ClassStatusRow: View {
                     .frame(width: ClassMark.side, height: ClassMark.side)
                     .keySurface(radius: Theme.Radius.small)
                 VStack(alignment: .leading, spacing: 1) {
-                    // Brunch, Lunch, Tutorial: what's on now, then what's next.
+                    // Lunch, Advisory: what's on now, then what's next.
                     if let text = breakText(space) {
                         Text(text)
                             .font(Theme.Fonts.rowEmphasis)

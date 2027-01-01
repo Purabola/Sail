@@ -130,7 +130,7 @@ extension Space {
         classSchedule.meetings(period: item.periodID, own: item.meetings)
     }
 
-    /// Breaks to name between classes (Brunch, Lunch), once classes use the bell schedule.
+    /// Breaks to name between classes (Lunch, Advisory), once classes use the bell schedule.
     var breakTimes: [(name: String, meetings: [ClassMeeting])] { classSchedule.breakTimes(used: classes.map(\.periodID)) }
 }
 
@@ -500,12 +500,24 @@ extension Browser {
         classesChanged()
     }
 
-    /// Back to the school's bell schedule. A class in a period that's gone keeps its times as its own.
-    func resetBellSchedule(in space: Space) {
-        let school = Set(BellPeriod.school.map(\.id))
-        for period in space.classSchedule.periods where !school.contains(period.id) { deletePeriod(period, in: space) }
-        space.classSchedule.periods = BellPeriod.school
+    /// A new period or break on the bell schedule: the next free name, Monday to Friday (or every
+    /// rotation day), 5 minutes after the last one and as long as it, to change from there.
+    @discardableResult
+    func addPeriod(isBreak: Bool, in space: Space) -> BellPeriod {
+        let schedule = space.classSchedule
+        let names = Set(schedule.periods.map(\.name))
+        let name = isBreak ? ((1...).lazy.map { $0 == 1 ? "Break" : "Break \($0)" }.first { !names.contains($0) } ?? "Break")
+            : String((1...).first { !names.contains(String($0)) } ?? 1)
+        let last = schedule.periods.last?.meetings.first { $0.end > $0.start }
+        let length = last.map { $0.end - $0.start } ?? 45
+        var start = last.map { $0.end + 5 } ?? 8 * 60 + 30
+        if start + length > 24 * 60 { start = 8 * 60 + 30 }
+        let period = BellPeriod(name: name, isBreak: isBreak,
+                                meetings: [ClassMeeting(weekdays: [2, 3, 4, 5, 6], rotationDays: Set(0..<schedule.rotationLength),
+                                                        start: start, end: start + length)])
+        space.classSchedule.periods.append(period)
         classesChanged()
+        return period
     }
 
     /// Switching to a rotation starts it with today (or the next school day) as day A, until you say otherwise.
