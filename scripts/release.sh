@@ -14,9 +14,10 @@
 # build) the menu item and its part of the guide are left out.
 #
 # Signed with "Sail Local Signing" (the same identity as bundle.sh, made by
-# scripts/make-signing-cert.sh): a stable identity keeps testers' Keychain approvals across DMGs.
+# scripts/make-signing-cert.sh): one stable identity for every DMG. macOS still
+# asks for the Keychain once after each new build: without a Team ID it approves builds by code hash.
 # No Developer ID, no notarization: testers open each new DMG's Sail once with System Settings ›
-# Open Anyway (the Keychain approval carries over).
+# Open Anyway.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -41,7 +42,7 @@ if [[ -z "${SAIL_REPORT_ADDRESS:-}" && -f scripts/release.local ]]; then
 fi
 if ! security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
     echo "error: the '$SIGN_ID' certificate isn't in your keychain (scripts/make-signing-cert.sh makes it)." >&2
-    echo "       A release must use it, so testers' Keychain approvals carry over to later DMGs." >&2
+    echo "       A release must use it, so every DMG has the same identity." >&2
     exit 1
 fi
 
@@ -121,7 +122,7 @@ Sail runs on $CHIP.
    (macOS checks every new download); after that it opens normally.
 
 The first time Sail saves a password, macOS asks to let Sail use your keychain: click Always
-Allow. Later Sail DMGs are signed the same way, so the keychain won't ask again.
+Allow. After you install a new version, macOS may ask once more. Click Always Allow again.
 
 ${REPORT_GUIDE}Updates: get the new DMG from https://github.com/Purabola/Sail/releases. Quit Sail, drag the new
 Sail onto Applications, choose Replace, then open it with steps 2 and 3 again. Your tabs, Spaces

@@ -8,7 +8,7 @@ Do this in a **fresh macOS user account** (System Settings › Users & Groups �
 - [ ] Drag Sail to Applications, double-click: macOS blocks it; System Settings › Privacy & Security › Open Anyway opens it, as the guide says.
 - [ ] Settings › Passwords has no Gmail section; Settings › Focus has no "Use Claude" row (unless that account has a Claude CLI).
 - [ ] `open 'sail://new-tab'` in Terminal does nothing (macOS may say no app opens it).
-- [ ] Save a password once: one keychain prompt; Always Allow. After installing a later DMG over it (Open Anyway again), no new keychain prompt.
+- [ ] Save a password once: one keychain prompt; Always Allow. After installing a later DMG over it (Open Anyway again), macOS may ask once more; Always Allow again.
 - [ ] The Help menu has no Report a Problem item (the published build has no address).
 - [ ] About Sail shows 0.2.0 and the build number.
 

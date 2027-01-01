@@ -1964,8 +1964,8 @@ this repository's Releases page (no Sparkle), and an in-app report item when a b
   with the commit count as build number (`SAIL_BUILD` overrides), adds `SailEdition`, drops the sail
   scheme, adds `SailReportAddress` from `SAIL_REPORT_ADDRESS` (environment or the gitignored
   `scripts/release.local`; never printed), signs with "Sail Local Signing" (refuses to build without
-  it, so testers' Keychain approvals carry over between DMGs), and makes `build/Sail-0.1.0.dmg`
-  (Sail.app, an Applications link, "First open.txt": Open Anyway steps, a note that each new DMG needs Open Anyway again while the Keychain approval carries over, the minimum macOS and chip read from `lipo -archs`), then `hdiutil verify`.
+  it, so every DMG has the same identity), and makes `build/Sail-0.1.0.dmg`
+  (Sail.app, an Applications link, "First open.txt": Open Anyway steps, a note that each new DMG needs Open Anyway again and that the Keychain may ask once more, the minimum macOS and chip read from `lipo -archs`), then `hdiutil verify`.
 - **Help › Report a Problem…** (`App/ProblemReport.swift`): a mailto draft to `SailReportAddress` with
   Sail's version and build, edition, macOS, Mac model (`hw.model`), chip (`machdep.cpu.brand_string`,
   Rosetta noted), memory, and the last 300 lines of Sail's own log (this run's unified log for
